@@ -33,6 +33,7 @@ See [server protocol and operations](docs/server.md) for the exact boundaries.
 
 | Path | Purpose |
 |---|---|
+| `AGENTS.md` | Mandatory resume instructions, safety boundaries and verification |
 | `jtt808_server/` | Parser, framing, service, persistence, auth, metrics and CLI |
 | `jtt808_simulator/` | Configurable plain/TLS/mTLS test OBU and CLI |
 | `config/` | Device-registry and simulator examples; live files are ignored |
@@ -40,9 +41,19 @@ See [server protocol and operations](docs/server.md) for the exact boundaries.
 | `docs/server.md` | Protocol scope, configuration, TLS, storage and deployment |
 | `docs/simulator.md` | Complete server/client bring-up and simulator JSON reference |
 | `docs/pilot-runbook.md` | One-bus rollout, evidence, regulatory continuity and rollback |
+| `docs/handoff.md` | Cross-machine project state, verified results and exact next actions |
 | `docs/aws-lightsail-deployment.md` | AWS account/IAM setup and one-command Lightsail deployment |
 | `deploy/aws/` | AWS CLI, cloud-init and host installation automation |
 | `Dockerfile`, `compose.yaml` | Unprivileged container deployment and simulator profile |
+
+## Resume on another machine
+
+Start with [`AGENTS.md`](AGENTS.md) and [`docs/handoff.md`](docs/handoff.md).
+Together they record the required reading order, non-negotiable regulatory/TLS
+safety boundaries, last verification results, AWS deployment status, exact
+first-run commands, known limitations, and the next pilot actions. A fresh clone
+is sufficient; no required deployment secret or generated state is stored in
+Git.
 
 ## Local server and client
 
