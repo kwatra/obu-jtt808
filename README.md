@@ -40,6 +40,8 @@ See [server protocol and operations](docs/server.md) for the exact boundaries.
 | `docs/server.md` | Protocol scope, configuration, TLS, storage and deployment |
 | `docs/simulator.md` | Complete server/client bring-up and simulator JSON reference |
 | `docs/pilot-runbook.md` | One-bus rollout, evidence, regulatory continuity and rollback |
+| `docs/aws-lightsail-deployment.md` | AWS account/IAM setup and one-command Lightsail deployment |
+| `deploy/aws/` | AWS CLI, cloud-init and host installation automation |
 | `Dockerfile`, `compose.yaml` | Unprivileged container deployment and simulator profile |
 
 ## Local server and client
