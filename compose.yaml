@@ -1,0 +1,68 @@
+services:
+  jtt808:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      JTT808_PLAIN_HOST: 0.0.0.0
+      JTT808_TLS_HOST: 0.0.0.0
+      JTT808_METRICS_HOST: 0.0.0.0
+      JTT808_DEVICE_REGISTRY: /app/config/devices.json
+      JTT808_DATABASE_PATH: /app/data/jtt808.sqlite3
+      JTT808_TLS_CERT_FILE: /app/certs/server.crt
+      JTT808_TLS_KEY_FILE: /app/certs/server.key
+      JTT808_TLS_CA_FILE: /app/certs/device-ca.crt
+    ports:
+      - "${JTT808_PLAIN_PORT:-6807}:6807/tcp"
+      - "${JTT808_TLS_PORT:-6808}:6808/tcp"
+      - "127.0.0.1:${JTT808_METRICS_PORT:-9108}:9108/tcp"
+    volumes:
+      - ./config/devices.json:/app/config/devices.json:ro
+      - ./certs:/app/certs:ro
+      - jtt808-data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9108/readyz', timeout=2).read()"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  simulator:
+    build: .
+    profiles:
+      - simulator
+    depends_on:
+      jtt808:
+        condition: service_healthy
+    entrypoint: ["python", "-m", "jtt808_simulator"]
+    command:
+      - --config
+      - /app/config/simulator.json
+      - --host
+      - jtt808
+      - --port
+      - "6807"
+      - --transport
+      - plain
+    volumes:
+      - ./config/simulator.json:/app/config/simulator.json:ro
+      - ./certs:/app/certs:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
+volumes:
+  jtt808-data:

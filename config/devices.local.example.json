@@ -1,0 +1,10 @@
+{
+  "devices": {
+    "000000000001": {
+      "enabled": true,
+      "description": "Local OBU simulator only; add source CIDRs before any real pilot",
+      "auth_code_env": "SIMULATOR_OBU_AUTH_CODE",
+      "source_cidrs": []
+    }
+  }
+}

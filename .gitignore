@@ -1,0 +1,23 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+build/
+dist/
+.venv/
+venv/
+
+# Runtime configuration and secrets. Commit only the *.example files.
+.env
+config/devices.json
+config/simulator.json
+certs/
+
+# Runtime state and operator-supplied captures.
+data/
+tmp/
+captures/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm

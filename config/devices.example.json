@@ -1,0 +1,12 @@
+{
+  "devices": {
+    "000000000001": {
+      "enabled": true,
+      "description": "Replace with the one-bus pilot terminal identity",
+      "auth_code_env": "PILOT_OBU_AUTH_CODE",
+      "source_cidrs": [
+        "10.0.0.0/8"
+      ]
+    }
+  }
+}

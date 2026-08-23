@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "obu-jtt808"
+version = "0.1.0"
+description = "Pilot-grade JT/T 808 ingest server and OBU simulator"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "Proprietary"}
+dependencies = []
+
+[project.optional-dependencies]
+test = ["cryptography>=44,<51"]
+
+[project.scripts]
+jtt808-server = "jtt808_server.cli:main"
+jtt808-simulator = "jtt808_simulator.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["jtt808_server*", "jtt808_simulator*"]

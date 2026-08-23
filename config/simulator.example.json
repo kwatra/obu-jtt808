@@ -1,0 +1,56 @@
+{
+  "server": {
+    "host": "127.0.0.1",
+    "port": 6807,
+    "transport": "plain",
+    "connect_timeout_seconds": 10,
+    "response_timeout_seconds": 10
+  },
+  "tls": {
+    "ca_file": null,
+    "server_hostname": null,
+    "client_certificate_file": null,
+    "client_key_file": null,
+    "minimum_version": "TLSv1.2",
+    "insecure_skip_verify": false
+  },
+  "terminal": {
+    "terminal_id": "000000000001",
+    "edition": "legacy",
+    "protocol_version": 1,
+    "province": 0,
+    "city": 0,
+    "manufacturer": "SIM01",
+    "model": "CODEX-JTT808-SIM",
+    "hardware_id": "SIM0001",
+    "plate_colour": 0,
+    "plate": "TEST-BUS-1"
+  },
+  "traffic": {
+    "location_source": "synthetic",
+    "location_count": 5,
+    "continuous": false,
+    "location_interval_seconds": 1,
+    "heartbeat_interval_seconds": 30,
+    "sessions": 1,
+    "reconnect_delay_seconds": 1,
+    "replay_each_location": 0,
+    "start_time": null,
+    "timestamp_step_seconds": 30,
+    "latitude": 12.9716,
+    "longitude": 77.5946,
+    "latitude_step": 0.0001,
+    "longitude_step": 0.0001,
+    "altitude_m": 920,
+    "speed_kph": 36,
+    "direction_degrees": 90,
+    "mileage_km": 100,
+    "satellite_count": 8,
+    "signal_strength": 31,
+    "supply_voltage_v": 24.8,
+    "include_chemito_extensions": true,
+    "capture_path": null,
+    "capture_limit": 0
+  },
+  "log_level": "INFO"
+}
