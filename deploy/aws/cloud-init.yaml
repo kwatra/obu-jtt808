@@ -1,20 +1,10 @@
-#cloud-config
+#!/bin/bash
+set -euo pipefail
 
 # This file intentionally contains no credentials or device authentication
 # material. Lightsail user data is deployment metadata, not a secret store.
-package_update: true
-package_upgrade: false
-
-packages:
-  - ca-certificates
-  - curl
-  - openssl
-  - python3
-  - sqlite3
-  - tar
-
-runcmd:
-  - [sh, -c, "install -d -m 0755 /opt/obu-jtt808 /opt/obu-jtt808/releases"]
-  - [sh, -c, "touch /var/lib/cloud/instance/obu-jtt808-prerequisites-ready"]
-
-final_message: "OBU JT/T 808 Lightsail prerequisites installed"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y ca-certificates curl openssl python3 sqlite3 tar
+install -d -m 0755 /opt/obu-jtt808 /opt/obu-jtt808/releases
+touch /var/lib/cloud/instance/obu-jtt808-prerequisites-ready

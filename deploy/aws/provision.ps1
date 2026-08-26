@@ -40,7 +40,7 @@ function Require-Command([string]$Name, [string]$InstallHint) {
 function Invoke-Native {
     param(
         [Parameter(Mandatory = $true)][string]$Command,
-        [Parameter(Mandatory = $true)][string[]]$Arguments,
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string[]]$Arguments,
         [switch]$Capture,
         [switch]$AllowFailure
     )
@@ -203,10 +203,7 @@ if (-not (Test-Path $SshPublicKeyPath)) {
 }
 $keyPairs = (Invoke-AwsJson @("lightsail", "get-key-pairs")).keyPairs
 if (-not ($keyPairs | Where-Object { $_.name -eq $KeyPairName })) {
-    $publicKeyBytes = [System.Text.Encoding]::ASCII.GetBytes(
-        (Get-Content -Raw $SshPublicKeyPath).Trim()
-    )
-    $publicKeyBase64 = [Convert]::ToBase64String($publicKeyBytes)
+    $publicKeyBase64 = (Get-Content -Raw $SshPublicKeyPath).Trim()
     Invoke-AwsJson @(
         "lightsail", "import-key-pair",
         "--key-pair-name", $KeyPairName,
@@ -351,16 +348,27 @@ if ([string]::IsNullOrWhiteSpace($StaticIpAddress)) {
 
 if (-not $SkipAutomaticSnapshots) {
     Write-Step "Enabling seven-day rolling automatic snapshots at $SnapshotTimeUtc UTC"
-    $snapshotInput = Write-AwsInputFile "snapshot.json" @{
-        resourceName = $InstanceName
-        addOnRequest = @{
-            addOnType = "AutoSnapshot"
-            autoSnapshotAddOnRequest = @{ snapshotTimeOfDay = $SnapshotTimeUtc }
+    $instanceDetails = (Invoke-AwsJson @(
+        "lightsail", "get-instance", "--instance-name", $InstanceName
+    )).instance
+    $snapshotAddOn = $instanceDetails.addOns |
+        Where-Object { $_.name -eq "AutoSnapshot" } |
+        Select-Object -First 1
+    $snapshotMatches = $snapshotAddOn -and
+        $snapshotAddOn.status -eq "Enabled" -and
+        $snapshotAddOn.snapshotTimeOfDay -eq $SnapshotTimeUtc
+    if (-not $snapshotMatches) {
+        $snapshotInput = Write-AwsInputFile "snapshot.json" @{
+            resourceName = $InstanceName
+            addOnRequest = @{
+                addOnType = "AutoSnapshot"
+                autoSnapshotAddOnRequest = @{ snapshotTimeOfDay = $SnapshotTimeUtc }
+            }
         }
+        Invoke-AwsJson @(
+            "lightsail", "enable-add-on", "--cli-input-json", $snapshotInput
+        ) | Out-Null
     }
-    Invoke-AwsJson @(
-        "lightsail", "enable-add-on", "--cli-input-json", $snapshotInput
-    ) | Out-Null
 }
 
 Write-Step "Waiting for SSH and cloud-init"
@@ -387,9 +395,21 @@ for ($attempt = 1; $attempt -le 60; $attempt++) {
 if (-not $sshReady) {
     throw "Timed out waiting for SSH at $StaticIpAddress. Check port 22 and SourceCidr."
 }
-Invoke-Native -Command "ssh" -Arguments (
+${cloudInitResult} = Invoke-Native -Command "ssh" -Arguments (
     $sshBaseArguments + @("ubuntu@$StaticIpAddress", "sudo cloud-init status --wait")
-) | Out-Null
+) -Capture -AllowFailure
+if ($cloudInitResult.ExitCode -ne 0) {
+    $prerequisiteProbe = Invoke-Native -Command "ssh" -Arguments (
+        $sshBaseArguments + @(
+            "ubuntu@$StaticIpAddress",
+            "test -f /var/lib/cloud/instance/obu-jtt808-prerequisites-ready"
+        )
+    ) -Capture -AllowFailure
+    if ($prerequisiteProbe.ExitCode -ne 0) {
+        throw "cloud-init failed and the prerequisite marker is absent.`n$($cloudInitResult.Output)"
+    }
+    Write-Warning "cloud-init reports an earlier error, but the prerequisite marker is present; continuing."
+}
 
 Write-Step "Packaging committed source and installing it as a versioned release"
 $commitResult = Invoke-Native -Command "git" -Arguments @(
