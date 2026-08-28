@@ -66,6 +66,22 @@ class Metrics:
             lines.append(f"jtt808_{name}{_labels(labels)} {value:g}")
         return "\n".join(lines) + "\n"
 
+    def snapshot(self) -> dict[str, list[dict[str, Any]]]:
+        """Return a JSON-safe point-in-time copy without exposing internals."""
+        with self._lock:
+            counters = list(self._counters.items())
+            gauges = list(self._gauges.items())
+
+        def serialize(
+            values: list[tuple[tuple[str, tuple[tuple[str, str], ...]], float]]
+        ) -> list[dict[str, Any]]:
+            return [
+                {"name": name, "labels": dict(labels), "value": value}
+                for (name, labels), value in sorted(values)
+            ]
+
+        return {"counters": serialize(counters), "gauges": serialize(gauges)}
+
 
 def _labels(labels: tuple[tuple[str, str], ...]) -> str:
     if not labels:

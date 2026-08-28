@@ -20,3 +20,6 @@ jtt808-simulator = "jtt808_simulator.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["jtt808_server*", "jtt808_simulator*"]
+
+[tool.setuptools.package-data]
+jtt808_server = ["dashboard_assets/*"]

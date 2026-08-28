@@ -16,6 +16,7 @@ certs/
 
 # Runtime state and operator-supplied captures.
 data/
+data_tmp/
 tmp/
 captures/
 deploy/aws/.state/

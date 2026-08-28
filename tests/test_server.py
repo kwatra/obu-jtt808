@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 import ssl
 import tempfile
@@ -8,6 +9,7 @@ import unittest
 import urllib.request
 
 from jtt808_server.config import (
+    DashboardConfig,
     DeviceRecord,
     DeviceRegistry,
     ListenerConfig,
@@ -54,6 +56,12 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
                 minimum_version="TLSv1.2",
             ),
             metrics=ListenerConfig(True, "127.0.0.1", 0),
+            dashboard=DashboardConfig(
+                enabled=True,
+                host="127.0.0.1",
+                port=0,
+                default_history_hours=24,
+            ),
             database_path=str(directory / "server.sqlite3"),
             device_registry_path=str(directory / "unused.json"),
             require_authentication=True,
@@ -148,6 +156,18 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
             lambda: urllib.request.urlopen(metrics_url, timeout=2).read().decode()
         )
         self.assertIn("jtt808_location_duplicates_total 1", metrics)
+
+        dashboard_url = (
+            f"http://127.0.0.1:{self.service.bound_ports['dashboard']}"
+            "/api/dashboard?from=2026-08-01T00%3A00%3A00Z&to=2026-08-29T00%3A00%3A00Z"
+        )
+        dashboard = await asyncio.to_thread(
+            lambda: urllib.request.urlopen(dashboard_url, timeout=2).read().decode()
+        )
+        dashboard_payload = json.loads(dashboard)
+        self.assertEqual(dashboard_payload["counts"]["received"], 8)
+        self.assertEqual(dashboard_payload["counts"]["duplicates"], 1)
+        self.assertEqual(len(dashboard_payload["locations"]), 1)
 
     async def test_bad_checksum_is_stored_and_never_acknowledged_successfully(self):
         reader, writer = await asyncio.open_connection(

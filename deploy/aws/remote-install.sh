@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -ne 6 ]]; then
-    echo "usage: remote-install.sh COMMIT SOURCE_CIDR TERMINAL_ID ARCHIVE ENABLE_TEST_TLS STATIC_IP" >&2
+if [[ $# -ne 10 ]]; then
+    echo "usage: remote-install.sh COMMIT SOURCE_CIDR TERMINAL_ID ARCHIVE ENABLE_TEST_TLS STATIC_IP ENABLE_DASHBOARD DASHBOARD_DOMAIN DASHBOARD_USERNAME DASHBOARD_PASSWORD_HASH_FILE" >&2
     exit 2
 fi
 
@@ -12,6 +12,17 @@ terminal_id="$3"
 archive="$4"
 enable_test_tls="$5"
 static_ip="$6"
+enable_dashboard="$7"
+dashboard_domain="$8"
+dashboard_username="$9"
+dashboard_password_hash_file="${10}"
+
+cleanup_dashboard_hash() {
+    if [[ "$dashboard_password_hash_file" == /tmp/obu-jtt808-dashboard-password.hash ]]; then
+        rm -f -- "$dashboard_password_hash_file"
+    fi
+}
+trap cleanup_dashboard_hash EXIT
 
 if [[ ! "$commit" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
     echo "invalid commit identifier" >&2
@@ -25,9 +36,35 @@ if [[ "$enable_test_tls" != "true" && "$enable_test_tls" != "false" ]]; then
     echo "ENABLE_TEST_TLS must be true or false" >&2
     exit 2
 fi
+if [[ "$enable_dashboard" != "true" && "$enable_dashboard" != "false" ]]; then
+    echo "ENABLE_DASHBOARD must be true or false" >&2
+    exit 2
+fi
 if [[ ! -f "$archive" ]]; then
     echo "application archive does not exist: $archive" >&2
     exit 2
+fi
+
+dashboard_password_hash=""
+if [[ "$enable_dashboard" == "true" ]]; then
+    if [[ "$dashboard_domain" != "$static_ip" &&
+          ! "$dashboard_domain" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$ ]]; then
+        echo "DASHBOARD_DOMAIN must be the static IP or a fully qualified DNS name" >&2
+        exit 2
+    fi
+    if [[ ! "$dashboard_username" =~ ^[A-Za-z0-9][A-Za-z0-9_.@-]{0,63}$ ]]; then
+        echo "DASHBOARD_USERNAME contains unsupported characters" >&2
+        exit 2
+    fi
+    if [[ ! -f "$dashboard_password_hash_file" ]]; then
+        echo "dashboard password hash file does not exist" >&2
+        exit 2
+    fi
+    dashboard_password_hash="$(tr -d '\r\n' <"$dashboard_password_hash_file")"
+    if [[ ! "$dashboard_password_hash" =~ ^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]]; then
+        echo "dashboard password file must contain one Caddy bcrypt hash" >&2
+        exit 2
+    fi
 fi
 
 export DEBIAN_FRONTEND=noninteractive
@@ -69,7 +106,8 @@ if [[ ! -f "$secret_file" ]]; then
     rm -f "$secret_tmp"
 fi
 
-cat >/etc/obu-jtt808/devices.json <<EOF
+if [[ ! -f /etc/obu-jtt808/devices.json ]]; then
+    cat >/etc/obu-jtt808/devices.json <<EOF
 {
   "devices": {
     "$terminal_id": {
@@ -81,8 +119,9 @@ cat >/etc/obu-jtt808/devices.json <<EOF
   }
 }
 EOF
-chown root:obu-jtt808 /etc/obu-jtt808/devices.json
-chmod 0640 /etc/obu-jtt808/devices.json
+    chown root:obu-jtt808 /etc/obu-jtt808/devices.json
+    chmod 0640 /etc/obu-jtt808/devices.json
+fi
 
 cat >/etc/obu-jtt808/server.env <<'EOF'
 JTT808_PLAIN_ENABLED=true
@@ -96,6 +135,9 @@ JTT808_TLS_CLIENT_AUTH=none
 JTT808_METRICS_ENABLED=true
 JTT808_METRICS_HOST=127.0.0.1
 JTT808_METRICS_PORT=9108
+JTT808_DASHBOARD_ENABLED=false
+JTT808_DASHBOARD_HOST=127.0.0.1
+JTT808_DASHBOARD_PORT=9110
 JTT808_DEVICE_REGISTRY=/etc/obu-jtt808/devices.json
 JTT808_DATABASE_PATH=/var/lib/obu-jtt808/jtt808.sqlite3
 JTT808_REQUIRE_AUTH=true
@@ -107,6 +149,11 @@ JTT808_MAX_JUNK_BYTES=8192
 JTT808_MAX_FRAMES_PER_MINUTE=600
 JTT808_LOG_LEVEL=INFO
 EOF
+
+if [[ "$enable_dashboard" == "true" ]]; then
+    sed -i 's/^JTT808_DASHBOARD_ENABLED=false$/JTT808_DASHBOARD_ENABLED=true/' \
+        /etc/obu-jtt808/server.env
+fi
 
 if [[ "$enable_test_tls" == "true" ]]; then
     install -d -m 0750 -o root -g obu-jtt808 /etc/obu-jtt808/tls
@@ -207,4 +254,102 @@ if [[ "$ready" != "true" ]]; then
 fi
 
 systemctl is-active --quiet obu-jtt808
-echo "OBU JT/T 808 server ready; commit=$commit; plain=6807; tls=$enable_test_tls"
+
+if [[ "$enable_dashboard" == "true" ]]; then
+    dashboard_ready=false
+    for _attempt in $(seq 1 30); do
+        if curl --fail --silent --show-error http://127.0.0.1:9110/ >/dev/null; then
+            dashboard_ready=true
+            break
+        fi
+        sleep 1
+    done
+    if [[ "$dashboard_ready" != "true" ]]; then
+        echo "loopback dashboard did not become ready" >&2
+        journalctl -u obu-jtt808 -n 100 --no-pager >&2 || true
+        exit 1
+    fi
+
+    apt-get install -y -qq debian-keyring debian-archive-keyring apt-transport-https gnupg
+    caddy_key_tmp="$(mktemp)"
+    curl --fail --silent --show-error --location \
+        https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
+        --output "$caddy_key_tmp"
+    gpg --batch --yes --dearmor \
+        --output /usr/share/keyrings/caddy-stable-archive-keyring.gpg \
+        "$caddy_key_tmp"
+    rm -f "$caddy_key_tmp"
+    curl --fail --silent --show-error --location \
+        https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
+        --output /etc/apt/sources.list.d/caddy-stable.list
+    chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg \
+        /etc/apt/sources.list.d/caddy-stable.list
+    apt-get update -qq
+    apt-get install -y -qq caddy
+
+    caddy_version="$(caddy version | sed -E 's/^v?([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
+    if ! dpkg --compare-versions "$caddy_version" ge "2.11.4"; then
+        echo "Caddy 2.11.4 or newer is required; installed $caddy_version" >&2
+        exit 1
+    fi
+
+    dashboard_tls_block=""
+    if [[ "$dashboard_domain" == "$static_ip" ]]; then
+        dashboard_tls_block=$'    tls {\n        issuer acme https://acme-v02.api.letsencrypt.org/directory {\n            profile shortlived\n        }\n    }'
+    fi
+
+    cat >/etc/caddy/Caddyfile <<EOF
+{
+    auto_https disable_redirects
+    admin 127.0.0.1:2019
+}
+
+$dashboard_domain {
+$dashboard_tls_block
+
+    basic_auth {
+        $dashboard_username $dashboard_password_hash
+    }
+
+    reverse_proxy 127.0.0.1:9110 {
+        header_up Host 127.0.0.1:9110
+        header_up -Authorization
+    }
+
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Robots-Tag "noindex, nofollow"
+        -Server
+    }
+}
+EOF
+    chown root:caddy /etc/caddy/Caddyfile
+    chmod 0640 /etc/caddy/Caddyfile
+    caddy fmt --overwrite /etc/caddy/Caddyfile
+    caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+    systemctl enable caddy >/dev/null
+    systemctl restart caddy
+
+    dashboard_https_ready=false
+    for _attempt in $(seq 1 60); do
+        dashboard_status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            --resolve "$dashboard_domain:443:127.0.0.1" \
+            "https://$dashboard_domain/" || true)"
+        if [[ "$dashboard_status" == "401" ]]; then
+            dashboard_https_ready=true
+            break
+        fi
+        sleep 2
+    done
+    if [[ "$dashboard_https_ready" != "true" ]]; then
+        echo "Caddy HTTPS endpoint did not become ready with an authentication challenge" >&2
+        journalctl -u caddy -n 100 --no-pager >&2 || true
+        exit 1
+    fi
+else
+    if systemctl list-unit-files caddy.service >/dev/null 2>&1; then
+        systemctl disable --now caddy >/dev/null || true
+    fi
+fi
+
+echo "OBU JT/T 808 server ready; commit=$commit; plain=6807; tls=$enable_test_tls; dashboard=$enable_dashboard"

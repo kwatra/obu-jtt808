@@ -7,6 +7,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 from typing import Any
 
 
@@ -41,6 +42,21 @@ class TLSConfig:
     client_auth: str = "none"  # none, optional, required
     minimum_version: str = "TLSv1.2"
     handshake_timeout_seconds: float = 10.0
+
+
+@dataclass(frozen=True)
+class DashboardConfig:
+    enabled: bool = False
+    host: str = "127.0.0.1"
+    port: int = 9110
+    stale_after_seconds: int = 300
+    clock_skew_seconds: int = 300
+    route_gap_seconds: int = 300
+    default_history_hours: int = 6
+    max_locations: int = 500
+    tile_url: str = ""
+    tile_attribution: str = ""
+    tile_attribution_url: str = ""
 
 
 @dataclass(frozen=True)
@@ -140,6 +156,7 @@ class ServerConfig:
     metrics: ListenerConfig = field(
         default_factory=lambda: ListenerConfig(True, "127.0.0.1", 9108)
     )
+    dashboard: DashboardConfig = field(default_factory=DashboardConfig)
     database_path: str = "data/jtt808.sqlite3"
     device_registry_path: str = "config/devices.json"
     allow_inline_secrets: bool = False
@@ -180,10 +197,26 @@ class ServerConfig:
             str(value("JTT808_METRICS_HOST", "127.0.0.1")),
             int(value("JTT808_METRICS_PORT", 9108)),
         )
+        dashboard = DashboardConfig(
+            enabled=_bool(value("JTT808_DASHBOARD_ENABLED", "false")),
+            host=str(value("JTT808_DASHBOARD_HOST", "127.0.0.1")),
+            port=int(value("JTT808_DASHBOARD_PORT", 9110)),
+            stale_after_seconds=int(value("JTT808_DASHBOARD_STALE_AFTER", 300)),
+            clock_skew_seconds=int(value("JTT808_DASHBOARD_CLOCK_SKEW", 300)),
+            route_gap_seconds=int(value("JTT808_DASHBOARD_ROUTE_GAP", 300)),
+            default_history_hours=int(value("JTT808_DASHBOARD_DEFAULT_HOURS", 6)),
+            max_locations=int(value("JTT808_DASHBOARD_MAX_LOCATIONS", 500)),
+            tile_url=str(value("JTT808_DASHBOARD_TILE_URL", "")),
+            tile_attribution=str(value("JTT808_DASHBOARD_TILE_ATTRIBUTION", "")),
+            tile_attribution_url=str(
+                value("JTT808_DASHBOARD_TILE_ATTRIBUTION_URL", "")
+            ),
+        )
         config = cls(
             plain=plain,
             tls=tls,
             metrics=metrics,
+            dashboard=dashboard,
             database_path=str(value("JTT808_DATABASE_PATH", "data/jtt808.sqlite3")),
             device_registry_path=str(value("JTT808_DEVICE_REGISTRY", "config/devices.json")),
             allow_inline_secrets=_bool(value("JTT808_ALLOW_INLINE_SECRETS", "false")),
@@ -205,6 +238,64 @@ class ServerConfig:
         for listener_name, listener in (("plain", self.plain), ("metrics", self.metrics)):
             if listener.enabled and not 0 <= listener.port <= 65535:
                 raise ValueError(f"{listener_name} port is invalid")
+        if self.dashboard.enabled:
+            try:
+                dashboard_address = ipaddress.ip_address(self.dashboard.host)
+            except ValueError as exc:
+                raise ValueError(
+                    "dashboard host must be an explicit loopback IP address"
+                ) from exc
+            if not dashboard_address.is_loopback:
+                raise ValueError("dashboard host must remain loopback-only")
+            if not 0 <= self.dashboard.port <= 65535:
+                raise ValueError("dashboard port is invalid")
+            if self.dashboard.stale_after_seconds <= 0:
+                raise ValueError("dashboard stale threshold must be positive")
+            if self.dashboard.clock_skew_seconds <= 0:
+                raise ValueError("dashboard clock-skew threshold must be positive")
+            if self.dashboard.route_gap_seconds <= 0:
+                raise ValueError("dashboard route-gap threshold must be positive")
+            if self.dashboard.default_history_hours <= 0:
+                raise ValueError("dashboard default history hours must be positive")
+            if not 1 <= self.dashboard.max_locations <= 5000:
+                raise ValueError("dashboard max locations must be between 1 and 5000")
+            if self.dashboard.tile_url:
+                tile_url = self.dashboard.tile_url
+                if not all(token in tile_url for token in ("{z}", "{x}", "{y}")):
+                    raise ValueError("dashboard tile URL must contain {z}, {x}, and {y}")
+                parsed = urlparse(tile_url)
+                if parsed.username or parsed.password or parsed.query or parsed.fragment:
+                    raise ValueError(
+                        "dashboard tile URL cannot contain credentials, query parameters, or fragments"
+                    )
+                tile_loopback = False
+                if parsed.hostname:
+                    try:
+                        tile_loopback = ipaddress.ip_address(parsed.hostname).is_loopback
+                    except ValueError:
+                        tile_loopback = parsed.hostname.lower() == "localhost"
+                if parsed.scheme != "https" and not (
+                    parsed.scheme == "http" and tile_loopback
+                ):
+                    raise ValueError(
+                        "dashboard tile URL must use HTTPS or a loopback HTTP host"
+                    )
+                if not self.dashboard.tile_attribution.strip():
+                    raise ValueError("dashboard tile attribution is required when tiles are enabled")
+                if any(
+                    character in self.dashboard.tile_attribution for character in "<>"
+                ):
+                    raise ValueError("dashboard tile attribution must be plain text")
+                attribution_url = urlparse(self.dashboard.tile_attribution_url)
+                if (
+                    attribution_url.scheme != "https"
+                    or not attribution_url.netloc
+                    or attribution_url.username
+                    or attribution_url.password
+                ):
+                    raise ValueError(
+                        "dashboard tile attribution URL must be an absolute HTTPS URL"
+                    )
         if self.tls.enabled:
             if not 0 <= self.tls.port <= 65535:
                 raise ValueError("TLS port is invalid")

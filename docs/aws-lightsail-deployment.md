@@ -327,6 +327,61 @@ Invoke-WebRequest http://127.0.0.1:9108/metrics |
   Select-Object -ExpandProperty Content
 ```
 
+The optional operator dashboard uses a separate loopback port and is disabled
+by default. Before public deployment is approved, extend the administrative
+tunnel locally:
+
+```powershell
+ssh -i <SSH_KEY_PATH> `
+  -L 9108:127.0.0.1:9108 `
+  -L 9110:127.0.0.1:9110 `
+  ubuntu@<STATIC_IP>
+```
+
+Browse <http://127.0.0.1:9110/>. Keep external tiles disabled until the
+operational-location privacy decision and provider terms are approved. The
+complete dashboard security and tile configuration is in
+[`server.md`](server.md#operator-dashboard).
+
+For an explicitly approved public deployment, use the pilot static IPv4 address
+directly or create a DNS A record such as `dashboard.example.com` pointing to
+it. Install a current Caddy CLI on the trusted operator workstation, generate a
+bcrypt hash interactively, and save only that hash outside the repository:
+
+```powershell
+caddy hash-password | Set-Content C:\secure\obu-dashboard-password.hash
+```
+
+Then review the AWS account, Region, instance, HTTPS address, username, and exact
+firewall delta with the operator. After approval, the normal provisioner can be
+run with the additional opt-in parameters:
+
+```powershell
+pwsh .\deploy\aws\provision.ps1 `
+  -EnableDashboard `
+  -DashboardUsername operator `
+  -DashboardPasswordHashPath C:\secure\obu-dashboard-password.hash
+```
+
+Omit `-DashboardDomain` to use the static IP, or supply it for an approved DNS
+name. For an IP address, Caddy 2.11.4 or newer requests Let's Encrypt's
+`shortlived` ACME profile; these publicly trusted certificates last about six
+days and are renewed automatically. The script refuses a hash stored inside the
+repository and refuses a supplied DNS name that does not resolve to the pilot
+static IP. It opens only TCP 443 globally for
+the dashboard; port 80 remains closed, and ports 9110 and 9108 remain bound to
+loopback. Existing OBU and SSH allow-list rules remain necessary for their own
+traffic. Caddy terminates HTTPS, enforces Basic Auth, removes the Authorization
+header upstream, and proxies only to `127.0.0.1:9110`. The script never accepts
+or logs the plaintext password. An existing live device registry is preserved;
+the simulator-only registry is created only on a new installation. Rerunning
+without `-EnableDashboard` removes the
+443 firewall rule, disables Caddy, and leaves certificate state in place.
+
+Basic Auth should use a unique, high-entropy password and a secure distribution
+channel. Rotate the hash when a user loses access; use an identity-aware proxy
+with MFA if the pilot grows beyond a small controlled operator group.
+
 If your public address changes, rerun `provision.ps1`. It updates the AWS
 firewall and application-level source CIDR together.
 

@@ -1,0 +1,722 @@
+"""Loopback-only, read-only operator dashboard and bounded JSON API."""
+
+from __future__ import annotations
+
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
+import json
+from pathlib import Path
+import sqlite3
+import threading
+from typing import Any, Callable
+from urllib.parse import parse_qs, quote, urlparse, urlsplit
+
+from .config import DashboardConfig
+from .observability import Metrics
+
+
+ASSET_DIRECTORY = Path(__file__).with_name("dashboard_assets")
+ASSET_TYPES = {
+    "dashboard.css": "text/css; charset=utf-8",
+    "dashboard.js": "text/javascript; charset=utf-8",
+    "leaflet.css": "text/css; charset=utf-8",
+    "leaflet.js": "text/javascript; charset=utf-8",
+}
+
+
+class DashboardQueryError(ValueError):
+    """A safe validation error suitable for a 400 response."""
+
+
+class DashboardQueries:
+    """Execute bounded, query-only reads through a separate SQLite connection."""
+
+    def __init__(self, database_path: str, config: DashboardConfig):
+        self.database_path = database_path
+        self.config = config
+
+    def snapshot(
+        self,
+        query: dict[str, list[str]],
+        metrics: Metrics,
+        readiness: Callable[[], tuple[bool, dict[str, Any]]],
+        *,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        scope = _one(query, "scope") or "window"
+        if scope not in {"window", "all"}:
+            raise DashboardQueryError("scope must be window or all")
+        terminal_id = _one(query, "terminal_id") or None
+        if terminal_id is not None and (
+            not terminal_id.isdigit() or len(terminal_id) not in {12, 20}
+        ):
+            raise DashboardQueryError("terminal_id must be 12 or 20 decimal digits")
+
+        if scope == "all":
+            from_time = to_time = None
+        else:
+            from_value = _one(query, "from")
+            to_value = _one(query, "to")
+            from_time = (
+                _parse_time(from_value, "from")
+                if from_value
+                else current - timedelta(hours=self.config.default_history_hours)
+            )
+            to_time = _parse_time(to_value, "to") if to_value else current
+            if from_time >= to_time:
+                raise DashboardQueryError("from must be earlier than to")
+            if to_time - from_time > timedelta(days=31):
+                raise DashboardQueryError("time range cannot exceed 31 days; use all retained data")
+
+        limit_value = _one(query, "limit")
+        try:
+            limit = int(limit_value) if limit_value else min(200, self.config.max_locations)
+        except ValueError as exc:
+            raise DashboardQueryError("limit must be an integer") from exc
+        if not 1 <= limit <= self.config.max_locations:
+            raise DashboardQueryError(
+                f"limit must be between 1 and {self.config.max_locations}"
+            )
+        before_value = _one(query, "before_id")
+        try:
+            before_id = int(before_value) if before_value else None
+        except ValueError as exc:
+            raise DashboardQueryError("before_id must be an integer") from exc
+        if before_id is not None and before_id <= 0:
+            raise DashboardQueryError("before_id must be positive")
+
+        with closing(self._connect()) as connection:
+            terminals = self._terminals(connection)
+            if terminal_id and terminal_id not in {item["terminal_id"] for item in terminals}:
+                raise DashboardQueryError("terminal_id is not present in dashboard data")
+            counts = self._counts(connection, terminal_id, from_time, to_time)
+            locations, pagination = self._locations(
+                connection,
+                terminal_id,
+                from_time,
+                to_time,
+                limit,
+                current,
+                before_id,
+            )
+            trails = build_route_trails(
+                locations, gap_seconds=self.config.route_gap_seconds
+            )
+            latest_observed, latest_valid = self._latest_locations(
+                connection, terminal_id, current
+            )
+            device_activity = self._device_activity(connection, terminal_id)
+
+        ready, ready_detail = readiness()
+        metrics_snapshot = metrics.snapshot()
+        connections = {
+            "active": int(_metric_total(metrics_snapshot, "gauges", "active_connections")),
+            "opened_since_start": int(
+                _metric_total(metrics_snapshot, "counters", "connections_total")
+            ),
+            "rejected_since_start": int(
+                _metric_total(metrics_snapshot, "counters", "connections_rejected_total")
+            ),
+            "closed_since_start": int(
+                _metric_total(metrics_snapshot, "counters", "connections_closed_total")
+            ),
+            "scope": "current_process",
+        }
+        return {
+            "generated_at": _format_time(current),
+            "server": {
+                "ready": bool(ready),
+                "database": ready_detail.get("database", "unknown"),
+                "listeners": ready_detail.get("listeners", []),
+                "configured_devices": int(
+                    _metric_total(metrics_snapshot, "gauges", "configured_devices")
+                ),
+            },
+            "filters": {
+                "scope": scope,
+                "terminal_id": terminal_id,
+                "from": _format_time(from_time) if from_time else None,
+                "to": _format_time(to_time) if to_time else None,
+                "limit": limit,
+                "before_id": before_id,
+            },
+            "terminals": terminals,
+            "device_activity": device_activity,
+            "counts": counts,
+            "connections": connections,
+            "latest_observed_location": latest_observed,
+            "latest_valid_location": latest_valid,
+            "locations": locations,
+            "trails": trails,
+            "pagination": pagination,
+            "map": {
+                "tile_url": self.config.tile_url,
+                "tile_attribution": self.config.tile_attribution,
+                "tile_attribution_url": self.config.tile_attribution_url,
+                "external_tiles_enabled": bool(self.config.tile_url),
+            },
+            "thresholds": {
+                "stale_after_seconds": self.config.stale_after_seconds,
+                "clock_skew_seconds": self.config.clock_skew_seconds,
+                "route_gap_seconds": self.config.route_gap_seconds,
+            },
+        }
+
+    def _connect(self) -> sqlite3.Connection:
+        resolved = Path(self.database_path).resolve().as_posix()
+        uri = f"file:{quote(resolved, safe='/:')}?mode=ro"
+        connection = sqlite3.connect(uri, uri=True, timeout=2.0)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA query_only=ON")
+        connection.execute("PRAGMA busy_timeout=2000")
+        return connection
+
+    @staticmethod
+    def _terminals(connection: sqlite3.Connection) -> list[dict[str, Any]]:
+        rows = connection.execute(
+            """
+            SELECT terminal_id, MAX(received_at) AS last_received_at,
+                   SUM(accepted) AS accepted_frames,
+                   SUM(CASE WHEN accepted = 0 THEN 1 ELSE 0 END) AS rejected_frames
+            FROM raw_frames
+            WHERE terminal_id IS NOT NULL
+            GROUP BY terminal_id
+            ORDER BY terminal_id
+            """
+        ).fetchall()
+        return [
+            {
+                "terminal_id": row["terminal_id"],
+                "last_received_at": row["last_received_at"],
+                "accepted_frames": int(row["accepted_frames"] or 0),
+                "rejected_frames": int(row["rejected_frames"] or 0),
+            }
+            for row in rows
+        ]
+
+    @staticmethod
+    def _where(
+        terminal_id: str | None,
+        from_time: datetime | None = None,
+        to_time: datetime | None = None,
+        *,
+        time_column: str = "received_at",
+    ) -> tuple[str, list[Any]]:
+        clauses: list[str] = []
+        parameters: list[Any] = []
+        if terminal_id:
+            clauses.append("terminal_id = ?")
+            parameters.append(terminal_id)
+        if from_time:
+            clauses.append(f"{time_column} >= ?")
+            parameters.append(_database_time(from_time))
+        if to_time:
+            clauses.append(f"{time_column} <= ?")
+            parameters.append(_database_time(to_time))
+        return (" AND ".join(clauses) or "1 = 1"), parameters
+
+    def _counts(
+        self,
+        connection: sqlite3.Connection,
+        terminal_id: str | None,
+        from_time: datetime | None,
+        to_time: datetime | None,
+    ) -> dict[str, Any]:
+        where, parameters = self._where(terminal_id, from_time, to_time)
+        row = connection.execute(
+            f"""
+            SELECT COUNT(*) AS received,
+                   SUM(CASE WHEN accepted = 1 THEN 1 ELSE 0 END) AS accepted,
+                   SUM(CASE WHEN accepted = 0 THEN 1 ELSE 0 END) AS rejected,
+                   SUM(CASE WHEN duplicate = 1 THEN 1 ELSE 0 END) AS duplicates,
+                   SUM(CASE WHEN message_id = 0x0102 THEN 1 ELSE 0 END) AS auth_attempts,
+                   SUM(CASE WHEN message_id = 0x0102 AND accepted = 1 THEN 1 ELSE 0 END) AS auth_successes,
+                   SUM(CASE WHEN message_id = 0x0102 AND accepted = 0 THEN 1 ELSE 0 END) AS auth_failures,
+                   SUM(CASE WHEN message_id = 0x0002 AND accepted = 1 THEN 1 ELSE 0 END) AS heartbeats,
+                   SUM(CASE WHEN message_id = 0x0100 AND accepted = 1 THEN 1 ELSE 0 END) AS registrations,
+                   MAX(received_at) AS last_received_at
+            FROM raw_frames WHERE {where}
+            """,
+            parameters,
+        ).fetchone()
+        location_where, location_parameters = self._where(
+            terminal_id, from_time, to_time, time_column="first_received_at"
+        )
+        conflict_row = connection.execute(
+            f"""
+            SELECT COALESCE(SUM(conflict_count), 0) AS conflicts FROM (
+                SELECT COUNT(*) - 1 AS conflict_count
+                FROM locations
+                WHERE {location_where}
+                GROUP BY terminal_id, gps_time
+                HAVING COUNT(*) > 1
+            )
+            """,
+            location_parameters,
+        ).fetchone()
+        location_count_row = connection.execute(
+            f"SELECT COUNT(*) AS count FROM locations WHERE {location_where}",
+            location_parameters,
+        ).fetchone()
+        reasons = connection.execute(
+            f"""
+            SELECT COALESCE(error_code, 'unspecified') AS reason, COUNT(*) AS count
+            FROM raw_frames
+            WHERE {where} AND accepted = 0
+            GROUP BY COALESCE(error_code, 'unspecified')
+            ORDER BY count DESC, reason
+            LIMIT 20
+            """,
+            parameters,
+        ).fetchall()
+        integer_fields = (
+            "received",
+            "accepted",
+            "rejected",
+            "duplicates",
+            "auth_attempts",
+            "auth_successes",
+            "auth_failures",
+            "heartbeats",
+            "registrations",
+        )
+        result = {name: int(row[name] or 0) for name in integer_fields}
+        result["timestamp_conflicts"] = int(conflict_row["conflicts"] or 0)
+        result["locations"] = int(location_count_row["count"] or 0)
+        result["last_received_at"] = row["last_received_at"]
+        result["rejection_reasons"] = [
+            {"reason": item["reason"], "count": int(item["count"])} for item in reasons
+        ]
+        return result
+
+    def _locations(
+        self,
+        connection: sqlite3.Connection,
+        terminal_id: str | None,
+        from_time: datetime | None,
+        to_time: datetime | None,
+        limit: int,
+        now: datetime,
+        before_id: int | None,
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        terminal_clause = "terminal_id = ?" if terminal_id else "1 = 1"
+        parameters: list[Any] = [terminal_id] if terminal_id else []
+        page_clauses: list[str] = []
+        if from_time:
+            page_clauses.append("first_received_at >= ?")
+            parameters.append(_database_time(from_time))
+        if to_time:
+            page_clauses.append("first_received_at <= ?")
+            parameters.append(_database_time(to_time))
+        if before_id:
+            page_clauses.append("raw_frame_id < ?")
+            parameters.append(before_id)
+        page_where = " AND ".join(page_clauses) or "1 = 1"
+        parameters.append(limit + 1)
+        rows = connection.execute(
+            f"""
+            WITH ordered AS (
+                SELECT terminal_id, gps_time, first_received_at, raw_frame_id,
+                       latitude, longitude, speed_kph, direction_degrees,
+                       alarm, status, parsed_json,
+                       LAG(gps_time) OVER (
+                           PARTITION BY terminal_id
+                           ORDER BY first_received_at, raw_frame_id
+                       ) AS previous_gps_time
+                FROM locations
+                WHERE {terminal_clause}
+            )
+            SELECT * FROM ordered
+            WHERE {page_where}
+            ORDER BY raw_frame_id DESC
+            LIMIT ?
+            """,
+            parameters,
+        ).fetchall()
+        has_more = len(rows) > limit
+        page_rows = rows[:limit]
+        locations = [self._safe_location(row, now) for row in page_rows]
+        next_before_id = int(page_rows[-1]["raw_frame_id"]) if has_more else None
+        return locations, {
+            "has_more": has_more,
+            "next_before_id": next_before_id,
+            "page_count": len(locations),
+        }
+
+    def _latest_locations(
+        self,
+        connection: sqlite3.Connection,
+        terminal_id: str | None,
+        now: datetime,
+    ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        where, parameters = self._where(terminal_id)
+        latest_query = f"""
+            WITH ordered AS (
+                SELECT terminal_id, gps_time, first_received_at, raw_frame_id,
+                       latitude, longitude, speed_kph, direction_degrees,
+                       alarm, status, parsed_json,
+                       LAG(gps_time) OVER (
+                           PARTITION BY terminal_id
+                           ORDER BY first_received_at, raw_frame_id
+                       ) AS previous_gps_time
+                FROM locations
+                WHERE {where}
+            )
+            SELECT * FROM ordered
+            {{predicate}}
+            ORDER BY first_received_at DESC, raw_frame_id DESC
+            LIMIT 1
+        """
+        observed_row = connection.execute(
+            latest_query.format(predicate=""), parameters
+        ).fetchone()
+        valid_row = connection.execute(
+            latest_query.format(
+                predicate="WHERE (status & 2) = 2 AND NOT (latitude = 0 AND longitude = 0)"
+            ),
+            parameters,
+        ).fetchone()
+        latest_observed = self._safe_location(observed_row, now) if observed_row else None
+        latest_valid = self._safe_location(valid_row, now) if valid_row else None
+        return latest_observed, latest_valid
+
+    @staticmethod
+    def _device_activity(
+        connection: sqlite3.Connection, terminal_id: str | None
+    ) -> dict[str, str | None]:
+        where, parameters = DashboardQueries._where(terminal_id)
+        row = connection.execute(
+            f"""
+            SELECT MAX(received_at) AS last_frame_at,
+                   MAX(CASE WHEN accepted = 1 THEN received_at END) AS last_accepted_at,
+                   MAX(CASE WHEN message_id = 0x0102 AND accepted = 1 THEN received_at END) AS last_authentication_at,
+                   MAX(CASE WHEN message_id = 0x0002 AND accepted = 1 THEN received_at END) AS last_heartbeat_at,
+                   MAX(CASE WHEN message_id = 0x0200 AND accepted = 1 THEN received_at END) AS last_location_at
+            FROM raw_frames WHERE {where}
+            """,
+            parameters,
+        ).fetchone()
+        return {key: row[key] for key in row.keys()}
+
+    def _safe_location(self, row: sqlite3.Row, now: datetime) -> dict[str, Any]:
+        parsed = json.loads(row["parsed_json"])
+        gps_time = _parse_time(row["gps_time"], "gps_time")
+        received_at = _parse_time(row["first_received_at"], "received_at")
+        previous = row["previous_gps_time"]
+        previous_time = _parse_time(previous, "previous_gps_time") if previous else None
+        latitude = float(row["latitude"])
+        longitude = float(row["longitude"])
+        receive_delay = (received_at - gps_time).total_seconds()
+        gps_age = (now - gps_time).total_seconds()
+        zero_coordinate = latitude == 0.0 and longitude == 0.0
+        extensions = parsed.get("extensions", [])
+
+        def extension_value(identifier: int, key: str) -> Any:
+            for extension in extensions:
+                if extension.get("id") == identifier:
+                    return extension.get(key)
+            return None
+
+        return {
+            "terminal_id": row["terminal_id"],
+            "gps_time": _format_time(gps_time),
+            "received_at": _format_time(received_at),
+            "latitude": latitude,
+            "longitude": longitude,
+            "altitude_m": int(parsed.get("altitude_m", 0)),
+            "speed_kph": float(row["speed_kph"]),
+            "direction_degrees": int(row["direction_degrees"]),
+            "alarm": int(row["alarm"]),
+            "alarm_hex": f"0x{int(row['alarm']):08X}",
+            "status": int(row["status"]),
+            "status_hex": f"0x{int(row['status']):08X}",
+            "positioned": bool(parsed.get("positioned", False)),
+            "acc_on": bool(parsed.get("acc_on", False)),
+            "satellite_count": extension_value(0x31, "value"),
+            "signal_strength": extension_value(0x30, "value"),
+            "supply_voltage_v": extension_value(0x42, "inferred_supply_voltage_v"),
+            "receive_delay_seconds": round(receive_delay, 3),
+            "gps_age_seconds": round(gps_age, 3),
+            "flags": {
+                "stale": gps_age > self.config.stale_after_seconds,
+                "zero_coordinate": zero_coordinate,
+                "out_of_order": bool(previous_time and gps_time < previous_time),
+                "clock_skewed": abs(receive_delay) > self.config.clock_skew_seconds,
+                "future_timestamp": gps_age < -self.config.clock_skew_seconds,
+                "unpositioned": not bool(parsed.get("positioned", False)),
+            },
+        }
+
+
+class DashboardServer:
+    def __init__(
+        self,
+        config: DashboardConfig,
+        database_path: str,
+        metrics: Metrics,
+        readiness: Callable[[], tuple[bool, dict[str, Any]]],
+    ):
+        self.config = config
+        self.queries = DashboardQueries(database_path, config)
+        self.metrics = metrics
+        self.readiness = readiness
+        self.server: ThreadingHTTPServer | None = None
+        self.thread: threading.Thread | None = None
+        self.port = config.port
+
+    def start(self) -> None:
+        queries = self.queries
+        metrics = self.metrics
+        readiness = self.readiness
+        config = self.config
+        csp = _content_security_policy(config)
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802 - stdlib callback name
+                self._dispatch(send_body=True)
+
+            def do_HEAD(self) -> None:  # noqa: N802 - stdlib callback name
+                self._dispatch(send_body=False)
+
+            def do_POST(self) -> None:  # noqa: N802 - stdlib callback name
+                self._send(405, b"method not allowed\n", "text/plain; charset=utf-8")
+
+            def _dispatch(self, *, send_body: bool) -> None:
+                if not _allowed_host(self.headers.get("Host")):
+                    self._send(
+                        421,
+                        b"misdirected request\n",
+                        "text/plain; charset=utf-8",
+                        send_body=send_body,
+                    )
+                    return
+                parsed_url = urlsplit(self.path)
+                if parsed_url.path == "/api/dashboard":
+                    try:
+                        payload = queries.snapshot(
+                            parse_qs(parsed_url.query, keep_blank_values=True),
+                            metrics,
+                            readiness,
+                        )
+                        body = json.dumps(
+                            payload, separators=(",", ":"), sort_keys=True
+                        ).encode("utf-8") + b"\n"
+                        self._send(
+                            200,
+                            body,
+                            "application/json; charset=utf-8",
+                            send_body=send_body,
+                        )
+                    except DashboardQueryError as exc:
+                        body = json.dumps(
+                            {"error": str(exc)}, separators=(",", ":")
+                        ).encode("utf-8") + b"\n"
+                        self._send(
+                            400,
+                            body,
+                            "application/json; charset=utf-8",
+                            send_body=send_body,
+                        )
+                    except sqlite3.Error:
+                        self._send(
+                            503,
+                            b'{"error":"dashboard data unavailable"}\n',
+                            "application/json; charset=utf-8",
+                            send_body=send_body,
+                        )
+                    return
+                if parsed_url.path in {"/", "/index.html"}:
+                    self._asset("index.html", "text/html; charset=utf-8", send_body)
+                    return
+                if parsed_url.path.startswith("/assets/"):
+                    name = parsed_url.path.removeprefix("/assets/")
+                    content_type = ASSET_TYPES.get(name)
+                    if content_type:
+                        self._asset(name, content_type, send_body)
+                        return
+                self._send(
+                    404,
+                    b"not found\n",
+                    "text/plain; charset=utf-8",
+                    send_body=send_body,
+                )
+
+            def _asset(self, name: str, content_type: str, send_body: bool) -> None:
+                try:
+                    body = (ASSET_DIRECTORY / name).read_bytes()
+                except OSError:
+                    self._send(
+                        503,
+                        b"asset unavailable\n",
+                        "text/plain; charset=utf-8",
+                        send_body=send_body,
+                    )
+                    return
+                self._send(200, body, content_type, send_body=send_body)
+
+            def _send(
+                self,
+                status: int,
+                payload: bytes,
+                content_type: str,
+                *,
+                send_body: bool = True,
+            ) -> None:
+                self.send_response(status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(payload)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Security-Policy", csp)
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Frame-Options", "DENY")
+                self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+                self.send_header(
+                    "Permissions-Policy", "camera=(), geolocation=(), microphone=()"
+                )
+                self.end_headers()
+                if send_body:
+                    self.wfile.write(payload)
+
+            def log_message(self, _format: str, *_args: Any) -> None:
+                return
+
+        self.server = ThreadingHTTPServer((config.host, config.port), Handler)
+        self.port = int(self.server.server_address[1])
+        self.thread = threading.Thread(
+            target=self.server.serve_forever, name="jtt808-dashboard", daemon=True
+        )
+        self.thread.start()
+
+    def stop(self) -> None:
+        if self.server is not None:
+            self.server.shutdown()
+            self.server.server_close()
+            self.server = None
+        if self.thread is not None:
+            self.thread.join(timeout=5)
+            self.thread = None
+
+
+def _one(query: dict[str, list[str]], name: str) -> str:
+    values = query.get(name, [])
+    if len(values) > 1:
+        raise DashboardQueryError(f"{name} may be supplied only once")
+    return values[0].strip() if values else ""
+
+
+def _parse_time(value: str, name: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise DashboardQueryError(f"{name} must be an ISO-8601 timestamp") from exc
+    if parsed.tzinfo is None:
+        raise DashboardQueryError(f"{name} must include a timezone")
+    return parsed.astimezone(timezone.utc)
+
+
+def _format_time(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace(
+        "+00:00", "Z"
+    )
+
+
+def _database_time(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def _metric_total(
+    snapshot: dict[str, list[dict[str, Any]]], kind: str, name: str
+) -> float:
+    return sum(
+        float(item["value"]) for item in snapshot[kind] if item["name"] == name
+    )
+
+
+def build_route_trails(
+    locations: list[dict[str, Any]], *, gap_seconds: int
+) -> list[dict[str, Any]]:
+    """Build per-terminal GPS-time segments from positioned, unique fixes."""
+    by_terminal: dict[str, list[dict[str, Any]]] = {}
+    for location in locations:
+        if not location["positioned"] or location["flags"]["zero_coordinate"]:
+            continue
+        by_terminal.setdefault(location["terminal_id"], []).append(location)
+
+    trails: list[dict[str, Any]] = []
+    for terminal_id, terminal_locations in sorted(by_terminal.items()):
+        ordered = sorted(
+            terminal_locations,
+            key=lambda item: (
+                _parse_time(item["gps_time"], "gps_time"),
+                _parse_time(item["received_at"], "received_at"),
+            ),
+        )
+        unique_fixes: list[dict[str, Any]] = []
+        seen_gps_times: set[str] = set()
+        for location in ordered:
+            if location["gps_time"] in seen_gps_times:
+                continue
+            seen_gps_times.add(location["gps_time"])
+            unique_fixes.append(location)
+
+        segment: list[dict[str, Any]] = []
+        previous_time: datetime | None = None
+        for location in unique_fixes:
+            gps_time = _parse_time(location["gps_time"], "gps_time")
+            if previous_time is not None and (
+                gps_time - previous_time
+            ).total_seconds() > gap_seconds:
+                if len(segment) >= 2:
+                    trails.append({"terminal_id": terminal_id, "points": segment})
+                segment = []
+            segment.append(
+                {
+                    "gps_time": location["gps_time"],
+                    "latitude": location["latitude"],
+                    "longitude": location["longitude"],
+                }
+            )
+            previous_time = gps_time
+        if len(segment) >= 2:
+            trails.append({"terminal_id": terminal_id, "points": segment})
+    return trails
+
+
+def _allowed_host(host_header: str | None) -> bool:
+    if not host_header:
+        return False
+    try:
+        hostname = urlsplit(f"//{host_header}").hostname
+    except ValueError:
+        return False
+    if not hostname:
+        return False
+    if hostname.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(hostname).is_loopback
+    except ValueError:
+        return False
+
+
+def _content_security_policy(config: DashboardConfig) -> str:
+    image_sources = ["'self'", "data:"]
+    if config.tile_url:
+        tile = urlparse(config.tile_url)
+        image_sources.append(f"{tile.scheme}://{tile.netloc}")
+    return "; ".join(
+        (
+            "default-src 'self'",
+            "script-src 'self'",
+            "style-src 'self'",
+            f"img-src {' '.join(image_sources)}",
+            "connect-src 'self'",
+            "object-src 'none'",
+            "base-uri 'none'",
+            "frame-ancestors 'none'",
+            "form-action 'none'",
+        )
+    )

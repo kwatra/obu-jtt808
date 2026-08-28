@@ -35,6 +35,7 @@ See [server protocol and operations](docs/server.md) for the exact boundaries.
 |---|---|
 | `AGENTS.md` | Mandatory resume instructions, safety boundaries and verification |
 | `jtt808_server/` | Parser, framing, service, persistence, auth, metrics and CLI |
+| `jtt808_server/dashboard_assets/` | Vendored Leaflet and the dependency-free operator UI |
 | `jtt808_simulator/` | Configurable plain/TLS/mTLS test OBU and CLI |
 | `config/` | Device-registry and simulator examples; live files are ignored |
 | `tests/` | Unit, generated-PKI, socket end-to-end and optional capture tests |
@@ -89,6 +90,22 @@ The simulator learns its authentication code from the server's successful
 registration response; the client configuration does not contain that secret.
 For TLS/mTLS, capture replay, continuous traffic, reconnect and deliberate
 duplicate modes, follow [the simulator guide](docs/simulator.md).
+
+To add the read-only dashboard to the same local process, set this before
+starting the server:
+
+```powershell
+$env:JTT808_DASHBOARD_ENABLED = 'true'
+$env:JTT808_DASHBOARD_HOST = '127.0.0.1'
+$env:JTT808_DASHBOARD_PORT = '9110'
+```
+
+Then open `http://127.0.0.1:9110/`. External basemap tiles are disabled by
+default so location requests do not leave the machine. The map still shows the
+received markers and trail, and the time selector can browse the complete
+retained history using bounded pages. Configuration, data-quality rules,
+tile-provider options, and the opt-in Caddy HTTPS deployment plan are in
+[`docs/server.md`](docs/server.md#operator-dashboard).
 
 ## Tests
 

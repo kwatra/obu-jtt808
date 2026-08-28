@@ -133,6 +133,139 @@ Important environment settings:
 | `JTT808_MAX_JUNK_BYTES` | `8192` | Per-connection non-protocol ceiling |
 | `JTT808_MAX_FRAMES_PER_MINUTE` | `600` | Per-connection abuse/malfunction ceiling |
 | `JTT808_METRICS_HOST`, `JTT808_METRICS_PORT` | `127.0.0.1`, `9108` | Health and metrics HTTP listener |
+| `JTT808_DASHBOARD_ENABLED`, `JTT808_DASHBOARD_HOST`, `JTT808_DASHBOARD_PORT` | `false`, `127.0.0.1`, `9110` | Optional read-only operator dashboard; host is enforced as loopback |
+| `JTT808_DASHBOARD_STALE_AFTER`, `JTT808_DASHBOARD_CLOCK_SKEW` | `300`, `300` | GPS-age and receive/GPS skew warning thresholds, seconds |
+| `JTT808_DASHBOARD_ROUTE_GAP` | `300` | Break a GPS-time trail across longer gaps, seconds |
+| `JTT808_DASHBOARD_DEFAULT_HOURS`, `JTT808_DASHBOARD_MAX_LOCATIONS` | `6`, `500` | Initial receive-time window and hard API row ceiling |
+| `JTT808_DASHBOARD_TILE_URL` | empty | Optional HTTPS `{z}/{x}/{y}` tile template; empty keeps external requests disabled |
+| `JTT808_DASHBOARD_TILE_ATTRIBUTION`, `JTT808_DASHBOARD_TILE_ATTRIBUTION_URL` | empty | Required plain-text credit and HTTPS link when tiles are enabled |
+
+## Operator dashboard
+
+The dashboard is a management-plane view inside the existing Python process,
+but it is not part of either JT/T 808 listener. It uses a separate SQLite
+`mode=ro`/`query_only` connection per request, so it cannot write through its
+database handle and never shares the ingest connection across threads. WAL
+readers do not block the normal persistence/acknowledgement transaction. The
+dashboard lifecycle follows the service lifecycle; a dashboard-start failure
+therefore fails startup rather than silently losing operator visibility.
+
+Enable it locally:
+
+```powershell
+$env:JTT808_DASHBOARD_ENABLED = 'true'
+$env:JTT808_DASHBOARD_HOST = '127.0.0.1'
+$env:JTT808_DASHBOARD_PORT = '9110'
+python -m jtt808_server
+```
+
+Open <http://127.0.0.1:9110/>. The same-origin JSON endpoint is
+`GET /api/dashboard`; it accepts one optional 12/20-digit `terminal_id`, a
+`scope` of `window` or `all`, timezone-qualified `from`/`to` receive timestamps,
+a bounded `limit`, and a positive `before_id` pagination cursor. Interactive
+windows cannot exceed 31 days; `scope=all` browses the complete retained history
+in bounded pages. It returns only safe aggregates and selected location fields.
+It never returns raw/body bytes, peer addresses/ports,
+authentication material, arbitrary parsed payloads, event digests, or detailed
+error text.
+
+The dashboard reports:
+
+- server/database readiness, configured-device and current-process connection
+  activity;
+- last frame, accepted frame, successful authentication, heartbeat, and
+  location times;
+- received/accepted/rejected, authentication, heartbeat, duplicate, and
+  timestamp-conflict counts for the selected receive-time range;
+- the latest positioned, non-zero fix plus the latest observation, so a newer
+  zero/unpositioned report cannot masquerade as a valid location;
+- GPS-versus-receive delay, speed, direction, alarm/status words, selected safe
+  extension values, markers, chronological trail, and recent table; and
+- explicit stale, zero-coordinate, out-of-order, receive/GPS clock-skew,
+  future-timestamp, and unpositioned flags.
+
+Freshness is always based on GPS body time. Out-of-order detection compares GPS
+time in receive order. Timestamp conflicts are derived from distinct persisted
+location bodies sharing terminal and GPS time, preserving the existing event
+identity and deduplication rules.
+
+The map trail is deliberately different from the receive-ordered table. It
+groups fixes by terminal, orders positioned non-zero fixes by GPS time, uses the
+earliest received alternative when conflicting bodies share one GPS time, and
+breaks the line when the GPS gap exceeds `JTT808_DASHBOARD_ROUTE_GAP`. Warning
+markers remain visible and are not excluded merely because they are stale,
+clock-skewed, or received out of order.
+
+### Map tiles and privacy
+
+Leaflet 1.9.4 is vendored locally (including its BSD-2-Clause license), so the
+dashboard does not load executable code from a CDN. No tile provider is enabled
+by default: route geometry still renders on a neutral grid, and no operational
+coordinates are disclosed to a third party.
+
+The official OpenStreetMap tile policy was checked on 27 August 2026. It permits
+normal modest interactive use, but requires the exact HTTPS URL, visible
+attribution, ordinary browser referer/caching behavior, and prohibits bulk
+download/prefetch. It also says not to submit confidential data and offers no
+SLA. See <https://operations.osmfoundation.org/policies/tiles/>. For a disposable
+local simulator view, an operator may opt in with:
+
+```powershell
+$env:JTT808_DASHBOARD_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+$env:JTT808_DASHBOARD_TILE_ATTRIBUTION = '© OpenStreetMap contributors'
+$env:JTT808_DASHBOARD_TILE_ATTRIBUTION_URL = 'https://www.openstreetmap.org/copyright'
+```
+
+Do not use that public service for sensitive live bus locations without a
+documented data/privacy decision. Production should use an approved
+OSM-compatible provider under suitable terms or self-hosted tiles. The UI makes
+only viewport-driven Leaflet tile requests and implements no prefetch, offline
+download, geocoding, or tile proxy. Never put an API key, access token, user
+credential, or other secret in a client-side tile URL; the dashboard rejects
+URL user information and query parameters and returns its tile template to the
+browser by design.
+
+### Secure HTTPS deployment plan (not yet executed)
+
+The AWS provisioner has an opt-in Caddy configuration for a public HTTPS entry
+point. It keeps `JTT808_DASHBOARD_HOST=127.0.0.1`, opens only public TCP 443 for
+the dashboard, and reverse-proxies to loopback port 9110. Port 80 remains closed;
+Caddy obtains certificates through an HTTPS-compatible ACME challenge. Port
+9110 and metrics port 9108 remain private. Caddy requires Basic Auth, suppresses
+access logging, strips the browser's `Authorization` header before proxying, and
+adds HSTS and `noindex` headers.
+
+Basic Auth protects credentials in transit when used over HTTPS, but it is not
+an identity platform: use a unique high-entropy password, distribute it through
+an approved secret channel, and rotate it when access changes. A later
+identity-aware proxy with MFA is preferable for a wider or longer-lived user
+group. The password itself is never accepted by the deployment script. Generate
+a bcrypt hash interactively with Caddy and keep the hash file outside this
+repository.
+
+Until public deployment is explicitly approved, use the existing administrative
+SSH path:
+
+```powershell
+ssh -i <SSH_KEY_PATH> -L 9110:127.0.0.1:9110 ubuntu@<STATIC_IP>
+```
+
+Then browse <http://127.0.0.1:9110/>. The server rejects non-loopback Host
+headers (DNS-rebinding defense), has no CORS opt-in or mutating routes, suppresses
+HTTP access logs, applies a restrictive Content Security Policy and related
+browser headers, and sets dashboard/API responses to `no-store`.
+
+Before live enablement: review and commit the exact source, back up the database,
+confirm the AWS account/Region/instance, choose the static IP or point the
+approved DNS A record at it, generate and securely retain the password, leave external tiles
+disabled until approved, and obtain explicit approval for the deployment and
+firewall change. Run the full test suite on the deployed revision, deploy in the
+approved window, verify ingest/acknowledgements and regulatory continuity, and
+verify that unauthenticated HTTPS receives `401` while ports 80, 9110, and 9108
+remain closed. When a DNS name is supplied, the provisioner refuses dashboard
+enablement unless it already resolves to the static IP. When the IP is used
+directly, Caddy requests Let's Encrypt's six-day `shortlived` certificate
+profile and renews it automatically.
 
 ## TLS modes and rotation
 
@@ -195,6 +328,8 @@ do not copy only the main file while WAL writes are active.
   mobile operator's confirmed egress ranges during the one-bus public pilot.
 - Allow the TLS port only from networks containing TLS-capable OBUs.
 - Do not expose port 9108 to the public internet.
+- Do not expose dashboard port 9110. Use a loopback SSH tunnel or the opt-in
+  Caddy HTTPS entry point on 443.
 - Permit established return traffic so `0x8100` and `0x8001` reach the OBU.
 - Do not create any route or rule that intercepts, NATs, or replaces the
   regulatory AIS 140 destination. This service is for an added vendor-channel

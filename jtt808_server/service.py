@@ -12,6 +12,7 @@ import time
 from typing import Any
 
 from .config import DeviceRegistry, ServerConfig, TLSConfig
+from .dashboard import DashboardServer
 from .observability import HealthServer, Metrics
 from .protocol import (
     MESSAGE_NAMES,
@@ -102,6 +103,7 @@ class JT808Service:
         self.store = store or SQLiteStore(config.database_path)
         self.metrics = metrics or Metrics()
         self.health_server: HealthServer | None = None
+        self.dashboard_server: DashboardServer | None = None
         self.tls_manager: TLSContextManager | None = None
         self.servers: dict[str, asyncio.AbstractServer] = {}
         self.bound_ports: dict[str, int] = {}
@@ -151,6 +153,16 @@ class JT808Service:
             self.health_server.start()
             self.bound_ports["metrics"] = self.health_server.port
 
+        if self.config.dashboard.enabled:
+            self.dashboard_server = DashboardServer(
+                self.config.dashboard,
+                self.config.database_path,
+                self.metrics,
+                self._readiness,
+            )
+            self.dashboard_server.start()
+            self.bound_ports["dashboard"] = self.dashboard_server.port
+
         self._ready = True
         self.metrics.set_gauge("ready", 1)
         self.metrics.set_gauge("configured_devices", len(self.registry))
@@ -190,6 +202,9 @@ class JT808Service:
                 await asyncio.gather(*pending, return_exceptions=True)
             self.metrics.increment("graceful_connections_completed_total", len(done))
 
+        if self.dashboard_server is not None:
+            self.dashboard_server.stop()
+            self.dashboard_server = None
         if self.health_server is not None:
             self.health_server.stop()
             self.health_server = None

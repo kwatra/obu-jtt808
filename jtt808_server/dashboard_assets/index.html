@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JT/T 808 Pilot Operations</title>
+  <link rel="stylesheet" href="/assets/leaflet.css">
+  <link rel="stylesheet" href="/assets/dashboard.css">
+  <script src="/assets/leaflet.js" defer></script>
+  <script src="/assets/dashboard.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">J8</span>
+      <div>
+        <p class="eyebrow">ONE-BUS PILOT</p>
+        <h1>Live operations</h1>
+      </div>
+    </div>
+    <div class="topbar-status">
+      <span id="server-indicator" class="status-dot pending" aria-hidden="true"></span>
+      <span id="server-label">Connecting…</span>
+      <span class="separator" aria-hidden="true"></span>
+      <span id="updated-label">Not yet updated</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="filter-panel" aria-label="Dashboard filters">
+      <label>
+        <span>Terminal</span>
+        <select id="terminal-filter"><option value="">All terminals</option></select>
+      </label>
+      <label>
+        <span>Time window</span>
+        <select id="range-filter">
+          <option value="0.25">Last 15 minutes</option>
+          <option value="1">Last hour</option>
+          <option value="6" selected>Last 6 hours</option>
+          <option value="24">Last 24 hours</option>
+          <option value="168">Last 7 days</option>
+          <option value="720">Last 30 days</option>
+          <option value="all">All retained data</option>
+          <option value="custom">Custom</option>
+        </select>
+      </label>
+      <label class="custom-time hidden" id="from-wrap">
+        <span>From</span>
+        <input id="from-filter" type="datetime-local" step="1">
+      </label>
+      <label class="custom-time hidden" id="to-wrap">
+        <span>To</span>
+        <input id="to-filter" type="datetime-local" step="1">
+      </label>
+      <button id="apply-filter" type="button">Apply</button>
+      <button id="refresh" class="secondary" type="button">Refresh</button>
+    </section>
+
+    <div id="error-banner" class="error-banner hidden" role="alert"></div>
+
+    <section class="summary-grid" aria-label="Pilot summary">
+      <article class="hero-card" id="freshness-card">
+        <div class="hero-heading">
+          <div>
+            <p class="eyebrow">LATEST VALID FIX</p>
+            <h2 id="freshness-value">—</h2>
+          </div>
+          <span id="freshness-badge" class="badge neutral">No data</span>
+        </div>
+        <p id="freshness-detail" class="muted">Waiting for location telemetry.</p>
+        <dl class="location-facts">
+          <div><dt>GPS time</dt><dd id="latest-gps">—</dd></div>
+          <div><dt>Received</dt><dd id="latest-received">—</dd></div>
+          <div><dt>Coordinates</dt><dd id="latest-coordinates">—</dd></div>
+          <div><dt>Motion</dt><dd id="latest-motion">—</dd></div>
+          <div><dt>Alarm</dt><dd id="latest-alarm">—</dd></div>
+          <div><dt>Status</dt><dd id="latest-status">—</dd></div>
+        </dl>
+        <div id="latest-flags" class="flag-list" aria-label="Latest data warnings"></div>
+      </article>
+
+      <article class="activity-card">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">DEVICE ACTIVITY</p>
+            <h2>Channel state</h2>
+          </div>
+          <span id="active-connections" class="connection-pill">— active</span>
+        </div>
+        <dl class="activity-list">
+          <div><dt>Last frame</dt><dd id="last-frame">—</dd></div>
+          <div><dt>Last accepted</dt><dd id="last-accepted">—</dd></div>
+          <div><dt>Last authentication</dt><dd id="last-auth">—</dd></div>
+          <div><dt>Last heartbeat</dt><dd id="last-heartbeat">—</dd></div>
+          <div><dt>Last location</dt><dd id="last-location">—</dd></div>
+        </dl>
+        <p class="scope-note">Connection counts cover the current server process. Device activity is derived from persisted safe metadata.</p>
+      </article>
+    </section>
+
+    <section class="metric-grid" aria-label="Frame counts">
+      <article><span>Received</span><strong id="count-received">0</strong></article>
+      <article><span>Accepted</span><strong id="count-accepted">0</strong></article>
+      <article class="danger-metric"><span>Rejected</span><strong id="count-rejected">0</strong></article>
+      <article><span>Auth success</span><strong id="count-auth">0</strong></article>
+      <article><span>Heartbeats</span><strong id="count-heartbeats">0</strong></article>
+      <article><span>Duplicates</span><strong id="count-duplicates">0</strong></article>
+      <article><span>Time conflicts</span><strong id="count-conflicts">0</strong></article>
+      <article><span>Connections</span><strong id="count-connections">0</strong></article>
+    </section>
+
+    <section class="map-card">
+      <div class="section-heading map-heading">
+        <div>
+          <p class="eyebrow">ROUTE VIEW</p>
+          <h2>GPS-time trail</h2>
+        </div>
+        <div class="map-legend" aria-label="Map legend">
+          <span><i class="legend-dot good"></i>Normal</span>
+          <label class="map-toggle" for="warning-dots-toggle">
+            <input id="warning-dots-toggle" type="checkbox" checked>
+            <i class="legend-dot warning"></i>
+            <span>Warning dots</span>
+          </label>
+          <span><i class="legend-line"></i>Trail</span>
+        </div>
+      </div>
+      <div id="map" role="img" aria-label="Map of recent received locations"></div>
+      <p id="map-note" class="map-note hidden"></p>
+      <a id="map-attribution" class="map-attribution hidden" href="#" target="_blank" rel="noopener noreferrer"></a>
+    </section>
+
+    <section class="table-card">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">RECENT TELEMETRY</p>
+          <h2>Location reports</h2>
+        </div>
+        <span id="row-count" class="muted">0 rows</span>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>GPS time</th>
+              <th>Receive delay</th>
+              <th>Coordinates</th>
+              <th>Speed</th>
+              <th>Direction</th>
+              <th>Alarm / status</th>
+              <th>Quality</th>
+            </tr>
+          </thead>
+          <tbody id="location-rows"></tbody>
+        </table>
+      </div>
+      <div id="empty-table" class="empty-state hidden">No locations match this time window.</div>
+      <div class="pagination-bar">
+        <span id="page-detail" class="muted">Showing the latest page</span>
+        <div>
+          <button id="newer-page" class="secondary" type="button" disabled>Newer</button>
+          <button id="older-page" class="secondary" type="button" disabled>Older</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Read-only management view</span>
+    <span>Raw frames and authentication material are never served</span>
+  </footer>
+</body>
+</html>
