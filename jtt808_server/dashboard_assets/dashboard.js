@@ -118,6 +118,7 @@ function render(data) {
   renderLatest(data.latest_valid_location, data.latest_observed_location, data.thresholds);
   renderActivity(data.device_activity, data.connections);
   renderCounts(data.counts, data.connections);
+  renderDecodedObuData(data.latest_valid_location, data.device_details, data.message_breakdown);
   renderMap(data.locations, data.trails, data.map);
   renderTable(data.locations, data.counts.locations, data.pagination);
 }
@@ -218,6 +219,81 @@ function renderCounts(counts, connections) {
   setText("count-connections", connections.opened_since_start.toLocaleString());
 }
 
+function displayNumber(value, digits = 1, suffix = "") {
+  return Number.isFinite(value) ? `${Number(value).toFixed(digits)}${suffix}` : "Not reported";
+}
+
+function appendDetail(list, label, value) {
+  const wrapper = document.createElement("div");
+  const term = document.createElement("dt");
+  const description = document.createElement("dd");
+  term.textContent = label;
+  description.textContent = value ?? "Not reported";
+  wrapper.append(term, description);
+  list.appendChild(wrapper);
+}
+
+function renderDecodedObuData(location, devices, messages) {
+  const telemetry = byId("telemetry-details");
+  telemetry.replaceChildren();
+  if (location) {
+    appendDetail(telemetry, "Route number", location.route_number || "Unavailable from OBU");
+    appendDetail(telemetry, "Altitude", displayNumber(location.altitude_m, 0, " m"));
+    appendDetail(telemetry, "Ignition / ACC", location.acc_on ? "On" : "Off");
+    appendDetail(telemetry, "Position fix", location.positioned ? "Positioned" : "Not positioned");
+    appendDetail(telemetry, "Mileage", displayNumber(location.mileage_km, 1, " km"));
+    appendDetail(telemetry, "Recorder speed", displayNumber(location.recorder_speed_kph, 1, " km/h"));
+    appendDetail(telemetry, "Satellites", Number.isFinite(location.satellite_count) ? String(location.satellite_count) : "Not reported");
+    appendDetail(telemetry, "Wireless signal", Number.isFinite(location.signal_strength) ? String(location.signal_strength) : "Not reported");
+    appendDetail(telemetry, "Supply voltage", displayNumber(location.supply_voltage_v, 1, location.supply_voltage_inferred ? " V (inferred)" : " V"));
+    appendDetail(telemetry, "Vehicle-signal bits", Number.isInteger(location.extended_vehicle_signals) ? `0x${location.extended_vehicle_signals.toString(16).toUpperCase().padStart(8, "0")}` : "Not reported");
+    appendDetail(telemetry, "Active alarm bits", location.alarm_active_bits.length ? location.alarm_active_bits.join(", ") : "None");
+    appendDetail(telemetry, "Active status bits", location.status_active_bits.length ? location.status_active_bits.join(", ") : "None");
+    appendDetail(telemetry, "Location extensions", location.location_extensions.map((item) => `${item.id} ${item.name} (${item.bytes}B)`).join(", ") || "None");
+  } else {
+    appendDetail(telemetry, "Latest telemetry", "No location report available");
+  }
+
+  const deviceContainer = byId("device-details");
+  deviceContainer.replaceChildren();
+  devices.forEach((device) => {
+    const block = document.createElement("section");
+    block.className = "device-block";
+    const heading = document.createElement("h4");
+    heading.textContent = device.terminal_id;
+    block.appendChild(heading);
+    const list = document.createElement("dl");
+    list.className = "detail-list compact";
+    const registration = device.registration;
+    appendDetail(list, "Manufacturer", registration?.manufacturer || "Not provided");
+    appendDetail(list, "Model", registration?.terminal_model || "Not provided");
+    appendDetail(list, "Hardware ID", registration?.terminal_hardware_id || "Not provided");
+    appendDetail(list, "Plate", registration?.plate || "Not provided");
+    appendDetail(list, "Province / city", registration ? `${registration.province} / ${registration.city}` : "Not provided");
+    appendDetail(list, "Registration received", registration ? formatDate(registration.received_at) : "Not available");
+    appendDetail(list, "Vendor ES", device.vendor_status ? `${device.vendor_status.es} (meaning unverified)` : "Not reported");
+    appendDetail(list, "Vendor time window", device.time_window ? `${formatDate(device.time_window.window_start)} – ${formatDate(device.time_window.window_end)}` : "Not reported");
+    appendDetail(list, "Vendor counters", device.time_window ? `${device.time_window.counters.join(", ")} (meaning unverified)` : "Not reported");
+    appendDetail(list, "Undecoded extensions", device.unknown_location_extensions.map((item) => `${item.id} (${item.bytes}B)`).join(", ") || "None");
+    block.appendChild(list);
+    deviceContainer.appendChild(block);
+  });
+  if (!devices.length) deviceContainer.textContent = "No device metadata available.";
+
+  const messageContainer = byId("message-breakdown");
+  messageContainer.replaceChildren();
+  messages.forEach((message) => {
+    const item = document.createElement("div");
+    const title = document.createElement("strong");
+    const detail = document.createElement("span");
+    title.textContent = `${message.message_id} · ${message.name.replaceAll("_", " ")}`;
+    detail.textContent = `${message.received.toLocaleString()} received · ${message.accepted.toLocaleString()} accepted · ${message.rejected.toLocaleString()} rejected · latest ${formatDate(message.latest_received_at)}`;
+    item.append(title, detail);
+    messageContainer.appendChild(item);
+  });
+  if (!messages.length) messageContainer.textContent = "No messages match this time window.";
+}
+
 function ensureMap() {
   if (state.map) return;
   if (!window.L) throw new Error("The local Leaflet asset did not load");
@@ -276,11 +352,23 @@ function renderMap(locations, trails, mapConfig) {
   const usable = locations.filter((item) => !(item.latitude === 0 && item.longitude === 0));
   const points = usable.map((item) => [item.latitude, item.longitude]);
   state.routeLayer = L.layerGroup().addTo(state.map);
+  const routeNumbers = [...new Set(trails.map((trail) => trail.route_number).filter(Boolean))];
+  setText("route-availability", routeNumbers.length ? `Routes from OBU: ${routeNumbers.join(", ")}` : "Route unavailable from OBU");
   trails.forEach((trail) => {
     const trailPoints = trail.points.map((item) => [item.latitude, item.longitude]);
     if (trailPoints.length > 1) {
-      L.polyline(trailPoints, { color: "#087f67", weight: 4, opacity: 0.82 })
+      const color = routeColor(trail.route_number);
+      L.polyline(trailPoints, { color, weight: 4, opacity: 0.82 })
         .addTo(state.routeLayer);
+      if (trail.route_number) {
+        const label = document.createElement("span");
+        label.className = "route-label";
+        label.textContent = `Route ${trail.route_number}`;
+        L.marker(trailPoints[Math.floor(trailPoints.length / 2)], {
+          interactive: false,
+          icon: L.divIcon({ className: "route-label-wrap", html: label }),
+        }).addTo(state.routeLayer);
+      }
     }
   });
   usable.forEach((item, index) => {
@@ -297,6 +385,9 @@ function renderMap(locations, trails, mapConfig) {
     strong.textContent = formatDate(item.gps_time);
     popup.append(strong, document.createElement("br"));
     popup.append(document.createTextNode(`${item.speed_kph.toFixed(1)} km/h · ${item.direction_degrees}°`));
+    if (item.route_number) {
+      popup.append(document.createElement("br"), document.createTextNode(`Route ${item.route_number}`));
+    }
     marker.bindPopup(popup);
     marker.addTo(warning ? state.warningMarkerLayer : state.markerLayer);
   });
@@ -304,6 +395,13 @@ function renderMap(locations, trails, mapConfig) {
   if (points.length) state.map.fitBounds(L.latLngBounds(points).pad(0.15), { maxZoom: 16 });
   else state.map.setView([20.5937, 78.9629], 4);
   window.setTimeout(() => state.map.invalidateSize(), 0);
+}
+
+function routeColor(routeNumber) {
+  if (!routeNumber) return "#087f67";
+  const palette = ["#087f67", "#2767a8", "#9b4d96", "#bd5d18", "#5c6f1f"];
+  const hash = [...String(routeNumber)].reduce((total, character) => total + character.codePointAt(0), 0);
+  return palette[hash % palette.length];
 }
 
 function qualityLabels(flags) {
@@ -331,8 +429,17 @@ function renderTable(locations, totalLocations, pagination) {
     appendCell(row, formatDate(item.gps_time));
     appendCell(row, formatDelay(item.receive_delay_seconds));
     appendCell(row, `${item.latitude.toFixed(6)}, ${item.longitude.toFixed(6)}`);
+    appendCell(row, item.route_number || "Unavailable");
     appendCell(row, `${item.speed_kph.toFixed(1)} km/h`);
     appendCell(row, `${item.direction_degrees}°`);
+    appendCell(row, `${item.altitude_m} m`);
+    appendCell(row, [
+      Number.isFinite(item.mileage_km) ? `${item.mileage_km.toFixed(1)} km` : null,
+      Number.isFinite(item.recorder_speed_kph) ? `rec ${item.recorder_speed_kph.toFixed(1)} km/h` : null,
+      Number.isFinite(item.satellite_count) ? `${item.satellite_count} sat` : null,
+      Number.isFinite(item.signal_strength) ? `signal ${item.signal_strength}` : null,
+      Number.isFinite(item.supply_voltage_v) ? `${item.supply_voltage_v.toFixed(1)} V${item.supply_voltage_inferred ? "*" : ""}` : null,
+    ].filter(Boolean).join(" · ") || "Not reported");
     appendCell(row, `${item.alarm_hex} / ${item.status_hex}`);
     const quality = document.createElement("td");
     const wrapper = document.createElement("div");

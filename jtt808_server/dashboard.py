@@ -109,6 +109,10 @@ class DashboardQueries:
                 connection, terminal_id, current
             )
             device_activity = self._device_activity(connection, terminal_id)
+            device_details = self._device_details(connection, terminals, terminal_id)
+            message_breakdown = self._message_breakdown(
+                connection, terminal_id, from_time, to_time
+            )
 
         ready, ready_detail = readiness()
         metrics_snapshot = metrics.snapshot()
@@ -145,6 +149,8 @@ class DashboardQueries:
             },
             "terminals": terminals,
             "device_activity": device_activity,
+            "device_details": device_details,
+            "message_breakdown": message_breakdown,
             "counts": counts,
             "connections": connections,
             "latest_observed_location": latest_observed,
@@ -401,6 +407,176 @@ class DashboardQueries:
         ).fetchone()
         return {key: row[key] for key in row.keys()}
 
+    @staticmethod
+    def _message_breakdown(
+        connection: sqlite3.Connection,
+        terminal_id: str | None,
+        from_time: datetime | None,
+        to_time: datetime | None,
+    ) -> list[dict[str, Any]]:
+        where, parameters = DashboardQueries._where(
+            terminal_id, from_time, to_time, time_column="rf.received_at"
+        )
+        rows = connection.execute(
+            f"""
+            SELECT rf.message_id, m.name,
+                   COUNT(*) AS received,
+                   SUM(rf.accepted) AS accepted,
+                   SUM(CASE WHEN rf.accepted = 0 THEN 1 ELSE 0 END) AS rejected,
+                   MAX(rf.received_at) AS latest_received_at
+            FROM raw_frames AS rf
+            LEFT JOIN messages AS m ON m.raw_frame_id = rf.id
+            WHERE {where}
+            GROUP BY rf.message_id, m.name
+            ORDER BY rf.message_id, m.name
+            """,
+            parameters,
+        ).fetchall()
+        return [
+            {
+                "message_id": f"0x{int(row['message_id']):04X}",
+                "name": row["name"] or "unparsed",
+                "received": int(row["received"] or 0),
+                "accepted": int(row["accepted"] or 0),
+                "rejected": int(row["rejected"] or 0),
+                "latest_received_at": row["latest_received_at"],
+            }
+            for row in rows
+        ]
+
+    @staticmethod
+    def _device_details(
+        connection: sqlite3.Connection,
+        terminals: list[dict[str, Any]],
+        terminal_id: str | None,
+    ) -> list[dict[str, Any]]:
+        terminal_ids = (
+            [terminal_id]
+            if terminal_id
+            else [item["terminal_id"] for item in terminals]
+        )
+        details: list[dict[str, Any]] = []
+        for current_terminal in terminal_ids:
+            registration_row = connection.execute(
+                """
+                SELECT m.parsed_json, rf.received_at
+                FROM raw_frames AS rf
+                JOIN messages AS m ON m.raw_frame_id = rf.id
+                WHERE rf.terminal_id = ? AND rf.message_id = 0x0100
+                  AND rf.accepted = 1
+                ORDER BY rf.id DESC LIMIT 1
+                """,
+                (current_terminal,),
+            ).fetchone()
+            registration = None
+            if registration_row:
+                parsed = json.loads(registration_row["parsed_json"])
+                registration = {
+                    "province": int(parsed.get("province", 0)),
+                    "city": int(parsed.get("city", 0)),
+                    "manufacturer": _safe_device_text(parsed.get("manufacturer")),
+                    "terminal_model": _safe_device_text(parsed.get("terminal_model")),
+                    "terminal_hardware_id": _safe_device_text(
+                        parsed.get("terminal_hardware_id")
+                    ),
+                    "plate_colour": int(parsed.get("plate_colour", 0)),
+                    "plate": _safe_device_text(parsed.get("plate")),
+                    "received_at": registration_row["received_at"],
+                }
+
+            status_row = connection.execute(
+                """
+                SELECT m.parsed_json, rf.received_at
+                FROM raw_frames AS rf
+                JOIN messages AS m ON m.raw_frame_id = rf.id
+                WHERE rf.terminal_id = ? AND rf.message_id = 0x0B12
+                  AND rf.accepted = 1
+                ORDER BY rf.id DESC LIMIT 1
+                """,
+                (current_terminal,),
+            ).fetchone()
+            vendor_status = None
+            if status_row:
+                parsed = json.loads(status_row["parsed_json"])
+                try:
+                    status_document = json.loads(parsed.get("text", ""))
+                except (TypeError, json.JSONDecodeError):
+                    status_document = None
+                if isinstance(status_document, dict) and isinstance(
+                    status_document.get("ES"), int
+                ):
+                    vendor_status = {
+                        "es": status_document["ES"],
+                        "meaning_unverified": True,
+                        "received_at": status_row["received_at"],
+                    }
+
+            window_row = connection.execute(
+                """
+                SELECT m.parsed_json, rf.received_at
+                FROM raw_frames AS rf
+                JOIN messages AS m ON m.raw_frame_id = rf.id
+                WHERE rf.terminal_id = ? AND rf.message_id = 0x0FF0
+                  AND rf.accepted = 1
+                ORDER BY rf.id DESC LIMIT 1
+                """,
+                (current_terminal,),
+            ).fetchone()
+            time_window = None
+            if window_row:
+                parsed = json.loads(window_row["parsed_json"])
+                counters = parsed.get("counters")
+                if isinstance(counters, list) and all(
+                    isinstance(value, int) for value in counters
+                ):
+                    time_window = {
+                        "window_start": parsed.get("window_start"),
+                        "window_end": parsed.get("window_end"),
+                        "counters": counters[:3],
+                        "meaning_unverified": True,
+                        "received_at": window_row["received_at"],
+                    }
+
+            latest_location_row = connection.execute(
+                """
+                SELECT parsed_json
+                FROM locations
+                WHERE terminal_id = ?
+                ORDER BY raw_frame_id DESC
+                LIMIT 1
+                """,
+                (current_terminal,),
+            ).fetchone()
+            unknown_extensions: list[dict[str, Any]] = []
+            if latest_location_row:
+                parsed_location = json.loads(latest_location_row["parsed_json"])
+                seen_extensions: set[tuple[int, int]] = set()
+                for extension in parsed_location.get("extensions", []):
+                    identifier = extension.get("id")
+                    byte_length = extension.get("length")
+                    if (
+                        extension.get("name") is not None
+                        or not isinstance(identifier, int)
+                        or not isinstance(byte_length, int)
+                        or (identifier, byte_length) in seen_extensions
+                    ):
+                        continue
+                    seen_extensions.add((identifier, byte_length))
+                    unknown_extensions.append(
+                        {"id": f"0x{identifier:02X}", "bytes": byte_length}
+                    )
+                unknown_extensions.sort(key=lambda item: item["id"])
+            details.append(
+                {
+                    "terminal_id": current_terminal,
+                    "registration": registration,
+                    "vendor_status": vendor_status,
+                    "time_window": time_window,
+                    "unknown_location_extensions": unknown_extensions,
+                }
+            )
+        return details
+
     def _safe_location(self, row: sqlite3.Row, now: datetime) -> dict[str, Any]:
         parsed = json.loads(row["parsed_json"])
         gps_time = _parse_time(row["gps_time"], "gps_time")
@@ -420,6 +596,7 @@ class DashboardQueries:
                     return extension.get(key)
             return None
 
+        route_number = _route_number(parsed)
         return {
             "terminal_id": row["terminal_id"],
             "gps_time": _format_time(gps_time),
@@ -435,9 +612,26 @@ class DashboardQueries:
             "status_hex": f"0x{int(row['status']):08X}",
             "positioned": bool(parsed.get("positioned", False)),
             "acc_on": bool(parsed.get("acc_on", False)),
+            "mileage_km": extension_value(0x01, "mileage_km"),
+            "recorder_speed_kph": extension_value(0x03, "speed_kph"),
             "satellite_count": extension_value(0x31, "value"),
             "signal_strength": extension_value(0x30, "value"),
             "supply_voltage_v": extension_value(0x42, "inferred_supply_voltage_v"),
+            "supply_voltage_inferred": extension_value(0x42, "inference_unverified"),
+            "extended_vehicle_signals": extension_value(0x25, "bits"),
+            "route_number": route_number,
+            "route_source": "obu" if route_number is not None else None,
+            "alarm_active_bits": _active_bits(int(row["alarm"])),
+            "status_active_bits": _active_bits(int(row["status"])),
+            "location_extensions": [
+                {
+                    "id": f"0x{int(extension['id']):02X}",
+                    "name": extension.get("name") or "undecoded",
+                    "bytes": int(extension.get("length", 0)),
+                }
+                for extension in extensions
+                if isinstance(extension, dict) and isinstance(extension.get("id"), int)
+            ],
             "receive_delay_seconds": round(receive_delay, 3),
             "gps_age_seconds": round(gps_age, 3),
             "flags": {
@@ -635,10 +829,39 @@ def _metric_total(
     )
 
 
+def _safe_device_text(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    cleaned = "".join(character for character in value if character.isprintable()).strip()
+    return cleaned[:128] or None
+
+
+def _route_number(parsed: dict[str, Any]) -> str | None:
+    """Return only an explicitly decoded OBU route identifier, never raw bytes."""
+    candidates: list[Any] = [parsed.get("route_number")]
+    for extension in parsed.get("extensions", []):
+        if isinstance(extension, dict) and extension.get("name") in {
+            "route_number",
+            "bus_route_number",
+        }:
+            candidates.append(extension.get("value"))
+    for candidate in candidates:
+        if isinstance(candidate, bool) or not isinstance(candidate, (str, int)):
+            continue
+        value = str(candidate).strip()
+        if value and len(value) <= 64 and all(character.isprintable() for character in value):
+            return value
+    return None
+
+
+def _active_bits(value: int) -> list[int]:
+    return [bit for bit in range(32) if value & (1 << bit)]
+
+
 def build_route_trails(
     locations: list[dict[str, Any]], *, gap_seconds: int
 ) -> list[dict[str, Any]]:
-    """Build per-terminal GPS-time segments from positioned, unique fixes."""
+    """Build per-terminal, per-route GPS-time segments from positioned fixes."""
     by_terminal: dict[str, list[dict[str, Any]]] = {}
     for location in locations:
         if not location["positioned"] or location["flags"]["zero_coordinate"]:
@@ -664,24 +887,43 @@ def build_route_trails(
 
         segment: list[dict[str, Any]] = []
         previous_time: datetime | None = None
+        segment_route: str | None = None
         for location in unique_fixes:
             gps_time = _parse_time(location["gps_time"], "gps_time")
-            if previous_time is not None and (
+            route_number = location.get("route_number")
+            route_changed = bool(segment) and route_number != segment_route
+            gap_exceeded = previous_time is not None and (
                 gps_time - previous_time
-            ).total_seconds() > gap_seconds:
+            ).total_seconds() > gap_seconds
+            if route_changed or gap_exceeded:
                 if len(segment) >= 2:
-                    trails.append({"terminal_id": terminal_id, "points": segment})
+                    trails.append(
+                        {
+                            "terminal_id": terminal_id,
+                            "route_number": segment_route,
+                            "points": segment,
+                        }
+                    )
                 segment = []
+            if not segment:
+                segment_route = route_number
             segment.append(
                 {
                     "gps_time": location["gps_time"],
                     "latitude": location["latitude"],
                     "longitude": location["longitude"],
+                    "route_number": route_number,
                 }
             )
             previous_time = gps_time
         if len(segment) >= 2:
-            trails.append({"terminal_id": terminal_id, "points": segment})
+            trails.append(
+                {
+                    "terminal_id": terminal_id,
+                    "route_number": segment_route,
+                    "points": segment,
+                }
+            )
     return trails
 
 

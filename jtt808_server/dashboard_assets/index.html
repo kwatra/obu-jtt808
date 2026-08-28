@@ -110,11 +110,37 @@
       <article><span>Connections</span><strong id="count-connections">0</strong></article>
     </section>
 
+    <section class="obu-data-card" aria-label="Decoded OBU data">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">DECODED OBU DATA</p>
+          <h2>Telemetry and device details</h2>
+        </div>
+        <span class="badge neutral">No raw frames or secrets</span>
+      </div>
+      <div class="obu-data-grid">
+        <article>
+          <h3>Latest telemetry</h3>
+          <dl id="telemetry-details" class="detail-list"></dl>
+        </article>
+        <article>
+          <h3>Device identity and vendor data</h3>
+          <div id="device-details"></div>
+        </article>
+        <article>
+          <h3>Message inventory</h3>
+          <div id="message-breakdown" class="message-list"></div>
+        </article>
+      </div>
+      <p class="scope-note">Only explicitly decoded operational fields are shown. Authentication codes, SIM ICCID, peer addresses, raw payloads, and undecoded extension values remain server-side.</p>
+    </section>
+
     <section class="map-card">
       <div class="section-heading map-heading">
         <div>
           <p class="eyebrow">ROUTE VIEW</p>
           <h2>GPS-time trail</h2>
+          <span id="route-availability" class="route-state">Route unavailable from OBU</span>
         </div>
         <div class="map-legend" aria-label="Map legend">
           <span><i class="legend-dot good"></i>Normal</span>
@@ -146,8 +172,11 @@
               <th>GPS time</th>
               <th>Receive delay</th>
               <th>Coordinates</th>
+              <th>Route</th>
               <th>Speed</th>
               <th>Direction</th>
+              <th>Altitude</th>
+              <th>OBU telemetry</th>
               <th>Alarm / status</th>
               <th>Quality</th>
             </tr>

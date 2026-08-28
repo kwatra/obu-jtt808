@@ -179,8 +179,14 @@ The dashboard reports:
   timestamp-conflict counts for the selected receive-time range;
 - the latest positioned, non-zero fix plus the latest observation, so a newer
   zero/unpositioned report cannot masquerade as a valid location;
-- GPS-versus-receive delay, speed, direction, alarm/status words, selected safe
-  extension values, markers, chronological trail, and recent table; and
+- GPS-versus-receive delay, altitude, speed, recorder speed, direction,
+  mileage, ignition/fix state, satellite count, wireless signal strength,
+  inferred supply voltage, alarm/status words and active bit positions,
+  extended vehicle-signal bits, markers, chronological trail, and recent
+  table;
+- safe registration identity, decoded message-type inventory, the vendor `ES`
+  integer, vendor time-window/counters marked as unverified, and the IDs and
+  lengths (but never values) of undecoded location extensions; and
 - explicit stale, zero-coordinate, out-of-order, receive/GPS clock-skew,
   future-timestamp, and unpositioned flags.
 
@@ -190,11 +196,21 @@ location bodies sharing terminal and GPS time, preserving the existing event
 identity and deduplication rules.
 
 The map trail is deliberately different from the receive-ordered table. It
-groups fixes by terminal, orders positioned non-zero fixes by GPS time, uses the
-earliest received alternative when conflicting bodies share one GPS time, and
-breaks the line when the GPS gap exceeds `JTT808_DASHBOARD_ROUTE_GAP`. Warning
-markers remain visible and are not excluded merely because they are stale,
-clock-skewed, or received out of order.
+groups fixes by terminal and explicitly decoded OBU route number, orders
+positioned non-zero fixes by GPS time, uses the earliest received alternative
+when conflicting bodies share one GPS time, and breaks the line when either the
+route changes or the GPS gap exceeds `JTT808_DASHBOARD_ROUTE_GAP`. When a route
+number exists, the UI labels the corresponding track and gives different route
+values stable colours. When it is absent, the UI says `Route unavailable from
+OBU`; it never infers a route from coordinates, history, or undecoded bytes.
+Warning markers remain visible and are not excluded merely because they are
+stale, clock-skewed, or received out of order.
+
+Route number is not a field in the implemented standard `0x0200` location body.
+The current physical Chemito OBU has not supplied it in any decoded message or
+extension. The API and trail model are route-aware for a future explicitly
+decoded OBU field, including changes over time on the same terminal, but raw or
+proprietary values must not be labelled as routes without protocol evidence.
 
 ### Map tiles and privacy
 

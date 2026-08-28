@@ -222,6 +222,36 @@ class DashboardQueryTests(DashboardFixture):
             [13.0, 13.1],
         )
 
+    def test_route_trails_split_and_label_route_changes(self):
+        def location(minute: int, latitude: float, route_number: str) -> dict[str, object]:
+            timestamp = f"2026-08-27T00:0{minute}:00Z"
+            return {
+                "terminal_id": TERMINAL_ID,
+                "gps_time": timestamp,
+                "received_at": timestamp,
+                "latitude": latitude,
+                "longitude": 77.5,
+                "positioned": True,
+                "route_number": route_number,
+                "flags": {"zero_coordinate": False},
+            }
+
+        trails = build_route_trails(
+            [
+                location(0, 12.0, "A1"),
+                location(1, 12.1, "A1"),
+                location(2, 12.2, "B7"),
+                location(3, 12.3, "B7"),
+            ],
+            gap_seconds=300,
+        )
+
+        self.assertEqual([trail["route_number"] for trail in trails], ["A1", "B7"])
+        self.assertEqual(
+            [[point["latitude"] for point in trail["points"]] for trail in trails],
+            [[12.0, 12.1], [12.2, 12.3]],
+        )
+
     def test_snapshot_is_bounded_safe_and_flags_critical_edge_cases(self):
         result = DashboardQueries(self.database_path, self.config).snapshot(
             {
@@ -248,6 +278,15 @@ class DashboardQueryTests(DashboardFixture):
 
         self.assertTrue(result["latest_observed_location"]["flags"]["zero_coordinate"])
         self.assertNotEqual(result["latest_valid_location"]["latitude"], 0)
+        latest = result["latest_valid_location"]
+        self.assertIsNotNone(latest["mileage_km"])
+        self.assertIsNotNone(latest["recorder_speed_kph"])
+        self.assertIsNotNone(latest["satellite_count"])
+        self.assertIsNotNone(latest["signal_strength"])
+        self.assertIsNotNone(latest["supply_voltage_v"])
+        self.assertIsNone(latest["route_number"])
+        self.assertTrue(latest["location_extensions"])
+        self.assertTrue(result["message_breakdown"])
         out_of_order = next(
             item for item in result["locations"] if item["gps_time"].startswith("2026-08-27T11:50")
         )
@@ -263,6 +302,75 @@ class DashboardQueryTests(DashboardFixture):
         self.assertNotIn("wrong-secret", serialized)
         self.assertNotIn("198.51.100.77", serialized)
         self.assertNotIn("sensitive diagnostic", serialized)
+        self.assertNotIn("raw_hex", serialized)
+
+    def test_device_details_allowlist_vendor_data_and_exclude_raw_payloads(self):
+        def record(
+            message_id: int,
+            body: bytes,
+            parsed: dict[str, object],
+            name: str,
+        ) -> None:
+            message = parse_frame(build_frame(message_id, TERMINAL_ID, message_id, body))
+            self.store.record_message(
+                message,
+                parsed,
+                listener="plain",
+                peer_ip="198.51.100.99",
+                peer_port=42000,
+                accepted=True,
+                message_name=name,
+            )
+
+        record(
+            0x0100,
+            b"\x00" * 37,
+            {
+                "province": 7,
+                "city": 9,
+                "manufacturer": "Chemito",
+                "terminal_model": "Pilot OBU",
+                "terminal_hardware_id": "HW-123",
+                "plate_colour": 2,
+                "plate": "BUS-42",
+            },
+            "registration",
+        )
+        record(
+            0x0B12,
+            b'{"ES":3}',
+            {"text": '{"ES":3}', "raw_hex": "AUTH-SHOULD-NOT-LEAK"},
+            "chemito_json_status",
+        )
+        record(
+            0x0FF0,
+            b"\x00" * 24,
+            {
+                "window_start": "2026-08-27T00:00:00Z",
+                "window_end": "2026-08-27T01:00:00Z",
+                "counters": [1, 2, 3],
+                "meaning_unverified": True,
+            },
+            "chemito_time_window",
+        )
+        assert self.store.connection is not None
+        self.store.connection.commit()
+
+        result = DashboardQueries(self.database_path, self.config).snapshot(
+            {"terminal_id": [TERMINAL_ID], "scope": ["all"]},
+            self.metrics,
+            self.readiness,
+            now=NOW,
+        )
+
+        detail = result["device_details"][0]
+        self.assertEqual(detail["registration"]["manufacturer"], "Chemito")
+        self.assertEqual(detail["registration"]["terminal_hardware_id"], "HW-123")
+        self.assertEqual(detail["vendor_status"]["es"], 3)
+        self.assertEqual(detail["time_window"]["counters"], [1, 2, 3])
+        serialized = json.dumps(result)
+        self.assertNotIn("AUTH-SHOULD-NOT-LEAK", serialized)
+        self.assertNotIn("198.51.100.99", serialized)
         self.assertNotIn("raw_hex", serialized)
 
     def test_query_rejects_unsafe_or_unbounded_filters(self):
