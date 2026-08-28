@@ -31,6 +31,7 @@ class DeploymentSecurityTests(unittest.TestCase):
         self.assertIn("reverse_proxy 127.0.0.1:9110", self.installer)
         self.assertIn("header_up -Authorization", self.installer)
         self.assertIn("auto_https disable_redirects", self.installer)
+        self.assertIn("default_sni $dashboard_domain", self.installer)
         self.assertIn("profile shortlived", self.installer)
         self.assertIn("https://acme-v02.api.letsencrypt.org/directory", self.installer)
 

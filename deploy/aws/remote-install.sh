@@ -302,6 +302,7 @@ if [[ "$enable_dashboard" == "true" ]]; then
 {
     auto_https disable_redirects
     admin 127.0.0.1:2019
+    default_sni $dashboard_domain
 }
 
 $dashboard_domain {
