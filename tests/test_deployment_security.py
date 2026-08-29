@@ -55,7 +55,7 @@ class DeploymentSecurityTests(unittest.TestCase):
             self.installer,
         )
         self.assertIn(
-            "JTT808_DASHBOARD_TILE_ATTRIBUTION=© OpenStreetMap contributors",
+            "JTT808_DASHBOARD_TILE_ATTRIBUTION='© OpenStreetMap contributors'",
             self.installer,
         )
         self.assertIn(
