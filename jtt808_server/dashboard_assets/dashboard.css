@@ -83,12 +83,17 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px s
 .hidden { display: none !important; }
 
 .error-banner { margin: 0 0 18px; padding: 12px 15px; border: 1px solid #e8b9b6; border-radius: 10px; color: #8f2626; background: var(--red-soft); }
-.summary-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(310px, .8fr); gap: 18px; }
+.summary-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(310px, .8fr); align-items: start; gap: 18px; }
 .hero-card, .activity-card, .obu-data-card, .map-card, .table-card {
   border: 1px solid var(--line); border-radius: 17px; background: var(--card); box-shadow: var(--shadow);
 }
 .hero-card, .activity-card { padding: 21px; }
 .hero-heading, .section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.panel-disclosure > summary, .detail-disclosure > summary { cursor: pointer; list-style: none; }
+.panel-disclosure > summary::-webkit-details-marker, .detail-disclosure > summary::-webkit-details-marker { display: none; }
+.panel-disclosure > summary::after, .detail-disclosure > summary::after { content: "▾"; flex: 0 0 auto; margin-left: 5px; color: var(--green); font-size: 17px; line-height: 1; }
+.panel-disclosure:not([open]) > summary::after, .detail-disclosure:not([open]) > summary::after { content: "▸"; }
+.panel-disclosure > summary:focus-visible, .detail-disclosure > summary:focus-visible { outline: 3px solid rgba(8,127,103,.2); outline-offset: 4px; border-radius: 7px; }
 .hero-heading h2 { margin: 5px 0 0; font-size: clamp(29px, 3vw, 42px); letter-spacing: -.045em; }
 .section-heading h2 { margin: 4px 0 0; font-size: 20px; letter-spacing: -.025em; }
 .muted { color: var(--muted); }
@@ -120,8 +125,10 @@ dd { margin: 0; font-weight: 680; overflow-wrap: anywhere; }
 
 .obu-data-card { margin: 18px 0; padding: 20px; }
 .obu-data-grid { display: grid; grid-template-columns: 1.1fr 1.25fr 1fr; gap: 14px; margin-top: 16px; }
-.obu-data-grid > article { min-width: 0; padding: 15px; border: 1px solid var(--line); border-radius: 13px; background: #fafcfb; }
+.obu-data-grid > .detail-disclosure { min-width: 0; padding: 15px; border: 1px solid var(--line); border-radius: 13px; background: #fafcfb; }
 .obu-data-grid h3 { margin: 0 0 12px; font-size: 15px; }
+.detail-disclosure > summary { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.detail-disclosure:not([open]) > summary h3 { margin-bottom: 0; }
 .device-block + .device-block { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .device-block h4 { margin: 0 0 8px; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 .detail-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin: 0; }
@@ -136,7 +143,7 @@ dd { margin: 0; font-weight: 680; overflow-wrap: anywhere; }
 
 .map-card { position: relative; overflow: hidden; }
 .map-heading { padding: 18px 20px 14px; }
-.map-legend { display: flex; flex-wrap: wrap; gap: 13px; color: var(--muted); font-size: 11px; }
+.map-legend { display: flex; flex-wrap: wrap; gap: 13px; padding: 0 20px 14px; color: var(--muted); font-size: 11px; }
 .map-legend span { display: flex; align-items: center; gap: 5px; }
 .map-toggle { display: flex; align-items: center; min-width: 0; gap: 5px; cursor: pointer; }
 .map-toggle input { flex: 0 0 auto; width: 14px; min-width: 14px; height: 14px; margin: 0 1px 0 0; padding: 0; border-radius: 3px; accent-color: var(--green); }
@@ -157,7 +164,7 @@ dd { margin: 0; font-weight: 680; overflow-wrap: anywhere; }
 .leaflet-popup-content { line-height: 1.5; }
 
 .table-card { margin-top: 18px; overflow: hidden; }
-.table-card > .section-heading { padding: 18px 20px 13px; }
+.table-card > .panel-disclosure > .section-heading { padding: 18px 20px 13px; }
 .table-scroll { overflow-x: auto; border-top: 1px solid var(--line); }
 table { width: 100%; border-collapse: collapse; white-space: nowrap; }
 th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid #edf1ee; }
@@ -198,7 +205,7 @@ footer { width: min(1480px, calc(100% - 36px)); margin: 0 auto 28px; display: fl
   .location-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .metric-grid { grid-template-columns: repeat(2, 1fr); }
   .detail-list { grid-template-columns: 1fr; }
-  .map-heading { display: block; }
+  .map-heading { display: flex; }
   .map-legend { margin-top: 12px; }
   #map { min-height: 340px; }
   footer { flex-direction: column; }

@@ -70,13 +70,14 @@
 
     <section class="summary-grid" aria-label="Pilot summary">
       <article class="hero-card" id="freshness-card">
-        <div class="hero-heading">
+        <details class="panel-disclosure" open>
+        <summary class="hero-heading">
           <div>
             <p class="eyebrow">LATEST VALID FIX</p>
             <h2 id="freshness-value">—</h2>
           </div>
           <span id="freshness-badge" class="badge neutral">No data</span>
-        </div>
+        </summary>
         <p id="freshness-detail" class="muted">Waiting for location telemetry.</p>
         <dl class="location-facts">
           <div><dt>GPS time</dt><dd id="latest-gps">—</dd></div>
@@ -87,16 +88,18 @@
           <div><dt>Status</dt><dd id="latest-status">—</dd></div>
         </dl>
         <div id="latest-flags" class="flag-list" aria-label="Latest data warnings"></div>
+        </details>
       </article>
 
       <article class="activity-card">
-        <div class="section-heading">
+        <details class="panel-disclosure" open>
+        <summary class="section-heading">
           <div>
             <p class="eyebrow">DEVICE ACTIVITY</p>
             <h2>Channel state</h2>
           </div>
           <span id="active-connections" class="connection-pill">— active</span>
-        </div>
+        </summary>
         <dl class="activity-list">
           <div><dt>Last frame</dt><dd id="last-frame">—</dd></div>
           <div><dt>Last accepted</dt><dd id="last-accepted">—</dd></div>
@@ -105,6 +108,7 @@
           <div><dt>Last location</dt><dd id="last-location">—</dd></div>
         </dl>
         <p class="scope-note">Connection counts cover the current server process. Device activity is derived from persisted safe metadata.</p>
+        </details>
       </article>
     </section>
 
@@ -120,60 +124,65 @@
     </section>
 
     <section class="obu-data-card" aria-label="Decoded OBU data">
-      <div class="section-heading">
+      <details class="panel-disclosure" open>
+      <summary class="section-heading">
         <div>
           <p class="eyebrow">DECODED OBU DATA</p>
           <h2>Telemetry and device details</h2>
         </div>
         <span class="badge neutral">No raw frames or secrets</span>
-      </div>
+      </summary>
       <div class="obu-data-grid">
-        <article>
-          <h3>Latest telemetry</h3>
+        <details class="detail-disclosure" open>
+          <summary><h3>Latest telemetry</h3></summary>
           <dl id="telemetry-details" class="detail-list"></dl>
-        </article>
-        <article>
-          <h3>Device identity and vendor data</h3>
+        </details>
+        <details class="detail-disclosure" open>
+          <summary><h3>Device identity and vendor data</h3></summary>
           <div id="device-details"></div>
-        </article>
-        <article>
-          <h3>Message inventory</h3>
+        </details>
+        <details class="detail-disclosure" open>
+          <summary><h3>Message inventory</h3></summary>
           <div id="message-breakdown" class="message-list"></div>
-        </article>
+        </details>
       </div>
       <p class="scope-note">Only explicitly decoded operational fields are shown. Authentication codes, SIM ICCID, peer addresses, raw payloads, and undecoded extension values remain server-side.</p>
+      </details>
     </section>
 
     <section class="map-card">
-      <div class="section-heading map-heading">
+      <details class="panel-disclosure" id="map-panel" open>
+      <summary class="section-heading map-heading">
         <div>
           <p class="eyebrow">ROUTE VIEW</p>
           <h2>GPS-time trail</h2>
           <span id="route-availability" class="route-state">Route unavailable from OBU</span>
         </div>
-        <div class="map-legend" aria-label="Map legend">
-          <span><i class="legend-dot good"></i>Normal</span>
-          <label class="map-toggle" for="warning-dots-toggle">
-            <input id="warning-dots-toggle" type="checkbox" checked>
-            <i class="legend-dot warning"></i>
-            <span>Warning dots</span>
-          </label>
-          <span><i class="legend-line"></i>Trail</span>
-        </div>
+      </summary>
+      <div class="map-legend" aria-label="Map legend">
+        <span><i class="legend-dot good"></i>Normal</span>
+        <label class="map-toggle" for="warning-dots-toggle">
+          <input id="warning-dots-toggle" type="checkbox" checked>
+          <i class="legend-dot warning"></i>
+          <span>Warning dots</span>
+        </label>
+        <span><i class="legend-line"></i>Trail</span>
       </div>
       <div id="map" role="img" aria-label="Map of recent received locations"></div>
       <p id="map-note" class="map-note hidden"></p>
       <a id="map-attribution" class="map-attribution hidden" href="#" target="_blank" rel="noopener noreferrer"></a>
+      </details>
     </section>
 
     <section class="table-card">
-      <div class="section-heading">
+      <details class="panel-disclosure" open>
+      <summary class="section-heading">
         <div>
           <p class="eyebrow">RECENT TELEMETRY</p>
           <h2>Location reports</h2>
         </div>
         <span id="row-count" class="muted">0 rows</span>
-      </div>
+      </summary>
       <div class="table-scroll">
         <table>
           <thead>
@@ -201,6 +210,7 @@
           <button id="older-page" class="secondary" type="button" disabled>Older</button>
         </div>
       </div>
+      </details>
     </section>
   </main>
 

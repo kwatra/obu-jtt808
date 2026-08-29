@@ -199,6 +199,11 @@ The dashboard reports:
 - explicit stale, zero-coordinate, out-of-order, receive/GPS clock-skew,
   future-timestamp, and unpositioned flags.
 
+The two status cards, decoded-data section, each decoded-data detail card, map,
+and retained-location table use native keyboard-accessible disclosure controls.
+They start expanded and can be collapsed independently without stopping data
+refresh; reopening the map recalculates its viewport size.
+
 Freshness is always based on GPS body time. Out-of-order detection compares GPS
 time in receive order. Timestamp conflicts are derived from distinct persisted
 location bodies sharing terminal and GPS time, preserving the existing event

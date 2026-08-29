@@ -519,6 +519,11 @@ document.addEventListener("DOMContentLoaded", () => {
   byId("from-filter").value = isoForInput(new Date(now.getTime() - 6 * 3600000));
   byId("range-filter").addEventListener("change", toggleCustomRange);
   byId("warning-dots-toggle").addEventListener("change", toggleWarningDots);
+  byId("map-panel").addEventListener("toggle", (event) => {
+    if (event.currentTarget.open && state.map) {
+      window.setTimeout(() => state.map.invalidateSize(), 0);
+    }
+  });
   byId("apply-filter").addEventListener("click", () => loadDashboard({ reset: true }));
   byId("refresh").addEventListener("click", loadDashboard);
   byId("open-log-viewer").addEventListener("click", openLogViewer);
