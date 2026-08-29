@@ -12,6 +12,7 @@ import urllib.request
 
 from jtt808_server.config import DashboardConfig, ServerConfig
 from jtt808_server.dashboard import (
+    DashboardQueryError,
     DashboardQueries,
     DashboardServer,
     build_route_trails,
@@ -373,6 +374,46 @@ class DashboardQueryTests(DashboardFixture):
         self.assertNotIn("198.51.100.99", serialized)
         self.assertNotIn("raw_hex", serialized)
 
+    def test_event_log_is_bounded_paginated_and_excludes_sensitive_fields(self):
+        queries = DashboardQueries(self.database_path, self.config)
+        first = queries.event_log(
+            {"terminal_id": [TERMINAL_ID], "status": ["all"], "limit": ["2"]}
+        )
+
+        self.assertEqual(len(first["entries"]), 2)
+        self.assertTrue(first["pagination"]["has_older"])
+        self.assertIsNotNone(first["pagination"]["next_before_id"])
+        entry = first["entries"][0]
+        self.assertIn("message_id", entry)
+        self.assertIn("checksum_ok", entry)
+        self.assertNotIn("raw", entry)
+        self.assertNotIn("body", entry)
+        self.assertNotIn("peer_ip", entry)
+        self.assertNotIn("peer_port", entry)
+        self.assertNotIn("error_detail", entry)
+        serialized = json.dumps(first)
+        self.assertNotIn("192.0.2.10", serialized)
+        self.assertNotIn("sensitive diagnostic", serialized)
+
+        second = queries.event_log(
+            {
+                "terminal_id": [TERMINAL_ID],
+                "status": ["all"],
+                "limit": ["2"],
+                "before_id": [str(first["pagination"]["next_before_id"])],
+            }
+        )
+        self.assertTrue(
+            {item["id"] for item in first["entries"]}.isdisjoint(
+                {item["id"] for item in second["entries"]}
+            )
+        )
+
+        with self.assertRaisesRegex(DashboardQueryError, "status"):
+            queries.event_log({"status": ["unknown"]})
+        with self.assertRaisesRegex(DashboardQueryError, "between 1 and 500"):
+            queries.event_log({"limit": ["501"]})
+
     def test_query_rejects_unsafe_or_unbounded_filters(self):
         queries = DashboardQueries(self.database_path, self.config)
         with self.assertRaisesRegex(ValueError, "terminal_id"):
@@ -446,6 +487,8 @@ class DashboardHttpTests(DashboardFixture):
             self.assertEqual(response.status, 200)
             self.assertIn("JT/T 808 Pilot Operations", html)
             self.assertIn('id="warning-dots-toggle"', html)
+            self.assertIn('id="advanced-menu"', html)
+            self.assertIn('id="log-viewer"', html)
             self.assertIn("default-src 'self'", response.headers["Content-Security-Policy"])
             self.assertEqual(response.headers["X-Frame-Options"], "DENY")
             self.assertIsNone(response.headers["Access-Control-Allow-Origin"])
@@ -462,6 +505,12 @@ class DashboardHttpTests(DashboardFixture):
         with urllib.request.urlopen(url, timeout=2) as response:
             payload = json.load(response)
             self.assertEqual(payload["counts"]["received"], 8)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+
+        with urllib.request.urlopen(f"{base}/api/logs?limit=2", timeout=2) as response:
+            payload = json.load(response)
+            self.assertEqual(len(payload["entries"]), 2)
+            self.assertIn("raw_frame", payload["redacted_fields"])
             self.assertEqual(response.headers["Cache-Control"], "no-store")
 
     def test_dns_rebinding_host_and_mutating_methods_are_rejected(self):

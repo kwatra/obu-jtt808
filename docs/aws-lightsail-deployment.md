@@ -338,8 +338,9 @@ ssh -i <SSH_KEY_PATH> `
   ubuntu@<STATIC_IP>
 ```
 
-Browse <http://127.0.0.1:9110/>. Keep external tiles disabled until the
-operational-location privacy decision and provider terms are approved. The
+Browse <http://127.0.0.1:9110/>. The one-bus pilot operator approved the standard
+OpenStreetMap tile service on 29 August 2026; authenticated AWS dashboard
+deployments therefore configure its HTTPS tile URL and required attribution. The
 complete dashboard security and tile configuration is in
 [`server.md`](server.md#operator-dashboard).
 

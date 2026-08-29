@@ -49,6 +49,20 @@ class DeploymentSecurityTests(unittest.TestCase):
             "if [[ ! -f /etc/obu-jtt808/devices.json ]]; then", self.installer
         )
 
+    def test_approved_pilot_dashboard_always_configures_attributed_tiles(self) -> None:
+        self.assertIn(
+            "JTT808_DASHBOARD_TILE_URL=https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+            self.installer,
+        )
+        self.assertIn(
+            "JTT808_DASHBOARD_TILE_ATTRIBUTION=© OpenStreetMap contributors",
+            self.installer,
+        )
+        self.assertIn(
+            "JTT808_DASHBOARD_TILE_ATTRIBUTION_URL=https://www.openstreetmap.org/copyright",
+            self.installer,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

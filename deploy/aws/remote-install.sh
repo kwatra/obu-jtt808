@@ -153,6 +153,11 @@ EOF
 if [[ "$enable_dashboard" == "true" ]]; then
     sed -i 's/^JTT808_DASHBOARD_ENABLED=false$/JTT808_DASHBOARD_ENABLED=true/' \
         /etc/obu-jtt808/server.env
+    cat >>/etc/obu-jtt808/server.env <<'EOF'
+JTT808_DASHBOARD_TILE_URL=https://tile.openstreetmap.org/{z}/{x}/{y}.png
+JTT808_DASHBOARD_TILE_ATTRIBUTION=© OpenStreetMap contributors
+JTT808_DASHBOARD_TILE_ATTRIBUTION_URL=https://www.openstreetmap.org/copyright
+EOF
 fi
 
 if [[ "$enable_test_tls" == "true" ]]; then

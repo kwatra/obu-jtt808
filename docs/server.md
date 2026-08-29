@@ -169,6 +169,15 @@ It never returns raw/body bytes, peer addresses/ports,
 authentication material, arbitrary parsed payloads, event digests, or detailed
 error text.
 
+The three-dot **Advanced** menu opens a bounded historical ingestion-event
+viewer backed by `GET /api/logs`. It renders sanitized JSON lines and supports
+accepted/rejected filtering, the current terminal filter, selectable page size,
+and cursor-based loading of older retained events. The raw-format view includes
+safe envelope metadata such as receive time, message ID/name, serial, protocol
+edition, checksum/valid/accepted/duplicate state, and the short error code. It
+does not return raw frames, message bodies, parsed payloads, authentication
+material, peer addresses, or detailed error text.
+
 The dashboard reports:
 
 - server/database readiness, configured-device and current-process connection
@@ -219,7 +228,7 @@ dashboard does not load executable code from a CDN. No tile provider is enabled
 by default: route geometry still renders on a neutral grid, and no operational
 coordinates are disclosed to a third party.
 
-The official OpenStreetMap tile policy was checked on 27 August 2026. It permits
+The official OpenStreetMap tile policy was rechecked on 29 August 2026. It permits
 normal modest interactive use, but requires the exact HTTPS URL, visible
 attribution, ordinary browser referer/caching behavior, and prohibits bulk
 download/prefetch. It also says not to submit confidential data and offers no
@@ -233,7 +242,10 @@ $env:JTT808_DASHBOARD_TILE_ATTRIBUTION_URL = 'https://www.openstreetmap.org/copy
 ```
 
 Do not use that public service for sensitive live bus locations without a
-documented data/privacy decision. Production should use an approved
+documented data/privacy decision. For this one-bus pilot, the operator approved
+disclosure of viewed tile coordinates on 29 August 2026, so the AWS installer
+enables this exact template and attribution whenever the authenticated dashboard
+is enabled. Production beyond this pilot should use an approved
 OSM-compatible provider under suitable terms or self-hosted tiles. The UI makes
 only viewport-driven Leaflet tile requests and implements no prefetch, offline
 download, geocoding, or tile proxy. Never put an API key, access token, user
@@ -273,8 +285,8 @@ browser headers, and sets dashboard/API responses to `no-store`.
 
 Before live enablement: review and commit the exact source, back up the database,
 confirm the AWS account/Region/instance, choose the static IP or point the
-approved DNS A record at it, generate and securely retain the password, leave external tiles
-disabled until approved, and obtain explicit approval for the deployment and
+approved DNS A record at it, generate and securely retain the password, confirm
+the tile-provider decision, and obtain explicit approval for the deployment and
 firewall change. Run the full test suite on the deployed revision, deploy in the
 approved window, verify ingest/acknowledgements and regulatory continuity, and
 verify that unauthenticated HTTPS receives `401` while ports 80, 9110, and 9108

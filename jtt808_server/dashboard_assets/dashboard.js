@@ -13,6 +13,8 @@ const state = {
   loading: false,
   currentBeforeId: null,
   newerCursors: [],
+  logBeforeId: null,
+  logEntries: [],
 };
 
 const byId = (id) => document.getElementById(id);
@@ -109,6 +111,47 @@ async function loadDashboard(options = {}) {
     button.disabled = false;
     state.loading = false;
   }
+}
+
+async function loadLogs(options = {}) {
+  if (options.reset) {
+    state.logBeforeId = null;
+    state.logEntries = [];
+  }
+  const params = new URLSearchParams({
+    status: byId("log-status-filter").value,
+    limit: byId("log-limit-filter").value,
+  });
+  const terminal = byId("terminal-filter").value;
+  if (terminal) params.set("terminal_id", terminal);
+  if (state.logBeforeId) params.set("before_id", String(state.logBeforeId));
+  const errorBanner = byId("log-error");
+  errorBanner.classList.add("hidden");
+  try {
+    const response = await fetch(`/api/logs?${params}`, {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || `Log request failed (${response.status})`);
+    state.logEntries.push(...payload.entries);
+    state.logBeforeId = payload.pagination.next_before_id;
+    byId("older-logs").disabled = !payload.pagination.has_older;
+    byId("log-lines").textContent = state.logEntries.length
+      ? state.logEntries.map((entry) => JSON.stringify(entry)).join("\n")
+      : "No ingestion events match these filters.";
+    setText("log-detail", `${state.logEntries.length} sanitized event${state.logEntries.length === 1 ? "" : "s"} shown · dashboard terminal filter applied`);
+  } catch (error) {
+    errorBanner.textContent = error instanceof Error ? error.message : "Log request failed";
+    errorBanner.classList.remove("hidden");
+  }
+}
+
+function openLogViewer() {
+  byId("advanced-menu").open = false;
+  const dialog = byId("log-viewer");
+  if (!dialog.open) dialog.showModal();
+  loadLogs({ reset: true });
 }
 
 function render(data) {
@@ -478,6 +521,15 @@ document.addEventListener("DOMContentLoaded", () => {
   byId("warning-dots-toggle").addEventListener("change", toggleWarningDots);
   byId("apply-filter").addEventListener("click", () => loadDashboard({ reset: true }));
   byId("refresh").addEventListener("click", loadDashboard);
+  byId("open-log-viewer").addEventListener("click", openLogViewer);
+  byId("close-log-viewer").addEventListener("click", () => byId("log-viewer").close());
+  byId("refresh-logs").addEventListener("click", () => loadLogs({ reset: true }));
+  byId("log-status-filter").addEventListener("change", () => loadLogs({ reset: true }));
+  byId("log-limit-filter").addEventListener("change", () => loadLogs({ reset: true }));
+  byId("older-logs").addEventListener("click", () => loadLogs());
+  byId("log-viewer").addEventListener("click", (event) => {
+    if (event.target === byId("log-viewer")) byId("log-viewer").close();
+  });
   byId("terminal-filter").addEventListener("change", () => loadDashboard({ reset: true }));
   byId("older-page").addEventListener("click", () => {
     const next = Number(byId("older-page").dataset.beforeId);

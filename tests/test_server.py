@@ -159,7 +159,7 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
 
         dashboard_url = (
             f"http://127.0.0.1:{self.service.bound_ports['dashboard']}"
-            "/api/dashboard?from=2026-08-01T00%3A00%3A00Z&to=2026-08-29T00%3A00%3A00Z"
+            "/api/dashboard?scope=all"
         )
         dashboard = await asyncio.to_thread(
             lambda: urllib.request.urlopen(dashboard_url, timeout=2).read().decode()

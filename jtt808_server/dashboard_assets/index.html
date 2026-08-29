@@ -18,11 +18,20 @@
         <h1>Live operations</h1>
       </div>
     </div>
-    <div class="topbar-status">
-      <span id="server-indicator" class="status-dot pending" aria-hidden="true"></span>
-      <span id="server-label">Connecting…</span>
-      <span class="separator" aria-hidden="true"></span>
-      <span id="updated-label">Not yet updated</span>
+    <div class="topbar-actions">
+      <div class="topbar-status">
+        <span id="server-indicator" class="status-dot pending" aria-hidden="true"></span>
+        <span id="server-label">Connecting…</span>
+        <span class="separator" aria-hidden="true"></span>
+        <span id="updated-label">Not yet updated</span>
+      </div>
+      <details class="advanced-menu" id="advanced-menu">
+        <summary aria-label="Advanced features" title="Advanced features">⋮</summary>
+        <div class="advanced-popover">
+          <span>Advanced</span>
+          <button id="open-log-viewer" type="button">Raw event logs</button>
+        </div>
+      </details>
     </div>
   </header>
 
@@ -194,6 +203,43 @@
       </div>
     </section>
   </main>
+
+  <dialog id="log-viewer" class="log-dialog" aria-labelledby="log-viewer-title">
+    <div class="log-dialog-heading">
+      <div>
+        <p class="eyebrow">ADVANCED</p>
+        <h2 id="log-viewer-title">Raw event logs</h2>
+      </div>
+      <button id="close-log-viewer" class="secondary icon-button" type="button" aria-label="Close raw event logs">×</button>
+    </div>
+    <p class="scope-note">Historical ingestion events are shown as sanitized JSON lines. Raw protocol bytes, message bodies, parsed payloads, authentication material, peer addresses, and detailed parser errors remain server-side.</p>
+    <div class="log-controls">
+      <label>
+        <span>Status</span>
+        <select id="log-status-filter">
+          <option value="all">All events</option>
+          <option value="accepted">Accepted only</option>
+          <option value="rejected">Rejected only</option>
+        </select>
+      </label>
+      <label>
+        <span>Page size</span>
+        <select id="log-limit-filter">
+          <option value="50">50</option>
+          <option value="100" selected>100</option>
+          <option value="250">250</option>
+          <option value="500">500</option>
+        </select>
+      </label>
+      <button id="refresh-logs" type="button">Refresh</button>
+    </div>
+    <div id="log-error" class="error-banner hidden" role="alert"></div>
+    <pre id="log-lines" class="log-lines" aria-live="polite">Open the viewer to load events.</pre>
+    <div class="log-footer">
+      <span id="log-detail" class="muted">The dashboard terminal filter is applied.</span>
+      <button id="older-logs" class="secondary" type="button" disabled>Load older</button>
+    </div>
+  </dialog>
 
   <footer>
     <span>Read-only management view</span>

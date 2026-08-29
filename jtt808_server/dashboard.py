@@ -180,6 +180,103 @@ class DashboardQueries:
         connection.execute("PRAGMA busy_timeout=2000")
         return connection
 
+    def event_log(self, query: dict[str, list[str]]) -> dict[str, Any]:
+        """Return a bounded, sanitized raw-format ingestion event stream."""
+        terminal_id = _one(query, "terminal_id") or None
+        if terminal_id is not None and (
+            not terminal_id.isdigit() or len(terminal_id) not in {12, 20}
+        ):
+            raise DashboardQueryError("terminal_id must be 12 or 20 decimal digits")
+        status = _one(query, "status") or "all"
+        if status not in {"all", "accepted", "rejected"}:
+            raise DashboardQueryError("status must be all, accepted, or rejected")
+        limit_value = _one(query, "limit")
+        before_value = _one(query, "before_id")
+        try:
+            limit = int(limit_value) if limit_value else 100
+            before_id = int(before_value) if before_value else None
+        except ValueError as exc:
+            raise DashboardQueryError("limit and before_id must be integers") from exc
+        if not 1 <= limit <= 500:
+            raise DashboardQueryError("limit must be between 1 and 500")
+        if before_id is not None and before_id <= 0:
+            raise DashboardQueryError("before_id must be positive")
+
+        clauses = ["1 = 1"]
+        parameters: list[Any] = []
+        if terminal_id:
+            clauses.append("rf.terminal_id = ?")
+            parameters.append(terminal_id)
+        if status == "accepted":
+            clauses.append("rf.accepted = 1")
+        elif status == "rejected":
+            clauses.append("rf.accepted = 0")
+        if before_id is not None:
+            clauses.append("rf.id < ?")
+            parameters.append(before_id)
+        parameters.append(limit + 1)
+
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                f"""
+                SELECT rf.id, rf.received_at, rf.listener, rf.terminal_id,
+                       rf.message_id, rf.serial, rf.protocol_edition,
+                       rf.checksum_ok, rf.valid, rf.accepted, rf.duplicate,
+                       rf.error_code, m.name
+                FROM raw_frames AS rf
+                LEFT JOIN messages AS m ON m.raw_frame_id = rf.id
+                WHERE {' AND '.join(clauses)}
+                ORDER BY rf.id DESC
+                LIMIT ?
+                """,
+                parameters,
+            ).fetchall()
+
+        has_older = len(rows) > limit
+        visible_rows = rows[:limit]
+        entries = [
+            {
+                "id": int(row["id"]),
+                "received_at": row["received_at"],
+                "listener": row["listener"],
+                "terminal_id": row["terminal_id"],
+                "message_id": (
+                    f"0x{int(row['message_id']):04X}"
+                    if row["message_id"] is not None
+                    else None
+                ),
+                "message_name": row["name"],
+                "serial": row["serial"],
+                "protocol_edition": row["protocol_edition"],
+                "checksum_ok": (
+                    bool(row["checksum_ok"])
+                    if row["checksum_ok"] is not None
+                    else None
+                ),
+                "valid": bool(row["valid"]),
+                "accepted": bool(row["accepted"]),
+                "duplicate": bool(row["duplicate"]),
+                "error_code": row["error_code"],
+            }
+            for row in visible_rows
+        ]
+        return {
+            "entries": entries,
+            "filters": {"terminal_id": terminal_id, "status": status, "limit": limit},
+            "pagination": {
+                "has_older": has_older,
+                "next_before_id": entries[-1]["id"] if has_older and entries else None,
+            },
+            "redacted_fields": [
+                "raw_frame",
+                "message_body",
+                "parsed_payload",
+                "authentication_material",
+                "peer_address",
+                "error_detail",
+            ],
+        }
+
     @staticmethod
     def _terminals(connection: sqlite3.Connection) -> list[dict[str, Any]]:
         rows = connection.execute(
@@ -718,6 +815,38 @@ class DashboardServer:
                         self._send(
                             503,
                             b'{"error":"dashboard data unavailable"}\n',
+                            "application/json; charset=utf-8",
+                            send_body=send_body,
+                        )
+                    return
+                if parsed_url.path == "/api/logs":
+                    try:
+                        payload = queries.event_log(
+                            parse_qs(parsed_url.query, keep_blank_values=True)
+                        )
+                        body = json.dumps(
+                            payload, separators=(",", ":"), sort_keys=True
+                        ).encode("utf-8") + b"\n"
+                        self._send(
+                            200,
+                            body,
+                            "application/json; charset=utf-8",
+                            send_body=send_body,
+                        )
+                    except DashboardQueryError as exc:
+                        body = json.dumps(
+                            {"error": str(exc)}, separators=(",", ":")
+                        ).encode("utf-8") + b"\n"
+                        self._send(
+                            400,
+                            body,
+                            "application/json; charset=utf-8",
+                            send_body=send_body,
+                        )
+                    except sqlite3.Error:
+                        self._send(
+                            503,
+                            b'{"error":"log data unavailable"}\n',
                             "application/json; charset=utf-8",
                             send_body=send_body,
                         )
