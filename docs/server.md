@@ -214,11 +214,15 @@ groups fixes by terminal and explicitly decoded OBU route number, orders
 positioned non-zero fixes by GPS time, uses the earliest received alternative
 when conflicting bodies share one GPS time, and breaks the line when either the
 route changes or the GPS gap exceeds `JTT808_DASHBOARD_ROUTE_GAP`. When a route
-number exists, the UI labels the corresponding track and gives different route
-values stable colours. When it is absent, the UI says `Route unavailable from
-OBU`; it never infers a route from coordinates, history, or undecoded bytes.
-Warning markers remain visible and are not excluded merely because they are
-stale, clock-skewed, or received out of order.
+number exists, the UI labels the corresponding track. When it is absent, the UI
+says `Route unavailable from OBU`; it never infers a route from coordinates,
+history, or undecoded bytes. Trail segments are coloured by speed. The API uses
+the decoded OBU speed when it is valid; only an absent speed is inferred from
+the great-circle distance and GPS-time interval between adjacent fixes, and the
+playback telemetry box clearly labels that source. Playback uses the selected
+terminal, or the terminal with the newest GPS point when `All terminals` is
+selected. Warning markers remain available but are disabled by default; turning
+them on shows stale, clock-skewed, out-of-order, and other flagged fixes.
 
 Route number is not a field in the implemented standard `0x0200` location body.
 The current physical Chemito OBU has not supplied it in any decoded message or

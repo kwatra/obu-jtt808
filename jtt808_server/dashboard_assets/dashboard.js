@@ -6,7 +6,11 @@ const state = {
   routeLayer: null,
   markerLayer: null,
   warningMarkerLayer: null,
-  showWarningDots: true,
+  busMarker: null,
+  animationPoints: [],
+  playbackIndex: 0,
+  playbackTimer: null,
+  showWarningDots: false,
   autoRefresh: null,
   terminal: "",
   tileUrl: "",
@@ -162,7 +166,7 @@ function render(data) {
   renderActivity(data.device_activity, data.connections);
   renderCounts(data.counts, data.connections);
   renderDecodedObuData(data.latest_valid_location, data.device_details, data.message_breakdown);
-  renderMap(data.locations, data.trails, data.map);
+  renderMap(data.locations, data.trails, data.map, data.filters.terminal_id || "");
   renderTable(data.locations, data.counts.locations, data.pagination);
 }
 
@@ -353,8 +357,13 @@ function toggleWarningDots() {
   if (!state.showWarningDots && visible) state.map.removeLayer(state.warningMarkerLayer);
 }
 
-function renderMap(locations, trails, mapConfig) {
+function renderMap(locations, trails, mapConfig, selectedTerminal) {
   ensureMap();
+  stopPlayback();
+  if (state.busMarker) {
+    state.map.removeLayer(state.busMarker);
+    state.busMarker = null;
+  }
   state.markerLayer.clearLayers();
   state.warningMarkerLayer.clearLayers();
   if (state.routeLayer) state.map.removeLayer(state.routeLayer);
@@ -400,9 +409,13 @@ function renderMap(locations, trails, mapConfig) {
   trails.forEach((trail) => {
     const trailPoints = trail.points.map((item) => [item.latitude, item.longitude]);
     if (trailPoints.length > 1) {
-      const color = routeColor(trail.route_number);
-      L.polyline(trailPoints, { color, weight: 4, opacity: 0.82 })
-        .addTo(state.routeLayer);
+      trail.points.slice(1).forEach((point, index) => {
+        const previous = trail.points[index];
+        L.polyline(
+          [[previous.latitude, previous.longitude], [point.latitude, point.longitude]],
+          { color: speedColor(point.speed_kph), weight: 5, opacity: 0.88 },
+        ).addTo(state.routeLayer);
+      });
       if (trail.route_number) {
         const label = document.createElement("span");
         label.className = "route-label";
@@ -414,6 +427,7 @@ function renderMap(locations, trails, mapConfig) {
       }
     }
   });
+  preparePlayback(trails, selectedTerminal);
   usable.forEach((item, index) => {
     const warning = Object.values(item.flags).some(Boolean);
     const marker = L.circleMarker([item.latitude, item.longitude], {
@@ -440,11 +454,99 @@ function renderMap(locations, trails, mapConfig) {
   window.setTimeout(() => state.map.invalidateSize(), 0);
 }
 
-function routeColor(routeNumber) {
-  if (!routeNumber) return "#087f67";
-  const palette = ["#087f67", "#2767a8", "#9b4d96", "#bd5d18", "#5c6f1f"];
-  const hash = [...String(routeNumber)].reduce((total, character) => total + character.codePointAt(0), 0);
-  return palette[hash % palette.length];
+function speedColor(speedKph) {
+  if (!Number.isFinite(speedKph) || speedKph < 1) return "#68756f";
+  if (speedKph < 20) return "#2767a8";
+  if (speedKph < 40) return "#087f67";
+  return "#c45316";
+}
+
+function preparePlayback(trails, selectedTerminal) {
+  const allPoints = trails.flatMap((trail) => trail.points.map((point) => ({
+    ...point,
+    terminal_id: trail.terminal_id,
+    route_number: point.route_number || trail.route_number,
+  })));
+  let terminal = selectedTerminal;
+  if (!terminal && allPoints.length) {
+    terminal = [...allPoints].sort((first, second) =>
+      new Date(second.gps_time) - new Date(first.gps_time))[0].terminal_id;
+  }
+  const seen = new Set();
+  state.animationPoints = allPoints
+    .filter((point) => point.terminal_id === terminal)
+    .sort((first, second) => new Date(first.gps_time) - new Date(second.gps_time))
+    .filter((point) => {
+      const identity = `${point.gps_time}|${point.latitude}|${point.longitude}`;
+      if (seen.has(identity)) return false;
+      seen.add(identity);
+      return true;
+    });
+  state.playbackIndex = 0;
+  const progress = byId("route-progress");
+  progress.max = String(Math.max(0, state.animationPoints.length - 1));
+  progress.value = "0";
+  progress.disabled = state.animationPoints.length < 2;
+  byId("play-route").disabled = state.animationPoints.length < 2;
+  if (state.animationPoints.length) renderPlaybackPoint(0);
+  else clearPlaybackFacts();
+}
+
+function renderPlaybackPoint(index) {
+  const point = state.animationPoints[index];
+  if (!point) return;
+  state.playbackIndex = index;
+  byId("route-progress").value = String(index);
+  const position = [point.latitude, point.longitude];
+  if (!state.busMarker) {
+    const bus = document.createElement("span");
+    bus.className = "bus-marker";
+    bus.textContent = "BUS";
+    state.busMarker = L.marker(position, {
+      zIndexOffset: 1000,
+      icon: L.divIcon({ className: "bus-marker-wrap", html: bus, iconSize: [38, 30], iconAnchor: [19, 15] }),
+    }).addTo(state.map);
+  } else {
+    state.busMarker.setLatLng(position);
+  }
+  setText("playback-terminal", point.terminal_id || "—");
+  setText("playback-gps-time", formatDate(point.gps_time));
+  setText("playback-received-time", formatDate(point.received_at));
+  setText("playback-speed", Number.isFinite(point.speed_kph)
+    ? `${point.speed_kph.toFixed(1)} km/h · ${point.speed_source === "obu" ? "OBU" : "inferred"}`
+    : "Unavailable");
+  setText("playback-direction", Number.isFinite(point.direction_degrees) ? `${point.direction_degrees}°` : "Unavailable");
+  setText("playback-route", point.route_number || "Unavailable from OBU");
+  setText("playback-coordinates", `${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)}`);
+}
+
+function clearPlaybackFacts() {
+  ["playback-terminal", "playback-gps-time", "playback-received-time", "playback-speed", "playback-direction", "playback-route", "playback-coordinates"]
+    .forEach((id) => setText(id, "—"));
+}
+
+function stopPlayback() {
+  if (state.playbackTimer) window.clearInterval(state.playbackTimer);
+  state.playbackTimer = null;
+  const button = byId("play-route");
+  if (button) button.textContent = "▶ Play";
+}
+
+function togglePlayback() {
+  if (state.playbackTimer) {
+    stopPlayback();
+    return;
+  }
+  if (state.playbackIndex >= state.animationPoints.length - 1) renderPlaybackPoint(0);
+  const interval = Math.max(100, Math.min(700, 30000 / state.animationPoints.length));
+  state.playbackTimer = window.setInterval(() => {
+    if (state.playbackIndex >= state.animationPoints.length - 1) {
+      stopPlayback();
+      return;
+    }
+    renderPlaybackPoint(state.playbackIndex + 1);
+  }, interval);
+  byId("play-route").textContent = "❚❚ Pause";
 }
 
 function qualityLabels(flags) {
@@ -519,6 +621,11 @@ document.addEventListener("DOMContentLoaded", () => {
   byId("from-filter").value = isoForInput(new Date(now.getTime() - 6 * 3600000));
   byId("range-filter").addEventListener("change", toggleCustomRange);
   byId("warning-dots-toggle").addEventListener("change", toggleWarningDots);
+  byId("play-route").addEventListener("click", togglePlayback);
+  byId("route-progress").addEventListener("input", (event) => {
+    stopPlayback();
+    renderPlaybackPoint(Number(event.currentTarget.value));
+  });
   byId("map-panel").addEventListener("toggle", (event) => {
     if (event.currentTarget.open && state.map) {
       window.setTimeout(() => state.map.invalidateSize(), 0);

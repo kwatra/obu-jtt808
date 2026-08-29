@@ -160,13 +160,30 @@
         </div>
       </summary>
       <div class="map-legend" aria-label="Map legend">
-        <span><i class="legend-dot good"></i>Normal</span>
+        <span><i class="legend-speed stopped"></i>Stopped &lt;1</span>
+        <span><i class="legend-speed slow"></i>Slow &lt;20</span>
+        <span><i class="legend-speed cruise"></i>Cruise &lt;40</span>
+        <span><i class="legend-speed fast"></i>Fast 40+ km/h</span>
         <label class="map-toggle" for="warning-dots-toggle">
-          <input id="warning-dots-toggle" type="checkbox" checked>
+          <input id="warning-dots-toggle" type="checkbox">
           <i class="legend-dot warning"></i>
           <span>Warning dots</span>
         </label>
-        <span><i class="legend-line"></i>Trail</span>
+      </div>
+      <div class="playback-panel" aria-label="Route playback">
+        <div class="playback-controls">
+          <button id="play-route" class="play-button" type="button" disabled>▶ Play</button>
+          <input id="route-progress" type="range" min="0" max="0" value="0" aria-label="Route playback position" disabled>
+        </div>
+        <dl class="playback-facts">
+          <div><dt>Terminal</dt><dd id="playback-terminal">—</dd></div>
+          <div><dt>GPS time</dt><dd id="playback-gps-time">—</dd></div>
+          <div><dt>Received</dt><dd id="playback-received-time">—</dd></div>
+          <div><dt>Speed</dt><dd id="playback-speed">—</dd></div>
+          <div><dt>Direction</dt><dd id="playback-direction">—</dd></div>
+          <div><dt>Route</dt><dd id="playback-route">—</dd></div>
+          <div><dt>Coordinates</dt><dd id="playback-coordinates">—</dd></div>
+        </dl>
       </div>
       <div id="map" role="img" aria-label="Map of recent received locations"></div>
       <p id="map-note" class="map-note hidden"></p>

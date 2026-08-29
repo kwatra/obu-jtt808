@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
+import math
 from pathlib import Path
 import sqlite3
 import threading
@@ -1036,12 +1037,17 @@ def build_route_trails(
                 segment = []
             if not segment:
                 segment_route = route_number
+            reported_speed = _valid_speed(location.get("speed_kph"))
             segment.append(
                 {
                     "gps_time": location["gps_time"],
+                    "received_at": location.get("received_at"),
                     "latitude": location["latitude"],
                     "longitude": location["longitude"],
                     "route_number": route_number,
+                    "direction_degrees": location.get("direction_degrees"),
+                    "speed_kph": reported_speed,
+                    "speed_source": "obu" if reported_speed is not None else "unavailable",
                 }
             )
             previous_time = gps_time
@@ -1053,7 +1059,52 @@ def build_route_trails(
                     "points": segment,
                 }
             )
+    for trail in trails:
+        _infer_missing_speeds(trail["points"])
     return trails
+
+
+def _valid_speed(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    speed = float(value)
+    return speed if math.isfinite(speed) and speed >= 0 else None
+
+
+def _infer_missing_speeds(points: list[dict[str, Any]]) -> None:
+    """Fill absent speeds from adjacent GPS fixes without replacing OBU values."""
+    for index, point in enumerate(points):
+        if point["speed_kph"] is not None or len(points) < 2:
+            continue
+        neighbor_index = index - 1 if index else 1
+        neighbor = points[neighbor_index]
+        first, second = (neighbor, point) if neighbor_index < index else (point, neighbor)
+        elapsed_seconds = (
+            _parse_time(second["gps_time"], "gps_time")
+            - _parse_time(first["gps_time"], "gps_time")
+        ).total_seconds()
+        if elapsed_seconds <= 0:
+            continue
+        point["speed_kph"] = round(
+            _great_circle_km(first, second) * 3600 / elapsed_seconds, 3
+        )
+        point["speed_source"] = "inferred"
+
+
+def _great_circle_km(first: dict[str, Any], second: dict[str, Any]) -> float:
+    latitude_1 = math.radians(float(first["latitude"]))
+    latitude_2 = math.radians(float(second["latitude"]))
+    latitude_delta = latitude_2 - latitude_1
+    longitude_delta = math.radians(
+        float(second["longitude"]) - float(first["longitude"])
+    )
+    haversine = (
+        math.sin(latitude_delta / 2) ** 2
+        + math.cos(latitude_1)
+        * math.cos(latitude_2)
+        * math.sin(longitude_delta / 2) ** 2
+    )
+    return 6371.0088 * 2 * math.asin(min(1.0, math.sqrt(haversine)))
 
 
 def _allowed_host(host_header: str | None) -> bool:

@@ -218,6 +218,16 @@ class DashboardQueryTests(DashboardFixture):
         self.assertEqual(len(terminal_trails), 2)
         self.assertEqual(terminal_trails[0]["points"][0]["latitude"], 12.0)
         self.assertEqual(terminal_trails[0]["points"][1]["latitude"], 12.1)
+        self.assertTrue(
+            all(
+                point["speed_source"] == "inferred" and point["speed_kph"] > 0
+                for point in terminal_trails[0]["points"]
+            )
+        )
+        self.assertEqual(
+            terminal_trails[0]["points"][0]["received_at"],
+            "2026-08-27T02:00:06Z",
+        )
         self.assertEqual(
             [point["latitude"] for point in terminal_trails[1]["points"]],
             [13.0, 13.1],
@@ -252,6 +262,30 @@ class DashboardQueryTests(DashboardFixture):
             [[point["latitude"] for point in trail["points"]] for trail in trails],
             [[12.0, 12.1], [12.2, 12.3]],
         )
+
+    def test_route_trails_preserve_reported_speed_over_inference(self):
+        def location(minute: int, latitude: float, speed_kph: float | None):
+            timestamp = f"2026-08-27T00:0{minute}:00Z"
+            return {
+                "terminal_id": TERMINAL_ID,
+                "gps_time": timestamp,
+                "received_at": timestamp,
+                "latitude": latitude,
+                "longitude": 77.5,
+                "positioned": True,
+                "speed_kph": speed_kph,
+                "direction_degrees": 45,
+                "flags": {"zero_coordinate": False},
+            }
+
+        trail = build_route_trails(
+            [location(0, 12.0, 12.5), location(1, 12.1, None)], gap_seconds=300
+        )[0]
+
+        self.assertEqual(trail["points"][0]["speed_kph"], 12.5)
+        self.assertEqual(trail["points"][0]["speed_source"], "obu")
+        self.assertGreater(trail["points"][1]["speed_kph"], 0)
+        self.assertEqual(trail["points"][1]["speed_source"], "inferred")
 
     def test_snapshot_is_bounded_safe_and_flags_critical_edge_cases(self):
         result = DashboardQueries(self.database_path, self.config).snapshot(
@@ -487,6 +521,9 @@ class DashboardHttpTests(DashboardFixture):
             self.assertEqual(response.status, 200)
             self.assertIn("JT/T 808 Pilot Operations", html)
             self.assertIn('id="warning-dots-toggle"', html)
+            self.assertIn('id="warning-dots-toggle" type="checkbox">', html)
+            self.assertIn('id="play-route"', html)
+            self.assertIn('id="playback-speed"', html)
             self.assertIn('id="advanced-menu"', html)
             self.assertIn('id="log-viewer"', html)
             self.assertIn('class="panel-disclosure" open', html)
@@ -499,6 +536,8 @@ class DashboardHttpTests(DashboardFixture):
         with urllib.request.urlopen(f"{base}/assets/dashboard.js", timeout=2) as response:
             javascript = response.read().decode("utf-8")
             self.assertIn("function toggleWarningDots()", javascript)
+            self.assertIn("function togglePlayback()", javascript)
+            self.assertIn("function speedColor(speedKph)", javascript)
             self.assertIn("state.warningMarkerLayer", javascript)
 
         url = (
