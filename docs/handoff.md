@@ -1,210 +1,198 @@
 # Project handoff and resume guide
 
-Last updated: 23 August 2026.
+Last updated: 2 September 2026.
 
-This file is the starting point when resuming the pilot from another machine or
-another Codex task. The private repository is:
-
-<https://github.com/kwatra/obu-jtt808>
+This is the starting point for a new machine or Codex task. The canonical
+private repository is <https://github.com/kwatra/obu-jtt808>. Read `AGENTS.md`
+and then the documents in its mandated order before changing or deploying
+anything.
 
 ## Current outcome
 
-The repository contains a runnable pilot-grade JT/T 808 TCP server, an OBU
-simulator, tests, container artifacts, operational documentation, and an
-idempotent AWS Lightsail deployment workflow.
+This repository contains the one-bus JT/T 808 pilot server, simulator, AWS
+automation, operational runbooks, and the secure operator dashboard. The
+service retains raw arrivals (including rejected and duplicate frames), stores
+accepted locations in SQLite, and preserves the observed Chemito legacy
+JT/T 808-2011/2013-compatible flow as well as the implemented 2019 versioned
+header flow. Its core safety and protocol invariants remain non-negotiable;
+see `AGENTS.md` and `docs/server.md`.
 
-Implemented server scope:
+The current remote `origin/main` includes these dashboard releases:
 
-- ordinary unencrypted JT/T 808 over plain TCP;
-- an independent optional TLS 1.2+ transport listener and optional/required
-  mTLS;
-- observed legacy Chemito JT/T 808-2011/2013-compatible headers plus JT/T
-  808-2019 versioned headers for the implemented pilot flow;
-- registration `0x0100`/`0x8100`, authentication `0x0102`, terminal common
-  response `0x0001`, heartbeat `0x0002`, location `0x0200`, and platform common
-  response `0x8001`;
-- observed Chemito message/location extensions with lossless preservation of
-  unknown extensions;
-- incremental bounded TCP framing, escape/checksum/length validation, timeouts,
-  connection/rate limits, authentication, structured logs, health/metrics,
-  SQLite WAL persistence, graceful shutdown, and replay-safe location
-  deduplication; and
-- a configurable simulator that completes the real socket flow over plain TCP,
-  verified TLS, or mTLS.
+- secure, read-only dashboard and loopback-only JSON API;
+- Caddy HTTPS reverse proxy with Basic Auth, public TCP 443 only, and no public
+  dashboard or metrics ports;
+- Leaflet 1.9.4 vendored locally, bounded history queries, time filters,
+  quality/freshness flags, speed-aware trail playback, per-panel disclosure
+  controls, and keyboard-accessible UI;
+- a sanitized Advanced ingestion-event viewer. It deliberately does **not**
+  expose raw bytes, parsed payloads, peer addresses, authentication material,
+  or error details; and
+- a specific bus-source-IP discovery/rotation runbook.
 
-The AWS automation was added in functional code commit `cc812ce`. Always trust
-the pulled branch and `git log` over this historical reference.
+## Live pilot status
 
-## Deployment status
+The live one-bus pilot exists. This corrects the obsolete pre-deployment state
+that was recorded in the original handoff.
 
-No AWS resources have been created from this task. The prior machine did not
-have AWS CLI installed or AWS credentials configured. Therefore:
+- AWS account: `048364544825`; Region: `ap-south-1`.
+- Lightsail instance: `obu-jtt808-pilot`; static IPv4: `13.234.212.151`.
+- Physical terminal: `009217030975`, using the separate approved operational
+  destination. Do not modify, proxy, replace, redirect, or inspect a
+  regulatory/state/AIS 140 destination.
+- The dashboard is live at `https://13.234.212.151/`, behind Caddy Basic Auth.
+  Its bcrypt password hash is intentionally not in Git. Never request, print,
+  commit, or put the plaintext password/hash in a command line or chat.
+- TCP 443 is public for the authenticated dashboard. TCP 80 is closed. TCP
+  9110 (dashboard) and 9108 (metrics/health) stay bound to loopback. Preserve
+  these boundaries.
+- The ordinary JT/T 808 listener is TCP 6807 and is restricted to the currently
+  approved physical-bus source `223.237.28.90/32`. The full rotation record,
+  prior source, exact port set, AWS operation IDs, and required 15-minute
+  discovery safety window are in
+  [`bus-source-ip-rotation.md`](bus-source-ip-rotation.md). The short future
+  invocation is: **“Rotate the bus source IP.”**
+- The operator confirmed the state portal was healthy during the pilot work.
+  Treat that as historical evidence, not a current health check; verify
+  regulatory continuity before any OBU-related change.
+- OpenStreetMap standard tiles were explicitly approved for this one-bus,
+  authenticated pilot on 29 August 2026. The deployment configures the
+  documented HTTPS template and attribution. For a wider deployment, revisit
+  the provider/privacy decision and terms.
 
-- there is no known Lightsail instance, static IP, AWS bill, certificate, or
-  cloud-hosted database yet;
-- `deploy/aws/provision.ps1` has been syntax-checked but has not been exercised
-  against a live AWS account; and
-- the first live run must be supervised, with the AWS account ID, Mumbai Region,
-  selected one-GB bundle, source CIDR, and estimated cost read back before
-  accepting resource creation.
+The last recorded deployed application revision was `79901c1` (`Make dashboard
+panels collapsible`). Repository `origin/main` is currently at `a6e634b`
+(`Add animated speed-aware route playback`), which is newer. Do **not** assume
+that `a6e634b` is deployed: read `/etc/obu-jtt808/deployed-commit` on the VM
+before planning any release. A release needs explicit user approval; this
+handoff update does not authorize one.
 
-## Verified state
+## Critical deployment warning
 
-The last local verification used:
+Do not run `deploy/aws/provision.ps1` blindly against the physical-bus instance.
+It uses `put-instance-public-ports`, which replaces the complete Lightsail port
+set and would set TCP 6807 to the invoking workstation's source CIDR. That can
+interrupt the bus. It is suitable for the simulator-first workflow documented
+in `docs/aws-lightsail-deployment.md`, but a live-bus firewall change must use
+the reviewed port set and the process in `docs/bus-source-ip-rotation.md` (or a
+separately reviewed equivalent). Always read back account, Region, instance,
+and every proposed firewall rule, then obtain explicit approval.
+
+The remote installer preserves an existing live device registry; nevertheless,
+never rely on that fact in place of an encrypted, application-consistent SQLite
+backup and an inspected registry backup before a deployment. Do not deploy,
+change AWS, change the OBU, or modify Caddy without user approval.
+
+## Data received and CAN status
+
+The read-only live inventory taken during this pilot conversation contained
+2,906 raw frames, all valid plain legacy traffic:
+
+| Message | Count | Meaning |
+|---|---:|---|
+| `0x0002` | 717 | heartbeat |
+| `0x0100` | 4 | registration |
+| `0x0102` | 19 | authentication |
+| `0x0200` | 2,161 | location report |
+| `0x0B12` | 3 | Chemito JSON status |
+| `0x0FF0` | 2 | Chemito time window |
+
+Every observed location had mileage (`0x01`), recorder speed (`0x03`), extended
+vehicle signals (`0x25`, always zero in this inventory), wireless signal
+strength (`0x30`), satellite count (`0x31`), a Chemito `0x42` value currently
+displayed only as *unverified inferred supply voltage*, and raw retained
+vendor-extension values `0x14`–`0x18`, `0x1A`, `0x24`, `0x28`, `0x41`, `0x43`,
+and `0x50`. Do not assign a meaning to the undecoded values without vendor
+protocol evidence. The OBU has supplied no explicit route number; the route
+trail stays route-aware for a future explicitly decoded field but never infers
+routes from location history.
+
+No `0x0705` JT/T 808 CAN-bus upload appeared in that inventory. JT/T 808 does
+define `0x0705`, but the current server would retain an arrival as raw evidence
+and reject it as an unsupported uplink; it does not decode or accept CAN
+uploads yet. CAN availability depends on this exact Chemito model/firmware,
+physical CAN wiring, passive/listen-only capability, enabled vendor
+configuration, and a CAN ID/signal map (usually a DBC). A concise vendor
+request is pending: ask for support, pinout/bitrate/protocol, configuration,
+JT/T 808 `0x0705` behavior, passive mode, DBC/signal documentation, and whether
+the additional operational destination can receive it without changing the
+regulatory/state/AIS 140 destination. Do not ask the vendor to make a remote
+configuration change without written approval.
+
+## Security boundaries that must remain true
+
+- Never expose SQLite, raw frames, device registry/authentication secrets,
+  Caddy credential material, or port 9108 publicly.
+- The dashboard process/API has no mutating routes and uses a read-only SQLite
+  connection. Keep the API response allow-list and sanitized event-viewer
+  boundary intact.
+- Preserve raw frames, including rejected and duplicates. Deduplicate location
+  events only by terminal, body timestamp, and complete-body digest—never by
+  socket, arrival time, or serial.
+- Keep application-layer encryption and subpackaging explicitly unsupported
+  until bounded implementations exist. Never acknowledge corrupt checksums as
+  successful, and persist before a success acknowledgement.
+- TLS is an optional TCP wrapper, not proof that the installed physical OBU
+  supports TLS. Keep the plain listener restricted to the approved source or
+  an approved private APN/VPN range.
+
+## Current Git and validation state
+
+On 2 September 2026, `git fetch origin --prune` confirmed that the starting
+worktree was at `a6e634b` and matched `origin/main`. This worktree is a detached
+Codex worktree; its parent working copy has `main` checked out independently
+and was behind the remote at that time. Do not reset, clean, or alter that
+other working copy. Commit/push this handoff update from the current worktree
+or create a fresh worktree from `origin/main`.
+
+The current source was validated on 2 September 2026 with:
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
-Result: 33 tests passed and one optional test skipped. The skipped test requires
-the separately controlled sanitized 807-frame dataset through
-`JTT808_REFERENCE_CAPTURE_DIR`.
+Result: 51 tests passed; one historical 807-frame capture test skipped because
+`JTT808_REFERENCE_CAPTURE_DIR` was unset. The test output includes expected
+test-harness asyncio slow-callback diagnostics and expected rejected-message
+logs; the suite result was `OK`.
 
-Additional checks passed:
+The `obu-pilot` AWS CLI profile is not available in this Codex execution
+environment as of this handoff (`aws` reported that the profile was absent).
+It may exist in the operator's separate PowerShell profile/session. Do not
+copy or request access keys. On a new machine, configure or sign in to the
+profile through the documented AWS procedure, verify identity with
+`aws sts get-caller-identity --profile obu-pilot`, and compare it with the
+recorded account before any AWS action.
 
-- PowerShell parser validation for `deploy/aws/provision.ps1`;
-- Git Bash `bash -n` validation for `deploy/aws/remote-install.sh`;
-- enforced LF endings for Linux shell/YAML assets; and
-- `git diff --check`.
+## Resume checklist for the next Codex agent
 
-## Resume on a new machine
+1. Fetch, inspect, and preserve the working tree:
 
-Clone and orient:
+   ```powershell
+   git fetch origin --prune
+   git status --short --branch
+   git log -5 --oneline --decorate
+   ```
 
-```powershell
-git clone https://github.com/kwatra/obu-jtt808.git
-Set-Location obu-jtt808
-git status --short --branch
-git log -3 --oneline --decorate
-Get-Content -Raw AGENTS.md
-Get-Content -Raw docs\aws-lightsail-deployment.md
-```
-
-Validate locally:
-
-```powershell
-python --version
-python -m pip install -r requirements-dev.txt
-python -m unittest discover -s tests -v
-```
-
-The complete account/IAM/browser-agent procedure is in
-[`aws-lightsail-deployment.md`](aws-lightsail-deployment.md). It contains two
-identity paths:
-
-- use existing organization-managed IAM Identity Center when available; or
-- for a standalone pilot account where creating an AWS Organization would harm
-  applicable free-tier credits, use the documented Mumbai-restricted
-  `obu-pilot-cli` IAM user temporarily and delete/rotate it after the pilot.
-
-The human supervisor must personally handle payment details, root and IAM MFA,
-passwords, access-key secrets, and any destructive approval. Do not expose those
-values to a browser agent or Codex task.
-
-## First AWS deployment
-
-After completing account setup and creating the local `obu-pilot` AWS CLI
-profile, verify the identity:
-
-```powershell
-aws sts get-caller-identity --profile obu-pilot
-```
-
-Then deploy plain TCP and run the end-to-end simulator:
-
-```powershell
-.\deploy\aws\provision.ps1 `
-  -AwsProfile obu-pilot `
-  -Region ap-south-1 `
-  -InstanceName obu-jtt808-pilot
-```
-
-The workflow creates or reuses:
-
-- instance `obu-jtt808-pilot` in Mumbai;
-- static IP resource `obu-jtt808-pilot-ip`;
-- SSH key-pair name `obu-jtt808-pilot-deploy`, importing only a locally generated
-  RSA public key;
-- TCP 22 and 6807 firewall rules restricted to the caller's public `/32`;
-- a loopback-only metrics listener on 9108;
-- daily rolling automatic snapshots; and
-- a simulator registry entry `000000000001` whose secret is generated and kept
-  on the VM.
-
-It saves non-secret local state under the ignored
-`deploy/aws/.state/deployment.json` and runs registration, authentication,
-heartbeat, and five location reports.
-
-After plain TCP succeeds, verified TLS simulator testing is optional:
-
-```powershell
-.\deploy\aws\provision.ps1 `
-  -AwsProfile obu-pilot `
-  -Region ap-south-1 `
-  -InstanceName obu-jtt808-pilot `
-  -EnableTestTls
-```
-
-That mode uses a disposable 30-day self-signed test certificate. It is not
-production PKI and is not proof that a physical OBU supports TLS.
-
-## Important current limitations
-
-- Application-layer JT/T 808 encryption is unsupported and explicitly rejected.
-- Subpackage header fields are parsed, but bounded body reassembly is not
-  implemented; subpackaged messages are explicitly rejected.
-- The implemented message set is the pilot-critical Chemito flow, not every
-  message in every JT/T 808 edition.
-- The current durable store is a single-host SQLite database. There is no S3
-  exporter, managed PostgreSQL, Athena/Glue pipeline, or multi-instance failover
-  yet.
-- The large historical sanitized capture is not committed and must remain under
-  operator access/retention controls.
-- Source-IP restriction works for the local simulator. Mobile-carrier OBU egress
-  may change; prefer a private APN/VPN rather than opening plain TCP broadly.
-- Automatic Lightsail snapshots are deleted with the source instance. Take and
-  verify a manual/application-consistent backup before teardown.
-
-## Recommended next actions
-
-1. Complete the supervised AWS account, MFA, IAM, and USD 15 budget setup.
-2. Install PowerShell 7, AWS CLI v2, OpenSSH, Git, and Python 3.11+ on the new
-   machine.
-3. Authenticate profile `obu-pilot` and verify the returned AWS account ID.
-4. Run the plain deployment once and capture the complete output.
-5. Verify `/readyz`, metrics through an SSH tunnel, structured logs, and SQLite
-   counts.
-6. Optionally rerun with `-EnableTestTls` and confirm the verified TLS client
-   flow.
-7. Observe a simulator soak before preparing a physical bus.
-8. For a real bus, follow `pilot-runbook.md` exactly, add only a separate
-   approved vendor destination, and prove the regulatory feed remains current.
-9. After the one-bus data is stable, implement immutable raw/parsed object export
-   before selecting Athena/Glue or managed PostgreSQL processing.
-
-## Documentation map
-
-| File | Purpose |
-|---|---|
-| `AGENTS.md` | Mandatory agent reading order, safety, invariants, and verification |
-| `README.md` | Project overview, protocol scope, layout, local commands, tests |
-| `docs/aws-lightsail-deployment.md` | Exact AWS account/IAM/browser/CLI/deployment procedure |
-| `docs/server.md` | Protocol, configuration, TLS, persistence, metrics, operations |
-| `docs/simulator.md` | Client JSON, plain/TLS/mTLS and replay testing |
-| `docs/pilot-runbook.md` | One-bus go/no-go, regulatory continuity, evidence, rollback |
-| `deploy/aws/provision.ps1` | Idempotent local AWS orchestration |
-| `deploy/aws/cloud-init.yaml` | Non-secret instance prerequisites |
-| `deploy/aws/remote-install.sh` | Versioned host install and systemd service |
+2. Read `AGENTS.md`, then the six required documents in its exact order. Read
+   this handoff and `docs/bus-source-ip-rotation.md` before any AWS/OBU work.
+3. For a read-only live check, confirm the AWS identity first; inspect the
+   Lightsail port state, the VM's `/etc/obu-jtt808/deployed-commit`, systemd
+   status, Caddy status, and loopback listeners. Do not output secrets, raw
+   frames, or SQLite contents into chat/logs.
+4. Before any change: obtain explicit approval, take/verify an
+   application-consistent SQLite backup, record the deployed commit and full
+   firewall/registry state, and preserve regulatory continuity.
+5. For CAN work, wait for vendor model/firmware and signal-map evidence. A
+   later implementation should add bounded `0x0705` parsing, explicit support,
+   raw retention, tests, and a safe dashboard representation before enabling
+   the OBU upload.
 
 ## Secrets and generated state
 
-The following must remain uncommitted:
-
-- `.env`, `config/devices.json`, and `config/simulator.json`;
-- `deploy/aws/.state/`;
-- AWS configuration/credential files;
-- SSH and TLS private keys;
-- `certs/`, `data/`, SQLite files, and raw captures.
-
-If a secret appears in logs, chat, Git history, or a screenshot, stop, revoke or
-rotate it, and document the incident before proceeding.
+Never commit `.env`, `config/devices.json`, `config/simulator.json`,
+`deploy/aws/.state/`, AWS credentials, SSH or TLS private keys, Caddy password
+hashes, production certificates, SQLite databases, raw captures, OBU
+authentication secrets, or live device registries. If any appears in Git,
+logs, chat, or a screenshot, stop, rotate/revoke it as appropriate, and record
+the incident before continuing.
