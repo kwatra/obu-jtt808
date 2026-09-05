@@ -1,5 +1,67 @@
 # Project handoff and resume guide
 
+> **Latest deployed state: the dashboard rewrite checkpoint immediately below.**
+> It supersedes the earlier resume/deployment identities retained later in this file.
+> Always perform a fresh live readback before another deployment.
+
+## Dashboard rewrite checkpoint: 5 September 2026, 23:04 IST
+
+The user approved the new dashboard and explicitly requested immediate pilot
+deployment, with remaining test/documentation corrections in a separate thread.
+The deployed asset source is
+[`a9927bee71c35e61467680533145c642ed28c4d3`](https://github.com/kwatra/obu-jtt808/commit/a9927bee71c35e61467680533145c642ed28c4d3).
+It was pushed to `main`; all 23 changed files in that commit were read back
+through GitHub's `ref=main` contents API and matched the committed bytes.
+
+The live dashboard is <https://13.234.212.151/> with the existing authentication.
+The API reported `preview=false`, external map tiles enabled, and seven retained
+terminal identities. Only `index.html`, `dashboard.css`, and `dashboard.js` were
+overlaid. Backend Python, Leaflet, configuration, registry, authentication,
+Caddy, schema, and previously retained database rows were preserved.
+
+| Item | Observed value |
+|---|---|
+| AWS target | Account `048364544825`, `ap-south-1`, `obu-jtt808-pilot`, `13.234.212.151` |
+| Active release | `/opt/obu-jtt808/releases/live-a9927bee71c35e61467680533145c642ed28c4d3-20260905T173413Z` |
+| Manifest SHA-256 | `255f23d7542efece05f7591c56a7b7c6068a592cb5490a920dca6ff1e57e2751` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-51fe4bd20950a3048131eb133887a46fc5a4bd98-20260905T143914Z` |
+| Encrypted backup and rollback directory | `/var/backups/obu-jtt808/live-dashboard-a9927bee71c3-20260905T173413Z` |
+| Preserved annotated deployed-marker SHA-256 | `dc9e3e5224d6ff7aeee2d009c9fc4f8a807f30d389648edd511bd6edd7b8e457` |
+| Served HTML SHA-256 | `1569925354094ddbf05e685a9fc3ba1584a42f1808feb6bd8a7530e76242d255` |
+| Served CSS SHA-256 | `95f36fd4f03fd33d062986e7e8b2059ead1c85ab9cbf7d92fcc3e82838964960` |
+| Served JavaScript SHA-256 | `1c55f658ee37e6e1583b4a1618b5569132fb66c5d4cc80e374f751768b72aeff` |
+| Retained counts after activation | 19,406 raw frames; 19,406 messages; 12,708 accepted arrivals; 9,936 locations; one migration |
+
+The earlier `d17933c5` handoff identity was stale: live inspection established
+`51fe4bd` as the actual prior release, including matching asset hashes. Its ten
+backend Python files matched the new source after line-ending normalization.
+The first guarded inspection stopped on that discrepancy without changing the
+application; deployment used the subsequently observed and approved baseline.
+
+Online SQLite and protected-file backups were encrypted, decrypted for byte/
+integrity comparison, and retained root-only on the VM. Keys remain on that VM;
+this is not off-host disaster recovery. The previous immutable release and
+`rollback.sh` remain available. The activation rollback timer was disarmed after
+finalization. Temporary controller SSH was removed, every local restoration
+watchdog acknowledged retirement, and the original firewall was restored:
+original SSH rule/console alias, public authenticated 443, unchanged seven-source
+6807 allow-list, and no public 80/9108/9110. External HTTPS returned 401 without
+credentials using a verified TLS connection.
+
+The service was ready after restart. No frames arrived during the 120-second
+post-restart observation; the last accepted frame remained
+`2026-09-05T09:31:29.690+00:00` (15:01 IST). **Ingest continuity remains unverified
+in this explicitly approved quiet-fleet window.** No physical OBU or regulatory
+destination was changed.
+
+The existing short core/browser checks passed against the committed assets;
+the downloaded served assets also passed the broad real-Leaflet harness.
+Remaining test-evidence work was deliberately nonblocking: focused fixture
+receipt ordering, rejected-fetch/deadline coverage, documentation of test stubs,
+and an intermittent CDP timeout whose cause was not established. The separate
+Dashboard follow-up fixes thread owns those corrections; a later test/docs-only
+commit does not change the deployed asset identity above.
+
 > **Start with the [5 September 2026 resume checkpoint](#resume-checkpoint-5-september-2026).**
 > The original update date and older release notes are retained as history.
 > Where they disagree, the dated checkpoint below is the latest recorded state,
