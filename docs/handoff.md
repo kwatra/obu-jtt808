@@ -1,11 +1,204 @@
 # Project handoff and resume guide
 
+> **Start with the [5 September 2026 resume checkpoint](#resume-checkpoint-5-september-2026).**
+> The original update date and older release notes are retained as history.
+> Where they disagree, the dated checkpoint below is the latest recorded state,
+> not permission to skip a fresh live readback.
+
 Last updated: 2 September 2026.
 
 This is the starting point for a new machine or Codex task. The canonical
 private repository is <https://github.com/kwatra/obu-jtt808>. Read `AGENTS.md`
 and then the documents in its mandated order before changing or deploying
 anything.
+
+## Resume checkpoint: 5 September 2026
+
+The operator accepted the Playback-window correction in this conversation at
+18:34 IST on 5 September 2026 and requested a clean handoff. No further viewport
+fix is pending. This records the completed deployment, not a new deployment or
+authorization to mutate AWS, IAM, a registry, a database, or an OBU.
+
+### Source and user-visible contract
+
+Latest deployed runtime source:
+[`d17933c5a35e0c5968835abdc04daaa8b47d612f`](https://github.com/kwatra/obu-jtt808/commit/d17933c5a35e0c5968835abdc04daaa8b47d612f).
+It was fast-forward published to `main`; every one of its eight changed files
+was fetched/read and blob-compared against both `origin/main` and GitHub's
+contents API at `ref=main`. A later documentation-only commit does not change
+this deployed runtime identity. Runtime changes were only `dashboard.js` and
+the explanatory `index.html` text.
+
+Live starts with Last 24 hours. Both modes use the **same fitted Playback
+viewport**, including center, effective zoom and visible bounds. Clicking either
+mode restores that reference after manual pan/zoom. Explicit history filters,
+pages and playback-range edits recalculate it; ordinary Live polling does not
+move it. Live markers use the latest accepted report only when that report has
+a valid fix; they never substitute an older fix or historical interpolation.
+Missing/invalid latest fixes do not prevent historical range
+fitting. The prior "retain arbitrary manual zoom on a mode switch" and
+"recenter on latest bus positions" contracts are superseded.
+
+Source anchors:
+[`setMapMode`](https://github.com/kwatra/obu-jtt808/blob/d17933c5a35e0c5968835abdc04daaa8b47d612f/jtt808_server/dashboard_assets/dashboard.js#L599-L611),
+[`fitPlaybackRange` / `restorePlaybackViewport`](https://github.com/kwatra/obu-jtt808/blob/d17933c5a35e0c5968835abdc04daaa8b47d612f/jtt808_server/dashboard_assets/dashboard.js#L860-L902).
+The full current contract is
+[Playback-reference viewport correction](server.md#playback-reference-viewport-correction-5-september-2026).
+Stable Bus labels, selected terminals, IST/body-clock correction, inline activity
+dots, liveness sorting, route segmentation, concurrent playback, invalid-fix
+handling, single-flight polling and disclosure defaults remain covered.
+
+### Exact deployed identity and rollback
+
+| Item | Recorded value |
+|---|---|
+| Active release | `/opt/obu-jtt808/releases/live-d17933c5a35e0c5968835abdc04daaa8b47d612f-20260905T125339Z` |
+| Manifest | `.live-dashboard-manifest.json` in that release |
+| Manifest SHA-256 | `911b605e9fba32a3fdc42cb1fa9b9293ce7eaf7c3583965d84f5b883858953e9` |
+| Exact previous/rollback release | `/opt/obu-jtt808/releases/live-bf06c0366665869331348324ac384b2c403b08c5-20260905T123342Z` |
+| Fresh final backup directory | `/var/backups/obu-jtt808/live-dashboard-d17933c5a35e-20260905T125339Z` |
+| Rollback script | `rollback.sh` inside that backup directory, root-owned mode `0700` |
+| Preserved `/etc/obu-jtt808/deployed-commit` SHA-256 | `dc9e3e5224d6ff7aeee2d009c9fc4f8a807f30d389648edd511bd6edd7b8e457` |
+
+This was an **asset overlay**, not a whole-repository reinstall. The inherited
+`deployed-commit` file is annotated and was deliberately preserved verbatim;
+it is not the current dashboard-asset commit. Read the active symlink, manifest
+chain and served hashes together. Do not overwrite that marker merely to make
+it equal the latest Git SHA.
+
+The final backup used SQLite's online backup API, AES-256-CBC with PBKDF2
+(200,000 iterations), a fresh root-only `0600` key in a root-only `0700`
+directory, decrypted byte equality, SQLite integrity/count checks, and a
+decrypted protected-file archive with complete membership/digest/mode/owner
+checks. All previously retained rows were compared read-only with `EXCEPT`;
+none changed or disappeared. Schema and all 16 protected files' hashes,
+ownership and modes were unchanged. Key/config/registry/database contents were
+not exported. The final rollback script was syntax-checked and targets the
+exact prior release above; it was not needed for the final successful release.
+The backup and key remain on the same VM: this is not off-host disaster recovery.
+
+### Served assets and real-browser evidence
+
+| Served asset | SHA-256 |
+|---|---|
+| `dashboard.js` | `8385fe0647a5c4969ece326df6c999dd98c79b29b925a88f31cee7fc01987bc5` |
+| `index.html` | `56fa55d4933614ad932a06a688bc54fc541c0a0064303336ab896c4b1d895e19` |
+| `dashboard.css` (unchanged) | `805490185cecdd39f9698615348588917653199ea6bbcb4f9fbfd414c2f21a45` |
+| `leaflet.js` (inherited bytes) | `3104b526504d0d61fd3099a4521e87f732ccc3174dec54e08de6ba8bde3e15ff` |
+| `leaflet.css` (inherited bytes) | `a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6` |
+
+The two changed runtime files were packaged from committed blobs with
+`git -c core.autocrlf=false -c core.eol=lf archive` and matched `main` exactly.
+Inherited Leaflet files have **CRLF-only differences** from Git's LF blobs.
+The first attempt safely rolled back when the additional vendor hash check
+found this. Before retry, normalized byte equality and exact prior-release
+file/served hashes were both established. Vendor runtime files were not changed,
+and the real browser consumed their exact served bytes, not normalized copies.
+Do not mistake this known difference for permission to ignore any other mismatch.
+
+All three committed JavaScript harnesses ran against downloaded **static assets
+only**. `dashboard_viewport_browser.js` used real Edge `152.0.4191.53` and Leaflet
+`1.9.4`; all 14 scenarios matched the independent Playback fit in zoom, center
+and all four bounds, with zero browser errors. Cases include initial Last 24
+hours, repeated mode switches, one-hour -> 24-hour changes, manual inspection,
+Live updates, invalid latest reports, and narrowed ranges. No live API payload
+or dashboard credential was downloaded. Reload a previously open browser page
+after an asset release: API polling does not replace already-loaded JavaScript.
+
+Local results for the deployed source:
+
+```powershell
+node --check jtt808_server\dashboard_assets\dashboard.js
+python -m unittest tests.test_dashboard tests.test_bus_status tests.test_dashboard_live tests.test_dashboard_zoom tests.test_dashboard_viewport_browser -v
+python -m unittest discover -s tests -v
+git diff --check
+```
+
+Syntax/whitespace passed; focused suite: **32 passed**; full suite: **75 run,
+74 passed, one expected historical-capture skip**. The new real-browser test
+requires Node.js 22+ and installed Edge/Chrome, or `JTT808_TEST_BROWSER` pointing
+to a Chromium executable. It uses built-ins, synthetic data and loopback HTTP;
+no npm install or browser download is required. Browser absence is a skip,
+not real-browser coverage. The affected older viewport expectations were updated
+for the explicit full-window contract, not silently weakened to obtain a pass.
+
+### Final cloud/network and ingestion observations
+
+AWS profile `obu-pilot` was available in this execution environment and verified
+as account `048364544825`, Region `ap-south-1`, instance `obu-jtt808-pilot`,
+static IP `13.234.212.151`. The older "profile absent" statement below describes
+the earlier environment only. A new machine must authenticate and verify its
+own identity; never copy credentials through Git or chat.
+
+Final complete public firewall, restored at **12:56:56 UTC on 5 September 2026**:
+
+| TCP port | Sources |
+|---|---|
+| 22 | `49.207.196.235/32` plus `lightsail-connect` |
+| 443 | `0.0.0.0/0` |
+| 6807 | `106.194.104.5/32`, `106.210.35.120/32`, `223.228.215.143/32`, `223.237.28.136/32`, `223.237.28.90/32`, `223.237.8.91/32`, `49.207.195.160/32` |
+
+There were no IPv6 rules or other public-port rules. Public probes from the
+controller found 22/80/9108/9110 blocked and HTTPS 443 returning `401` over
+verified TLS 1.3. On the VM, 9108 and 9110 were loopback-only; `obu-jtt808` and
+`caddy` were active with zero automatic restarts and `/readyz` reported database
+open/plain listener ready. These are dated observations, not a current health
+claim for the next agent.
+
+Only temporary controller `49.207.195.160/32` SSH access was added. Final
+open/close operations were `29d449c3-792a-4933-b85c-e740593ca572` and
+`b5661f6f-d92c-4df8-9780-231ce2799ae1`, both terminal `Succeeded`.
+The earlier rolled-back attempt used `318a5b63-ca49-4ce8-a7e3-ca571f39fddf` /
+`d4d9618c-dea2-4ae7-a804-f8f5ea76989b`, also `Succeeded`, restored at 12:52:12 UTC.
+Each independent local 12-minute restoration watchdog was stopped only after
+exact firewall readback and external SSH closure. No temporary SSH access or
+watchdog remains from this work. Strict host checking used the pinned ED25519
+fingerprint `SHA256:QhEU3VH5/zeZwz7BmdZvE3VfRjdkddWpX4LlLUw7yy8`.
+
+**Ingest continuity remains unverified:** no approved bus traffic was present
+before or after the final 120-second observation window. Counts stayed at
+19,406 raw frames, 19,406 messages, 12,708 accepted frames, 9,936 locations and
+one migration; last received/accepted timestamp was `2026-09-05T09:31:29.690Z`.
+No inference was made about bus power, parking, network state or firmware.
+The quiet-window dashboard-only deployment was explicitly authorized with this
+limitation; that exception is not blanket authorization for future releases.
+Regulatory/state portal continuity was not independently observed, and no
+regulatory destination or OBU configuration was touched.
+
+### Where to resume safely
+
+1. Fetch and inspect `main` in an isolated clean worktree; preserve unrelated
+   worktrees/user changes. Read `AGENTS.md` and its mandatory document sequence.
+   This handoff requires no source change or redeployment just to resume.
+2. Use the pinned code and current viewport contract above, not older recentering
+   or manual-zoom-retention descriptions. Run the focused suite for dashboard
+   work and require a real-browser result for viewport changes.
+3. For an authorized live check, read back AWS identity, complete firewall,
+   release/manifest/served hashes and management health. When bus traffic
+   resumes, establish fresh approved-fleet accepted/raw growth using sanitized
+   on-VM aggregates; UI acceptance is not ingest or regulatory evidence.
+4. Never use the generic `provision.ps1` for this live pilot. Any approved
+   follow-up must use a reviewed surgical overlay, fresh encrypted backup,
+   exact rollback and guarded firewall restoration, without touching ingest
+   configuration, registry/auth, schema or regulatory destinations.
+5. A narrow approved SSH `/32` maintenance window used an independent **local**
+   controller watchdog. A future **global TCP6807 discovery opening** is a
+   different action: it requires explicit approval and an independent
+   always-on **cloud-side AWS restoration watchdog** before opening. A local
+   process or operator timer is not a substitute. No such opening is authorized
+   by this checkpoint.
+
+Detailed non-secret evidence is retained locally at
+`deploy\aws\.state\playback-window\final-evidence-d17933c5a35e0c5968835abdc04daaa8b47d612f.json`
+(SHA-256 `db9aac3aa3b2047c8c4927298a1709b6ab2914bb8d2b91c9dee0a0b0d52faa5b`).
+That ignored artifact and its controller scripts are **not in a fresh clone**.
+The on-VM root-only recipe/spec is under
+`/var/backups/obu-jtt808/controller-d17933c5a35e/`; the final backup directory
+contains its state, manifest references and protected verification records.
+Read/review existing recipes under approved access, but never blindly rerun
+their pinned release assumptions. Do not commit these generated state files,
+protected archives or keys. The essential sanitized facts needed to resume are
+recorded here so a new agent does not depend on another agent's chat history.
 
 ## Current outcome
 

@@ -56,6 +56,48 @@ first-run commands, known limitations, and the next pilot actions. A fresh clone
 is sufficient; no required deployment secret or generated state is stored in
 Git.
 
+## Current dashboard and handoff checkpoint
+
+The latest deployed runtime source is
+[`d17933c5a35e0c5968835abdc04daaa8b47d612f`](https://github.com/kwatra/obu-jtt808/commit/d17933c5a35e0c5968835abdc04daaa8b47d612f)
+(5 September 2026). Subsequent documentation-only commits do not imply a newer
+runtime deployment. Read the dated
+[resume checkpoint](docs/handoff.md#resume-checkpoint-5-september-2026)
+for exact release/rollback paths, current firewall, operational evidence,
+limitations, and the next agent's starting steps. Older deployment statements
+in the guides are historical where this checkpoint explicitly supersedes them.
+
+The dashboard starts in **Live**, with **Last 24 hours**, IST display and stable
+Bus labels. Live and Playback share the full **Playback-calculated map window**:
+center, effective zoom and visible bounds, not merely a zoom number. Live polls
+update latest-position markers and Bus status without moving that window.
+Mode buttons restore it after manual inspection; explicit filter or playback
+range changes recalculate it. Invalid latest fixes do not erase valid historical
+bounds. See the
+[current viewport contract](docs/server.md#playback-reference-viewport-correction-5-september-2026).
+Reload an already-open dashboard once after an asset deployment; API polling
+does not reload its JavaScript.
+
+For focused dashboard work:
+
+```powershell
+node --check jtt808_server\dashboard_assets\dashboard.js
+python -m unittest tests.test_dashboard tests.test_bus_status tests.test_dashboard_live tests.test_dashboard_zoom tests.test_dashboard_viewport_browser -v
+```
+
+The real-browser regression uses Node.js 22+ and installed Edge/Chrome, with
+`JTT808_TEST_BROWSER` available to select another Chromium executable. It runs
+the actual vendored Leaflet against synthetic loopback data and compares zoom,
+center and all four bounds; no npm dependencies, live credentials or vehicle
+payloads are required. Its Python wrapper skips if a browser/Node is absent.
+The ordinary full-suite command remains in [Tests](#tests).
+
+The live pilot is already deployed: do not use the generic provisioner to update
+it. The last rollout retained all old rows/schema and restored the exact
+firewall, but **ingest continuity was unverified because no approved bus traffic
+was present before or after the observation window**. UI acceptance is not
+evidence of fresh bus traffic or regulatory portal continuity.
+
 ## Local server and client
 
 Requires Python 3.11 or newer. Runtime code uses only the standard library.

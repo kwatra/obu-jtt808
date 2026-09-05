@@ -1,5 +1,12 @@
 # JT/T 808 pilot server
 
+> **Current dashboard contract:** use
+> [Playback-reference viewport correction](#playback-reference-viewport-correction-5-september-2026).
+> It supersedes the older Live-recentering and zoom-only/manual-retention notes
+> retained below. For the deployed revision, rollback, current recorded firewall
+> and unverified ingest continuity, start at the
+> [5 September 2026 handoff checkpoint](handoff.md#resume-checkpoint-5-september-2026).
+
 `jtt808_server` is the deployable ingest service for the Chemito-style vendor
 channel already captured in this repository. It runs an ordinary TCP listener
 and, independently, an optional TLS-wrapped TCP listener. Both listeners feed

@@ -1,5 +1,21 @@
 # Bus source-IP discovery and firewall rotation
 
+> **Current-state and authorization notice (5 September 2026):** the one-source
+> values and three-rule JSON examples below record the earlier one-bus rotation,
+> not the current complete allow-list. The
+> [handoff checkpoint](handoff.md#resume-checkpoint-5-september-2026) records the
+> latest verified seven-source TCP6807 baseline. Read back and preserve every
+> current rule before any authorized action; never replace it with a historical
+> example.
+>
+> A future global TCP6807 discovery opening requires explicit approval and an
+> independent, always-on **cloud-side AWS restoration watchdog**, armed before
+> opening with a bounded deadline. A local agent/controller process or operator
+> timer is insufficient for that exposure. The narrowly approved temporary
+> SSH `/32` maintenance workflow used for dashboard overlays is a separate
+> operation and does not authorize global TCP6807 access. Nothing in this
+> runbook or the latest dashboard deployment authorizes an OBU/regulatory change.
+
 This runbook discovers a changed public source IPv4 address for the physical
 pilot OBU without changing the OBU or any regulatory/AIS 140 destination. It
 temporarily relaxes only the JT/T 808 listener firewall rule, observes the

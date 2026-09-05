@@ -1,5 +1,14 @@
 # AWS Lightsail pilot deployment
 
+> **Existing live pilot:** this document's generic provisioner is not the
+> update path for the running bus instance. It replaces the full public-port
+> set and may rewrite live configuration. Read the
+> [5 September 2026 handoff checkpoint](handoff.md#resume-checkpoint-5-september-2026)
+> for the deployed asset-overlay identity, exact rollback/backup, seven-source
+> TCP6807 baseline, guarded SSH workflow, and observed limitations. Do not run
+> the simulator-first provisioning commands below against that instance.
+> A docs-only Git update does not require an AWS redeployment.
+
 This guide creates the AWS identity used by the local deployment script and then
 deploys the committed `obu-jtt808` source to a one-GB Lightsail instance in
 Mumbai. The script creates the VM, a static IPv4 address, restricted firewall
