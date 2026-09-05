@@ -51,6 +51,7 @@ function harness() {
   const map = {
     zoom: 4, handlers: {}, layers: new Set(),
     getZoom() { return this.zoom; },
+    getCenter() { return this.center; },
     on(events, callback) {
       events.split(" ").forEach(event => { (this.handlers[event] ||= []).push(callback); });
     },
@@ -59,6 +60,7 @@ function harness() {
       const apply = () => {
         this.fire("zoomstart");
         this.zoom = Math.max(0, Math.min(19, Math.round(zoom)));
+        this.center = center;
         mutations.push({zoom: this.zoom, center});
         this.fire("zoomend");
       };
@@ -122,8 +124,7 @@ function harness() {
   };
   const click = id => get(id).listeners.click();
   const evidence = [];
-  const transition = async (id, label) => {
-    const zoom = map.getZoom();
+  const transition = async (id, label, zoom = map.getZoom()) => {
     const before = mutations.length;
     click(id);
     assert.equal(map.getZoom(), zoom, `${label}: immediate effective zoom`);
@@ -178,12 +179,12 @@ function snapshot() {
   await h.transition("playback-mode", "initial Live -> Playback");
   await h.transition("live-mode", "initial Playback -> Live");
   h.userZoom(9);
-  await h.transition("playback-mode", "manual Live 9 -> Playback");
-  await h.transition("live-mode", "manual Playback 9 -> Live");
+  await h.transition("playback-mode", "manual Live 9 -> calculated Playback 11", 11);
+  await h.transition("live-mode", "calculated Playback 11 -> Live");
   h.userZoom(18);
-  await h.transition("playback-mode", "manual Live 18 -> Playback (above fit cap)");
+  await h.transition("playback-mode", "manual Live 18 -> calculated Playback 11", 11);
   h.userZoom(8);
-  await h.transition("live-mode", "manual Playback 8 -> Live");
+  await h.transition("live-mode", "manual Playback 8 -> calculated Live 11", 11);
 
   h.get("playback-range-start").value = "2";
   h.get("playback-range-start").listeners.input();
@@ -203,7 +204,8 @@ function snapshot() {
   h.release();
   await h.flush();
   assert.equal(h.map.getZoom(), 7, "Late Live response cannot fit Playback");
-  await h.transition("live-mode", "late-response Playback -> Live");
+  await h.transition("live-mode", "late-response Playback -> calculated Live", 16);
+  h.userZoom(7);
   const beforePoll = h.mutations.length;
   payload.bus_status[0].latest_location.latitude = 19;
   payload.trails[1].points.push({...payload.trails[1].points[3], gps_time: time(4), latitude: 20});
@@ -214,21 +216,21 @@ function snapshot() {
   assert.ok(h.mutations.slice(beforePoll).every(change => change.zoom === 7));
   assert.equal(h.run("state.playbackTimes[state.playbackRangeStart]"), Date.parse(time(2)));
   assert.equal(h.run("state.playbackTimes[state.playbackRangeEnd]"), Date.parse(time(3)));
-  await h.transition("playback-mode", "refreshed Live -> Playback");
+  await h.transition("playback-mode", "refreshed Live -> calculated Playback", 16);
   await h.transition("live-mode", "refreshed Playback -> Live");
 
   // A pending resize or fit cannot overwrite a newer manual zoom/transition.
   h.get("playback-range-end").value = "2";
   h.get("playback-range-end").listeners.input();
   h.userZoom(10);
-  await h.transition("live-mode", "range edit then manual zoom before deferred callbacks");
-  assert.equal(h.map.getZoom(), 10);
+  await h.transition("live-mode", "range edit then manual zoom before deferred callbacks", 16);
+  assert.equal(h.map.getZoom(), 16);
   for (const invalid of [null, {...payload.bus_status[0].latest_location, latitude: 0, longitude: 0}]) {
     payload.bus_status[0].latest_location = invalid;
     h.setPayload(payload);
     h.poll();
     await h.flush();
-    assert.equal(h.map.getZoom(), 10);
+    assert.equal(h.map.getZoom(), 16);
   }
   const empty = harness();
   const noHistory = snapshot();
@@ -244,7 +246,7 @@ function snapshot() {
   empty.release();
   await empty.flush();
   assert.equal(empty.map.getZoom(), 6, "Pending filter response cannot overwrite a newer manual zoom");
-  await empty.transition("live-mode", "filter response after manual zoom");
+  await empty.transition("live-mode", "filter response after manual zoom restores calculated window", 16);
 
   const noFix = harness();
   const noPositions = snapshot();
@@ -256,7 +258,7 @@ function snapshot() {
   noFix.poll();
   await noFix.flush();
   assert.equal(noFix.map.getZoom(), 4, "First valid fix arriving through Live polling cannot alter zoom");
-  await noFix.transition("playback-mode", "no-fix startup then Live poll -> Playback");
+  await noFix.transition("playback-mode", "no-fix startup then Live poll -> calculated Playback", 11);
   await noFix.transition("live-mode", "no-fix startup then Playback -> Live");
   console.log(JSON.stringify({
     effective_zoom_transitions: [...h.evidence, ...empty.evidence, ...noFix.evidence],

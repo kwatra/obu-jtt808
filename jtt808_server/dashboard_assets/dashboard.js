@@ -16,6 +16,7 @@ const state = {
   playbackRangeStart: 0,
   playbackRangeEnd: 0,
   playbackTimer: null,
+  playbackViewport: null,
   showWarningDots: false,
   autoRefresh: null,
   terminal: "",
@@ -35,8 +36,6 @@ const state = {
   liveMode: true,
   liveMarkers: new Map(),
   liveAutoFit: true,
-  liveFitSignature: "",
-  liveZoom: null, // Shared effective zoom, including the last Playback range fit.
   fittingMap: false,
   viewportRevision: 0,
   mapData: null,
@@ -221,7 +220,7 @@ function render(data, preserveZoom = false) {
     byId("range-filter").value === "custom"
       ? [byId("from-filter").value, byId("to-filter").value] : null,
   ]);
-  if (state.mapQueryKey !== mapKey) state.liveFitSignature = "";
+  if (state.mapQueryKey !== mapKey) state.playbackViewport = null;
   state.mapData = [data.locations, data.trails, data.map, selectedTerminals, data.terminals];
   if (state.liveMode || state.mapQueryKey !== mapKey) {
     renderMap(...state.mapData, preserveZoom || state.mapQueryKey === mapKey, state.mapQueryKey === mapKey);
@@ -593,22 +592,22 @@ function updateMapMode() {
   byId("live-mode").classList.toggle("secondary", !state.liveMode);
   byId("playback-mode").classList.toggle("secondary", state.liveMode);
   setText("map-mode-status", state.liveMode
-    ? `Live mode · latest received positions · ${state.liveAutoFit ? "auto-fit on" : "auto-fit paused; click Live to recenter"}`
+    ? `Live mode · latest received positions · ${state.liveAutoFit ? "Playback-range view" : "manual view; click Live to restore Playback range"}`
     : "Playback mode · historical positions frozen for playback; click Live to return");
 }
 
 function setMapMode(live) {
-  const changed = state.liveMode !== live;
   state.viewportRevision += 1;
-  state.liveZoom = state.map ? state.map.getZoom() : null;
   state.liveMode = live;
   stopPlayback();
   if (live) {
     state.liveAutoFit = true;
-    state.liveFitSignature = "";
   }
   updateMapMode();
-  if (state.mapData && (changed || live)) renderMap(...state.mapData, true, true);
+  if (state.mapData) {
+    renderMap(...state.mapData, true, true);
+    restorePlaybackViewport();
+  }
 }
 
 function renderLivePositions() {
@@ -646,30 +645,6 @@ function renderLivePositions() {
   updateBusStates(pingNowMs());
   setText("live-position-note", `${usable.length} of ${statuses.length} buses have a valid latest reported position. `
     + "Missing, zero or unpositioned latest reports have no marker. Green means retained activity within 60 seconds, not a fresh GPS fix.");
-  const points = usable.map(({ latest_location: location }) => [location.latitude, location.longitude]);
-  if (!points.length && state.liveZoom === null) state.liveZoom = state.map.getZoom();
-  const signature = JSON.stringify(points);
-  if (state.liveAutoFit && points.length && state.liveFitSignature !== signature) {
-    const bounds = state.map.getBounds().pad(-0.1);
-    if (!state.liveFitSignature || points.some((point) => !bounds.contains(point))) {
-      state.fittingMap = true;
-      try {
-        if (state.liveZoom === null) {
-          const playbackPoints = playbackPointsInRange(
-            state.playbackTracks, state.playbackTimes,
-            state.playbackRangeStart, state.playbackRangeEnd,
-          ).map((point) => [point.latitude, point.longitude]);
-          const zoomBounds = L.latLngBounds(playbackPoints.length ? playbackPoints : points).pad(0.05);
-          state.liveZoom = Math.min(16, state.map.getBoundsZoom(zoomBounds));
-        }
-        state.map.setView(L.latLngBounds(points).getCenter(), state.liveZoom, { animate: false });
-        state.liveZoom = state.map.getZoom();
-      } finally {
-        state.fittingMap = false;
-      }
-    }
-    state.liveFitSignature = signature;
-  }
 }
 
 function toggleWarningDots() {
@@ -733,6 +708,7 @@ function renderMap(locations, trails, mapConfig, selectedTerminals, terminals, p
     preparePlayback(trails, selectedTerminals, preserveRange);
     clearPlaybackFacts();
     renderLivePositions();
+    if (!preserveZoom) fitPlaybackRange();
     window.setTimeout(() => state.map.invalidateSize(), 0);
     return;
   }
@@ -801,7 +777,7 @@ function renderMap(locations, trails, mapConfig, selectedTerminals, terminals, p
   });
   toggleWarningDots();
   updateBusStates(pingNowMs());
-  fitPlaybackRange(preserveZoom);
+  if (!preserveZoom) fitPlaybackRange();
   window.setTimeout(() => state.map.invalidateSize(), 0);
 }
 
@@ -881,28 +857,47 @@ function playbackPointsInRange(tracks, times, startIndex, endIndex) {
     })));
 }
 
-function fitPlaybackRange(preserveZoom = false) {
+function fitPlaybackRange() {
   if (!state.map) return;
-  const points = playbackPointsInRange(
+  let points = playbackPointsInRange(
     state.playbackTracks,
     state.playbackTimes,
     state.playbackRangeStart,
     state.playbackRangeEnd,
   ).map((point) => [point.latitude, point.longitude]);
-  if (preserveZoom) {
-    // Switching mode may recenter, but must not refit or cap a manual zoom.
-    if (points.length) {
-      state.map.setView(L.latLngBounds(points).getCenter(), state.map.getZoom(), { animate: false });
-    }
-    return;
-  }
+  const hasHistory = points.length > 0;
   if (!points.length) {
-    state.map.setView([20.5937, 78.9629], 4, { animate: false });
-    state.liveZoom = state.map.getZoom();
+    points = [...state.statusRows.values()]
+      .map(({ status }) => status.latest_location)
+      .filter(hasValidPosition)
+      .map((location) => [location.latitude, location.longitude]);
+  }
+  state.fittingMap = true;
+  try {
+    state.map.invalidateSize({ pan: false });
+    // Use Leaflet's identical projected center and effective zoom in both modes.
+    const options = { maxZoom: 16, animate: false, reset: true };
+    if (points.length) state.map.fitBounds(L.latLngBounds(points).pad(0.05), options);
+    else state.map.setView([20.5937, 78.9629], 4, options);
+    state.map.invalidateSize({ pan: false });
+    state.playbackViewport = { center: state.map.getCenter(), zoom: state.map.getZoom(), hasHistory };
+  } finally {
+    state.fittingMap = false;
+  }
+}
+
+function restorePlaybackViewport() {
+  if (!state.playbackViewport) {
+    fitPlaybackRange();
     return;
   }
-  state.map.fitBounds(L.latLngBounds(points).pad(0.05), { maxZoom: 16, animate: false });
-  state.liveZoom = state.map.getZoom();
+  state.fittingMap = true;
+  try {
+    const { center, zoom } = state.playbackViewport;
+    state.map.setView(center, zoom, { animate: false, reset: true });
+  } finally {
+    state.fittingMap = false;
+  }
 }
 
 function positionWithinSegment(points, timeMs) {
@@ -974,6 +969,9 @@ function preparePlayback(trails, selectedTerminals, preserveRange = false) {
   ] : [];
   state.playbackTracks = buildPlaybackTracks(trails, selectedTerminals);
   state.playbackTimes = buildPlaybackTimes(state.playbackTracks);
+  if (state.playbackViewport && !state.playbackViewport.hasHistory && state.playbackTimes.length) {
+    state.playbackViewport = null;
+  }
   state.playbackIndex = 0;
   state.playbackRangeStart = 0;
   state.playbackRangeEnd = Math.max(0, state.playbackTimes.length - 1);

@@ -259,3 +259,16 @@ newer manual selection. The detailed behavior and limits are recorded in
 `tests/dashboard_zoom.js` harness can also run against downloaded served static
 assets without requesting or exporting live API payloads. Existing regression
 tests and assertions are unchanged. Only `dashboard.js` changes at runtime.
+
+Playback-window follow-up (5 September 2026): the operator's Last 24 hours
+recheck showed that equal numeric zoom was insufficient. A new real-browser
+test with vendored Leaflet reproduced identical zoom 8 but different centers
+and visible bounds. Live now restores the full fitted Playback viewport, not
+the latest-marker center. Explicit filter/range changes recalculate that
+reference; polling never moves it. Mode buttons restore the reference after
+manual inspection. History still determines the viewport when the latest fix
+is invalid. See **Playback-reference viewport correction** in `server.md`.
+The earlier zoom-only/manual-retention assertions were updated for this explicit
+behavior change, and a real Chromium/Leaflet regression was added. Only
+`dashboard.js` and explanatory `index.html` text change at runtime; the prior
+deployment and continuity statements remain historical.

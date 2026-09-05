@@ -554,6 +554,50 @@ This harness is not a physical-browser rendering or live vehicle-payload test.
 No server, protocol, configuration, registry, schema, auth or regulatory
 destination changes accompany this frontend correction.
 
+## Playback-reference viewport correction (5 September 2026)
+
+This later correction supersedes the zoom-only transition contract above.
+The operator reported that **Last 24 hours** still showed different map windows.
+A real Chromium/Leaflet reproduction found equal numeric zoom (8) but different
+centers and geographic bounds: Live centered on the latest marker, whereas
+Playback's fitted center came from the selected historical extent. Preserving
+`getZoom()` alone did not preserve the map window. The prior Live code also
+retained its zoom across explicit history-filter changes and depended on a valid
+latest marker before fitting, even when historical track points were available.
+
+Both modes now use one Playback-derived viewport: Leaflet fits the selected
+inclusive historical range, and the dashboard retains its effective center and
+zoom. Initial load, explicit filter/page changes, and playback-range edits compute
+that viewport. Clicking either **Live** or **Playback** restores it, rather than
+preserving an arbitrary manual zoom or recentering on current bus positions.
+The same-query viewport remains fixed during polling, including historical data
+updates received while Playback is running. Manual pan/zoom is available for
+inspection until a mode button or explicit range/filter action restores/refits
+the reference view. Live markers and Bus status continue updating normally;
+a current position outside the historical viewport does not drag that viewport.
+
+Historical bounds do not depend on whether a latest report has a valid fix.
+When no selected historical points exist, both modes use actual valid latest
+positions as the fallback; with neither, both use the default zoom 4 view.
+If history first becomes available through polling after that fallback, fitting
+waits for an explicit mode action rather than moving the map during the poll.
+No new location, route or valid fix is inferred.
+
+`tests/dashboard_viewport_browser.js` uses the installed Chromium browser and
+vendored Leaflet 1.9.4, not a map stub. It serves synthetic data on loopback and
+compares actual zoom, center and all four visible bounds with an independent
+Leaflet Playback fit at the same map dimensions. Coverage includes initial
+24-hour rendering, repeated mode changes, one-hour -> 24-hour filter changes,
+manual inspection, Live updates, invalid latest fixes, and narrowed playback
+ranges. The ordinary DOM tests retain their unrelated assertions; their
+zoom-only/manual-retention and Live-recentering expectations now assert the
+explicit Playback-reference behavior instead.
+
+The browser test uses Node.js 22+ built-ins and an installed Edge/Chrome binary;
+`JTT808_TEST_BROWSER` can select another Chromium path. It requires no downloaded
+browser, npm package, external tiles, live API data, or dashboard credentials.
+Runtime changes are limited to `dashboard.js` and the explanatory HTML help text.
+
 ## TLS modes and rotation
 
 With `JTT808_TLS_CLIENT_AUTH=none`, the OBU validates the server certificate if
