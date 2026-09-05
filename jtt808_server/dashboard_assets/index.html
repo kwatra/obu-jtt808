@@ -209,6 +209,35 @@
       </details>
     </section>
 
+    <section class="table-card" aria-label="Bus status">
+      <details class="panel-disclosure" id="bus-status-panel" open>
+      <summary class="section-heading">
+        <div>
+          <p class="eyebrow">LATEST RECEIVED ACTIVITY</p>
+          <h2>Bus status</h2>
+        </div>
+        <span id="bus-status-count" class="muted">0 buses</span>
+      </summary>
+      <div class="table-scroll">
+        <table aria-label="Latest ping and location by bus" aria-describedby="bus-status-help">
+          <thead>
+            <tr>
+              <th scope="col">Bus ID</th>
+              <th scope="col">Terminal ID</th>
+              <th scope="col">Last ping (IST)</th>
+              <th scope="col">Last pinged location</th>
+              <th scope="col">Location GPS time (IST)</th>
+              <th scope="col">Details</th>
+            </tr>
+          </thead>
+          <tbody id="bus-status-rows"></tbody>
+        </table>
+      </div>
+      <div id="empty-bus-status" class="empty-state hidden">No bus activity has been received.</div>
+      <p id="bus-status-help" class="pagination-bar scope-note">Latest retained activity for the selected buses, independent of the history window, pagination, and playback range. A ping is any retained frame, including rejected arrivals, not proof of authentication or a fresh GPS fix. Location and motion come from the latest accepted location report, which may be older than the ping. Ages tick locally; data refreshes every 30 seconds.</p>
+      </details>
+    </section>
+
     <section class="table-card">
       <details class="panel-disclosure">
       <summary class="section-heading">

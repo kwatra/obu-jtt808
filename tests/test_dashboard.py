@@ -763,7 +763,10 @@ class DashboardHttpTests(DashboardFixture):
             ]
             self.assertEqual(
                 open_details,
-                ['<details class="panel-disclosure" id="map-panel" open>'],
+                [
+                    '<details class="panel-disclosure" id="map-panel" open>',
+                    '<details class="panel-disclosure" id="bus-status-panel" open>',
+                ],
             )
             self.assertIn("default-src 'self'", response.headers["Content-Security-Policy"])
             self.assertEqual(response.headers["X-Frame-Options"], "DENY")

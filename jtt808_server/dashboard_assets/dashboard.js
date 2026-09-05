@@ -24,6 +24,8 @@ const state = {
   newerCursors: [],
   logBeforeId: null,
   logEntries: [],
+  pingTimes: [],
+  pingClock: null,
 };
 
 const byId = (id) => document.getElementById(id);
@@ -194,7 +196,79 @@ function render(data) {
   renderCounts(data.counts, data.connections);
   renderDecodedObuData(data.latest_valid_location, data.device_details, data.message_breakdown);
   renderMap(data.locations, data.trails, data.map, selectedTerminals, data.terminals);
+  renderBusStatus(data.bus_status, data.terminals, data.generated_at);
   renderTable(data.locations, data.counts.locations, data.pagination);
+}
+
+function formatPingAge(value, nowMs) {
+  const receivedMs = value ? Date.parse(value) : NaN;
+  if (!Number.isFinite(receivedMs) || !Number.isFinite(nowMs)) return "Unknown age";
+  const delta = nowMs - receivedMs;
+  const seconds = Math.floor(Math.abs(delta) / 1000);
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor(seconds % 86400 / 3600);
+  const minutes = Math.floor(seconds % 3600 / 60);
+  const duration = `${days ? `${days}d` : ""}${days || hours ? `${hours}h` : ""}${days || hours || minutes ? `${minutes}m` : ""}${seconds % 60}s`;
+  return delta < 0 ? `in ${duration} (clock ahead)` : `${duration} ago`;
+}
+
+function updatePingAges() {
+  if (!state.pingClock) return;
+  const nowMs = state.pingClock.serverMs + performance.now() - state.pingClock.loadedAt;
+  state.pingTimes.forEach((element) => {
+    element.textContent = `${formatDate(element.dateTime)} (${formatPingAge(element.dateTime, nowMs)})`;
+  });
+}
+
+function renderBusStatus(statuses, terminals, generatedAt) {
+  const body = byId("bus-status-rows");
+  body.replaceChildren();
+  state.pingTimes = [];
+  state.pingClock = { serverMs: Date.parse(generatedAt), loadedAt: performance.now() };
+  const labels = assignBusLabels(terminals);
+  const byTerminal = new Map(statuses.map((status) => [status.terminal_id, status]));
+  labels.forEach((label, terminalId) => {
+    const status = byTerminal.get(terminalId);
+    if (!status) return;
+    const row = document.createElement("tr");
+    appendCell(row, label);
+    appendCell(row, terminalId);
+    const ping = status.last_ping;
+    const pingCell = appendCell(row, "");
+    if (ping?.received_at) {
+      const time = document.createElement("time");
+      time.dateTime = ping.received_at;
+      pingCell.appendChild(time);
+      state.pingTimes.push(time);
+    } else {
+      pingCell.textContent = "No ping received";
+    }
+    const location = status.latest_location;
+    const positioned = location?.positioned && !location.flags.zero_coordinate;
+    appendCell(row, positioned
+      ? `${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`
+      : location ? "No valid fix in latest report" : "No location received");
+    appendCell(row, location ? formatDate(location.gps_time) : "Not available");
+    const details = [];
+    if (ping) {
+      details.push(`Last frame ${ping.message_id || "unknown"}: ${ping.accepted ? "accepted" : "rejected"}`);
+      if (!ping.accepted && ping.error_code) details.push(ping.error_code);
+    }
+    if (location) {
+      details.push(`Location received ${formatDate(location.received_at)}`);
+      details.push(`${displayNumber(location.speed_kph, 1, " km/h")} (reported)`);
+      details.push(`Ignition ${location.acc_on ? "on" : "off"}`);
+      const flags = qualityLabels(location.flags);
+      if (location.flags.future_timestamp) flags.push("Future GPS time");
+      if (flags.length) details.push(`GPS warnings: ${flags.join(", ")}`);
+      if (location.alarm) details.push(`Alarm ${location.alarm_hex}`);
+    }
+    appendCell(row, details.join(" · ") || "No activity details").className = "bus-status-details";
+    body.appendChild(row);
+  });
+  setText("bus-status-count", `${body.children.length} bus${body.children.length === 1 ? "" : "es"}`);
+  byId("empty-bus-status").classList.toggle("hidden", body.children.length > 0);
+  updatePingAges();
 }
 
 function setServerState(ready, label) {
@@ -933,4 +1007,5 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   loadDashboard();
   state.autoRefresh = window.setInterval(loadDashboard, 30000);
+  window.setInterval(updatePingAges, 1000);
 });

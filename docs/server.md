@@ -229,6 +229,27 @@ selected playback tracks whose GPS times fall within the inclusive playback
 start/end range, with a small margin; route gaps remain separate and are never
 bridged or inferred for viewport fitting.
 
+Bus-status addition (5 September 2026): **Bus status** is a second expanded-by-default
+card, immediately below the map. It shows the stable Bus ID and raw terminal ID,
+latest retained frame receive timestamp in IST with a ticking age (for example,
+`5m56s ago`), last reported coordinates, location GPS time, and frame/telemetry
+details. This is current retained activity for the selected terminals, independent
+of the receive-time window, history pagination, and playback handles. No selected
+terminals means all known terminals, consistent with the map.
+
+The additive `bus_status` API field contains one record per selected known terminal,
+with allow-listed latest-frame metadata and the existing safe representation of
+its latest accepted location report. A ping may be a heartbeat or a rejected frame;
+it does not establish authentication, a live connection, or a fresh fix. Location
+receive/GPS times are shown separately because the last location can predate the
+last ping. Zero or unpositioned latest reports are marked as having no valid fix,
+not silently replaced by an older positioned report. Missing locations remain
+explicit, GPS-quality warnings remain visible, and no place names are inferred or
+reverse-geocoded. GPS time retains each terminal's existing dashboard-only clock
+correction. Ping ages use the response's server time plus monotonic browser elapsed
+time, not the browser's wall clock; future receive times are marked as clock-ahead
+rather than clamped to zero. All data access remains read-only with no schema change.
+
 The terminal filter is a scrollable list of native checkboxes with **Select all**
 and **Deselect all** buttons. Checked terminals produce repeated `terminal_id`
 parameters for both dashboard and ingestion-log queries. No checked terminals

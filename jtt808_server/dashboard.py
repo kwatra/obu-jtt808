@@ -107,6 +107,7 @@ class DashboardQueries:
                 connection, terminal_ids, current
             )
             device_activity = self._device_activity(connection, terminal_ids)
+            bus_status = self._bus_status(connection, terminals, terminal_ids, current)
             device_details = self._device_details(connection, terminals, terminal_ids)
             message_breakdown = self._message_breakdown(
                 connection, terminal_ids, from_time, to_time
@@ -148,6 +149,7 @@ class DashboardQueries:
             },
             "terminals": terminals,
             "device_activity": device_activity,
+            "bus_status": bus_status,
             "device_details": device_details,
             "message_breakdown": message_breakdown,
             "counts": counts,
@@ -509,6 +511,47 @@ class DashboardQueries:
             parameters,
         ).fetchone()
         return {key: row[key] for key in row.keys()}
+
+    def _bus_status(
+        self,
+        connection: sqlite3.Connection,
+        terminals: list[dict[str, Any]],
+        selected_terminal_ids: list[str],
+        now: datetime,
+    ) -> list[dict[str, Any]]:
+        statuses = []
+        selected = set(selected_terminal_ids)
+        for terminal in terminals:
+            terminal_id = terminal["terminal_id"]
+            if selected and terminal_id not in selected:
+                continue
+            ping = connection.execute(
+                """
+                SELECT received_at, message_id, accepted, error_code
+                FROM raw_frames
+                WHERE terminal_id = ?
+                ORDER BY received_at DESC, id DESC
+                LIMIT 1
+                """,
+                (terminal_id,),
+            ).fetchone()
+            latest_observed, _latest_valid = self._latest_locations(
+                connection, [terminal_id], now
+            )
+            statuses.append({
+                "terminal_id": terminal_id,
+                "last_ping": {
+                    "received_at": ping["received_at"],
+                    "message_id": (
+                        f"0x{int(ping['message_id']):04X}"
+                        if ping["message_id"] is not None else None
+                    ),
+                    "accepted": bool(ping["accepted"]),
+                    "error_code": ping["error_code"],
+                } if ping else None,
+                "latest_location": latest_observed,
+            })
+        return statuses
 
     @staticmethod
     def _message_breakdown(
