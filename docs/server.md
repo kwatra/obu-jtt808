@@ -495,6 +495,19 @@ Implementation: `jtt808_server/dashboard_assets/dashboard.js`
 existing dashboard and bus-status tests. This release changes only dashboard
 assets: no protocol, persistence, configuration, schema or API-contract changes.
 
+Live zoom and table-layout follow-up (5 September 2026): initial Live zoom now
+uses the same actual-point playback-range bounds, margin and maximum zoom as
+Playback, rather than zooming farther into sparse current positions. Without
+any playback points, it falls back to the actual current marker bounds.
+Returning to Live carries the current map zoom across from Playback; clicking
+Live to recenter also keeps a manually chosen zoom. Subsequent automatic
+recentering changes the center only, not the zoom. Marker positions remain
+latest accepted reports, independent of historical playback points. The
+green/gray activity dot now sits directly beside each Bus ID, with an
+accessible Live/Not live label and a tooltip, rather than occupying a separate
+column. It is a status indicator, not a clickable control; Live-state sorting
+and the exact 60-second activity rule are unchanged.
+
 ## TLS modes and rotation
 
 With `JTT808_TLS_CLIENT_AUTH=none`, the OBU validates the server certificate if

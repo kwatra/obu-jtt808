@@ -36,6 +36,7 @@ const state = {
   liveMarkers: new Map(),
   liveAutoFit: true,
   liveFitSignature: "",
+  liveZoom: null,
   fittingMap: false,
   mapData: null,
   mapQueryKey: null,
@@ -265,10 +266,11 @@ function compareBusStatuses(first, second, nowMs, labels) {
 function updateBusStates(nowMs) {
   const labels = state.busLabels;
   const entries = [...state.statusRows.values()];
-  entries.forEach(({ status, dot, liveText }) => {
+  entries.forEach(({ status, dot }) => {
     const live = isLivePing(status.last_ping, nowMs);
     dot.className = `bus-live-dot ${live ? "live" : "not-live"}`;
-    liveText.textContent = live ? "Live" : "Not live";
+    dot.ariaLabel = live ? "Live" : "Not live";
+    dot.title = `${dot.ariaLabel}: retained ping activity, not proof of authentication or a fresh fix`;
   });
   entries.sort((a, b) => compareBusStatuses(a.status, b.status, nowMs, labels));
   const order = entries.map(({ status }) => status.terminal_id).join("|");
@@ -335,7 +337,10 @@ function renderBusStatus(statuses, terminals, generatedAt) {
     const status = byTerminal.get(terminalId);
     if (!status) return;
     const row = document.createElement("tr");
-    appendCell(row, label);
+    const busCell = appendCell(row, label);
+    const dot = document.createElement("span");
+    dot.role = "img";
+    busCell.appendChild(dot);
     appendCell(row, terminalId);
     const ping = status.last_ping;
     const pingCell = appendCell(row, "");
@@ -368,13 +373,7 @@ function renderBusStatus(statuses, terminals, generatedAt) {
       if (location.alarm) details.push(`Alarm ${location.alarm_hex}`);
     }
     appendCell(row, details.join(" · ") || "No activity details").className = "bus-status-details";
-    const liveCell = appendCell(row, "");
-    const dot = document.createElement("span");
-    dot.ariaHidden = "true";
-    const liveText = document.createElement("span");
-    liveCell.appendChild(dot);
-    liveCell.appendChild(liveText);
-    state.statusRows.set(terminalId, { row, status, dot, liveText });
+    state.statusRows.set(terminalId, { row, status, dot });
     body.appendChild(row);
   });
   state.statusOrder = [...state.statusRows.keys()].join("|");
@@ -595,6 +594,7 @@ function setMapMode(live) {
   state.liveMode = live;
   stopPlayback();
   if (live) {
+    state.liveZoom = state.map ? state.map.getZoom() : null;
     state.liveAutoFit = true;
     state.liveFitSignature = "";
   }
@@ -644,7 +644,15 @@ function renderLivePositions() {
     if (!state.liveFitSignature || points.some((point) => !bounds.contains(point))) {
       state.fittingMap = true;
       try {
-        state.map.fitBounds(L.latLngBounds(points).pad(0.05), { maxZoom: 16, animate: false });
+        if (state.liveZoom === null) {
+          const playbackPoints = playbackPointsInRange(
+            state.playbackTracks, state.playbackTimes,
+            state.playbackRangeStart, state.playbackRangeEnd,
+          ).map((point) => [point.latitude, point.longitude]);
+          const zoomBounds = L.latLngBounds(playbackPoints.length ? playbackPoints : points).pad(0.05);
+          state.liveZoom = Math.min(16, state.map.getBoundsZoom(zoomBounds));
+        }
+        state.map.setView(L.latLngBounds(points).getCenter(), state.liveZoom, { animate: false });
       } finally {
         state.fittingMap = false;
       }

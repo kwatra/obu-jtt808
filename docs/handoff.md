@@ -238,3 +238,11 @@ This source record does not prove an AWS activation: read the deployed commit,
 immutable release manifest, served asset hashes and operational evidence before
 assuming which release is live. Existing historical deployment statements above
 remain historical, not a substitute for a fresh VM read-back.
+
+Follow-up: Live now begins at the fitted playback-range zoom and preserves the
+current zoom when returning from Playback or recentering. Current telemetry
+still controls Live marker coordinates, never historical interpolation.
+Bus status places its accessible green/gray activity dot directly beside Bus ID
+and no longer has a separate Live-state column. The focused DOM coverage also
+checks matching initial zoom, mode-return/manual-zoom retention, no-history
+fallback, and inline-dot placement/ticking.

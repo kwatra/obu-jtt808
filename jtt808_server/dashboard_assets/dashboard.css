@@ -197,6 +197,7 @@ dd { margin: 0; font-weight: 680; overflow-wrap: anywhere; }
 .bus-live-dot { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; flex: 0 0 auto; }
 .bus-live-dot.live { background: #087f67; }
 .bus-live-dot.not-live { background: #68756f; }
+#bus-status-rows td:first-child .bus-live-dot { margin-left: 8px; margin-right: 0; }
 .map-mode-bar, .bus-sort-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 0 20px 14px; }
 .map-mode-bar [aria-pressed="true"] { box-shadow: 0 0 0 3px var(--green-soft); }
 #map-mode-status { font-weight: 750; }

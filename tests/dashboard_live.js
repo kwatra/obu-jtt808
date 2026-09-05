@@ -13,6 +13,7 @@ assert.match(html, /id="playback-mode"[^>]*aria-pressed="false"/);
 assert.match(html, /value="ping" selected/);
 assert.match(html, /value="descending" selected/);
 assert.match(html, /value="24" selected/);
+assert.doesNotMatch(html, /<th[^>]*>Live state<\/th>/);
 for (const selector of [".bus-location-label", ".bus-live-dot", ".bus-marker"]) {
   assert.ok(css.includes(`${selector}.live { background: #087f67; }`));
   assert.ok(css.includes(`${selector}.not-live { background: #68756f; }`));
@@ -69,7 +70,19 @@ const get = id => {
 };
 const map = {
   layers: new Set(), handlers: {}, fits: [], views: [], inside: true,
-  setView(position, zoom) { this.views.push({position, zoom}); return this; },
+  zoom: 4, zoomBounds: [],
+  setView(position, zoom, options) {
+    this.handlers.zoomstart?.();
+    this.views.push({position, zoom, options});
+    this.zoom = zoom;
+    return this;
+  },
+  getZoom() { return this.zoom; },
+  getBoundsZoom(bounds) {
+    this.zoomBounds.push(bounds);
+    const latitudes = bounds.points.map(point => point[0]);
+    return Math.max(...latitudes) - Math.min(...latitudes) > 1 ? 11 : 16;
+  },
   removeLayer(layer) { this.layers.delete(layer); },
   hasLayer(layer) { return this.layers.has(layer); },
   on(events, handler) { events.split(" ").forEach(event => { this.handlers[event] = handler; }); },
@@ -77,6 +90,7 @@ const map = {
   fitBounds(bounds, options) {
     this.handlers.zoomstart?.();
     this.fits.push({bounds, options});
+    this.zoom = Math.min(options.maxZoom, this.getBoundsZoom(bounds));
   },
   invalidateSize() {},
 };
@@ -96,7 +110,10 @@ const L = {
     assert.ok(options.html instanceof Element, "Marker labels must use DOM, not HTML strings");
     return options;
   },
-  latLngBounds: points => ({points, pad: margin => ({points, margin})}),
+  latLngBounds: points => ({
+    points, pad: margin => ({points, margin}),
+    getCenter: () => points[0],
+  }),
 };
 let elapsed = 0;
 let initialize;
@@ -217,8 +234,12 @@ const change = (id, value) => {
   assert.ok(marker(first).element.title.includes("GPS warnings: Stale"));
   assert.ok(marker(first).element.title.includes("not proof of authentication"));
   assert.deepEqual(Array.from(marker(first).marker.position), [12.9, 77.6]);
-  assert.equal(map.fits.length, 1);
-  assert.equal(map.fits[0].options.animate, false);
+  assert.equal(map.fits.length, 0);
+  assert.equal(map.views.length, 2);
+  assert.equal(map.views[1].options.animate, false);
+  assert.equal(map.getZoom(), 11, "Initial Live zoom must use the playback extent, not sparse current positions");
+  assert.equal(map.zoomBounds[0].points.length, 6);
+  assert.equal(map.zoomBounds[0].margin, 0.05);
   assert.equal(run("state.liveAutoFit"), true, "Programmatic fitting must not pause auto-fit");
   assert.equal(timer(30000).delay, 30000);
   assert.equal(timer(1000).delay, 1000);
@@ -226,15 +247,21 @@ const change = (id, value) => {
 
   const originalMarker = marker(first).marker;
   const originalRow = rows().find(row => row.children[1].textContent === first);
+  assert.equal(originalRow.children.length, 6, "No separate Live-state column");
+  assert.equal(originalRow.children[0].children[0].className, "bus-live-dot live");
+  assert.equal(originalRow.children[0].children[0].ariaLabel, "Live");
+  assert.equal(originalRow.children[0].children[0].role, "img");
+  assert.equal(originalRow.children[0].textContent, "Bus 1");
+  assert.ok(originalRow.children[0].children[0].title.includes("not proof of authentication"));
   elapsed = 1000;
   timer(1000).callback();
   assert.equal(marker(first).element.className, "bus-location-label not-live");
-  assert.equal(originalRow.children[6].children[0].className, "bus-live-dot not-live");
-  assert.equal(originalRow.children[6].textContent, "Not live");
+  assert.equal(originalRow.children[0].children[0].className, "bus-live-dot not-live");
+  assert.equal(originalRow.children[0].children[0].ariaLabel, "Not live");
   assert.ok(originalRow.children[2].textContent.includes("1m1s ago"));
   assert.equal(rows().find(row => row.children[1].textContent === first), originalRow);
   assert.equal(requests.length, 1, "Liveness tick must not fetch");
-  assert.equal(map.fits.length, 1, "Liveness tick must not move the map");
+  assert.equal(map.views.length, 2, "Liveness tick must not move the map");
 
   // Sort state/direction remain independent of global Bus N label assignment.
   change("bus-status-sort", "bus");
@@ -263,7 +290,7 @@ const change = (id, value) => {
   assert.equal(marker(first).marker, originalMarker);
   assert.equal(originalMarker.moves, 0, "Identical coordinates must not jitter");
   assert.equal(marker(first).element.className, "bus-location-label live");
-  assert.equal(map.fits.length, 1);
+  assert.equal(map.views.length, 2);
   assert.ok(rows()[0].children[5].textContent.includes("rejected"));
 
   // Automatic new coordinates update existing markers without fitting while in view.
@@ -272,26 +299,32 @@ const change = (id, value) => {
   await flush();
   assert.equal(originalMarker.moves, 1);
   assert.deepEqual(Array.from(originalMarker.position), [13.0, 77.6]);
-  assert.equal(map.fits.length, 1);
+  assert.equal(map.views.length, 2);
   map.inside = false;
   payload.bus_status[0] = status(first, -62000, 14.0);
   timer(30000).callback();
   await flush();
-  assert.equal(map.fits.length, 2, "Fit only changed positions outside the viewport");
+  assert.equal(map.views.length, 3, "Recenter only changed positions outside the viewport");
+  assert.equal(map.getZoom(), 11, "Live movement retains the playback zoom");
   map.handlers.dragstart();
   assert.equal(run("state.liveAutoFit"), false);
   assert.ok(get("map-mode-status").textContent.includes("auto-fit paused"));
   payload.bus_status[0] = status(first, -62000, 15.0);
   timer(30000).callback();
   await flush();
-  assert.equal(map.fits.length, 2);
+  assert.equal(map.views.length, 3);
   assert.deepEqual(Array.from(originalMarker.position), [15.0, 77.6]);
   get("live-mode").listeners.click();
   await flush();
-  assert.equal(map.fits.length, 3);
+  assert.equal(map.views.length, 4);
+  assert.equal(map.getZoom(), 11, "Live recenter preserves the shared zoom");
   assert.equal(run("state.liveAutoFit"), true);
   map.handlers.zoomstart();
   assert.equal(run("state.liveAutoFit"), false);
+  map.zoom = 9;
+  get("live-mode").listeners.click();
+  await flush();
+  assert.equal(map.getZoom(), 9, "Live recenter must not undo a manual zoom");
 
   // Selection applies to both surfaces but never renumbers Bus 2.
   payload = snapshot([status(second, -62000)], [second]);
@@ -337,6 +370,7 @@ const change = (id, value) => {
   const rangeFit = map.fits.at(-1);
   assert.ok(rangeFit.bounds.points.every(point => point[0] >= 13));
   assert.equal(rangeFit.bounds.margin, 0.05);
+  const playbackZoom = map.getZoom();
   get("play-route").listeners.click();
   const playbackTimer = run("state.playbackTimer");
   assert.ok(playbackTimer);
@@ -356,6 +390,7 @@ const change = (id, value) => {
   assert.equal(run("state.playbackTimer"), null);
   assert.equal(run("state.busMarkers.size"), 0);
   assert.equal(run("state.liveMarkers.size"), 2);
+  assert.equal(map.getZoom(), playbackZoom, "Returning to Live must retain playback's range zoom");
   assert.deepEqual(Array.from(marker(first).marker.position), [16, 77.6]);
   payload.trails = trails;
   timer(30000).callback();
@@ -364,8 +399,10 @@ const change = (id, value) => {
   get("route-progress").listeners.input({currentTarget: get("route-progress")});
   assert.equal(run("state.liveMode"), false);
   assert.equal(run("state.playbackIndex"), 2);
+  map.zoom = 8;
   get("live-mode").listeners.click();
   await flush();
+  assert.equal(map.getZoom(), 8, "Returning to Live also retains manually chosen playback zoom");
   get("playback-mode").listeners.click();
   assert.equal(run("state.liveMode"), false);
   get("live-mode").listeners.click();
@@ -401,5 +438,12 @@ const change = (id, value) => {
   assert.equal(run("state.liveMarkers.size"), 0);
   assert.equal(rows().length, 0);
   timer(1000).callback();
-  console.log("Live DOM: boundary, colours, timers, polling, sorting, selection, playback, invalid fixes OK");
+  run("state.liveZoom = null; state.liveFitSignature = ''");
+  payload = snapshot([status(first, -62000)]);
+  payload.trails = [];
+  timer(30000).callback();
+  await flush();
+  assert.equal(map.getZoom(), 16, "Without playback fixes, initial Live falls back to actual current positions");
+  assert.equal(map.zoomBounds.at(-1).points.length, 1);
+  console.log("Live DOM: boundary, colours, timers, polling, sorting, selection, playback, invalid fixes, shared zoom and inline dots OK");
 })().catch(error => { console.error(error); process.exitCode = 1; });
