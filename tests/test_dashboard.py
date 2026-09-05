@@ -6,6 +6,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -756,8 +757,14 @@ class DashboardHttpTests(DashboardFixture):
                 '<details class="panel-disclosure" id="telemetry-panel">',
                 html,
             )
-            self.assertIn('id="map-panel" open', html)
-            self.assertIn('class="detail-disclosure" open', html)
+            detail_tags = re.findall(r"<details\b[^>]*>", html)
+            open_details = [
+                tag for tag in detail_tags if re.search(r"\sopen(?:\s|>)", tag)
+            ]
+            self.assertEqual(
+                open_details,
+                ['<details class="panel-disclosure" id="map-panel" open>'],
+            )
             self.assertIn("default-src 'self'", response.headers["Content-Security-Policy"])
             self.assertEqual(response.headers["X-Frame-Options"], "DENY")
             self.assertIsNone(response.headers["Access-Control-Allow-Origin"])
@@ -770,6 +777,7 @@ class DashboardHttpTests(DashboardFixture):
             self.assertIn("function assignBusLabels(locations)", javascript)
             self.assertIn("function latestLocationByTerminal(locations)", javascript)
             self.assertIn("function positionsForPlaybackTime(tracks, timeMs)", javascript)
+            self.assertIn("function playbackPointsInRange(", javascript)
             self.assertIn("function timelineTickTimes(", javascript)
             self.assertIn("function clampPlaybackRange(", javascript)
             self.assertIn("`Bus ${index + 1}`", javascript)
@@ -1049,6 +1057,10 @@ const result = vm.runInContext(`(() => {{
   const labels = [...assignBusLabels([first, second, first]).entries()];
   const tracks = buildPlaybackTracks(trails, [first, second]);
   const times = buildPlaybackTimes(tracks);
+  const selectedTracks = buildPlaybackTracks(trails, [second]);
+  const selectedTimes = buildPlaybackTimes(selectedTracks);
+  const viewportPoints = playbackPointsInRange(selectedTracks, selectedTimes, 0, 1)
+    .map(point => [point.terminal_id, point.gps_time, point.latitude, point.longitude]);
   const positions = [...positionsForPlaybackTime(tracks, times[1]).entries()]
     .map(([terminalId, point]) => [terminalId, point.latitude, point.longitude, point.speed_kph]);
   const duringGap = positionAtTime(tracks.get(first), Date.parse("2026-08-27T00:30:00Z"));
@@ -1056,6 +1068,7 @@ const result = vm.runInContext(`(() => {{
   return {{
     labels,
     trackCount: tracks.size,
+    viewportPoints,
     positions,
     duringGap: [duringGap.latitude, duringGap.longitude, duringGap.route_number],
     afterGap: [afterGap.latitude, afterGap.longitude, afterGap.route_number],
@@ -1079,6 +1092,13 @@ process.stdout.write(JSON.stringify(result));
             [[SECOND_TERMINAL_ID, "Bus 1"], [TERMINAL_ID, "Bus 2"]],
         )
         self.assertEqual(result["trackCount"], 2)
+        self.assertEqual(
+            result["viewportPoints"],
+            [
+                [SECOND_TERMINAL_ID, "2026-08-27T00:00:00Z", 20, 30],
+                [SECOND_TERMINAL_ID, "2026-08-27T00:05:00Z", 25, 35],
+            ],
+        )
         self.assertEqual(len(result["positions"]), 2)
         self.assertEqual(result["positions"][0][1:], [5, 15, 10])
         self.assertEqual(result["positions"][1][1:], [25, 35, 35])

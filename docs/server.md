@@ -221,6 +221,14 @@ refresh; reopening the map recalculates its viewport size.
 The outer **Telemetry and device details** panel is the deliberate exception:
 it starts collapsed to keep the live map and status summary prominent.
 
+Dashboard default-state update (5 September 2026): all dashboard disclosures
+except **GPS-time trail** now start collapsed. The map remains expanded so the
+selected buses and playback range are immediately visible. Its initial viewport
+and subsequent playback-range-handle updates fit only actual points from the
+selected playback tracks whose GPS times fall within the inclusive playback
+start/end range, with a small margin; route gaps remain separate and are never
+bridged or inferred for viewport fitting.
+
 The terminal filter is a scrollable list of native checkboxes with **Select all**
 and **Deselect all** buttons. Checked terminals produce repeated `terminal_id`
 parameters for both dashboard and ingestion-log queries. No checked terminals

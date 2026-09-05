@@ -440,7 +440,6 @@ function renderMap(locations, trails, mapConfig, selectedTerminals, terminals) {
 
   const usable = locations.filter((item) => !(item.latitude === 0 && item.longitude === 0));
   state.busLabels = assignBusLabels(terminals);
-  const points = usable.map((item) => [item.latitude, item.longitude]);
   state.routeLayer = L.layerGroup().addTo(state.map);
   const routeNumbers = [...new Set(trails.map((trail) => trail.route_number).filter(Boolean))];
   setText("route-availability", routeNumbers.length ? `Routes from OBU: ${routeNumbers.join(", ")}` : "Route unavailable from OBU");
@@ -502,8 +501,7 @@ function renderMap(locations, trails, mapConfig, selectedTerminals, terminals) {
     }).addTo(state.markerLayer);
   });
   toggleWarningDots();
-  if (points.length) state.map.fitBounds(L.latLngBounds(points).pad(0.15), { maxZoom: 16 });
-  else state.map.setView([20.5937, 78.9629], 4);
+  fitPlaybackRange();
   window.setTimeout(() => state.map.invalidateSize(), 0);
 }
 
@@ -565,6 +563,37 @@ function buildPlaybackTimes(tracks) {
       segments.flatMap((points) =>
         points.map((point) => new Date(point.gps_time).getTime()).filter(Number.isFinite))),
   )].sort((first, second) => first - second);
+}
+
+function playbackPointsInRange(tracks, times, startIndex, endIndex) {
+  const startTime = times[startIndex];
+  const endTime = times[endIndex];
+  if (!Number.isFinite(startTime) || !Number.isFinite(endTime) || startTime > endTime) return [];
+  return [...tracks.values()].flatMap((segments) =>
+    segments.flatMap((points) => points.filter((point) => {
+      const time = new Date(point.gps_time).getTime();
+      return Number.isFinite(time)
+        && time >= startTime
+        && time <= endTime
+        && Number.isFinite(point.latitude)
+        && Number.isFinite(point.longitude)
+        && !(point.latitude === 0 && point.longitude === 0);
+    })));
+}
+
+function fitPlaybackRange() {
+  if (!state.map) return;
+  const points = playbackPointsInRange(
+    state.playbackTracks,
+    state.playbackTimes,
+    state.playbackRangeStart,
+    state.playbackRangeEnd,
+  ).map((point) => [point.latitude, point.longitude]);
+  if (!points.length) {
+    state.map.setView([20.5937, 78.9629], 4);
+    return;
+  }
+  state.map.fitBounds(L.latLngBounds(points).pad(0.05), { maxZoom: 16 });
 }
 
 function positionWithinSegment(points, timeMs) {
@@ -756,6 +785,7 @@ function updatePlaybackRange(changed) {
     renderPlaybackFrame(range.start);
   }
   renderTimelineLabels();
+  fitPlaybackRange();
 }
 
 function clearPlaybackFacts() {
