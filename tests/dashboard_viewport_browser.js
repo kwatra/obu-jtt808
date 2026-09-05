@@ -9,6 +9,9 @@ const {ChromiumSession, delay} = require("./dashboard_cdp_support");
 
 const assets = path.resolve(process.argv[2]);
 const browserPath = process.argv[3];
+const receiptDelayMs = Number(process.argv[4] ?? 0);
+assert.ok(Number.isInteger(receiptDelayMs) && receiptDelayMs >= 0 && receiptDelayMs <= 1000,
+  "Optional fixture receipt delay must be an integer from 0 to 1000 milliseconds");
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 const ids = ["000000000001", "000000000002", "000000000003", "000000000004"];
 const fixtureNow = Date.parse("2026-06-15T00:00:00Z");
@@ -22,6 +25,8 @@ let maximumActive = 0;
 const held = [];
 const requests = [];
 const evidence = [];
+const pendingReceipts = new Set();
+let delayedReceipts = 0;
 
 function point(terminal_id, offset, latitude, longitude, extra = {}) {
   return {
@@ -86,7 +91,7 @@ function snapshot(url) {
   };
 }
 
-const server = http.createServer((request, response) => {
+function serve(request, response) {
   const url = new URL(request.url, "http://127.0.0.1");
   if (url.pathname === "/api/dashboard") {
     requests.push(url);
@@ -114,6 +119,16 @@ const server = http.createServer((request, response) => {
     "Cache-Control": "no-store",
   });
   response.end(fs.readFileSync(path.join(assets, name)));
+}
+const server = http.createServer((request, response) => {
+  if (receiptDelayMs && new URL(request.url, "http://127.0.0.1").pathname === "/api/dashboard") {
+    delayedReceipts += 1;
+    const timer = setTimeout(() => {
+      pendingReceipts.delete(timer);
+      serve(request, response);
+    }, receiptDelayMs);
+    pendingReceipts.add(timer);
+  } else serve(request, response);
 });
 
 const browser = new ChromiumSession(browserPath, ".dashboard-viewport-");
@@ -129,9 +144,12 @@ async function settled() {
     "dashboard settles");
   await delay(80);
 }
-async function releaseHeld(label) {
+async function waitForHeld(label) {
   for (let attempt = 0; attempt < 120 && !held.length; attempt += 1) await delay(20);
   assert.equal(held.length, 1, `${label}: synthetic server received the held request`);
+}
+async function releaseHeld(label) {
+  await waitForHeld(label);
   held.shift()();
 }
 const viewExpression = `(() => {
@@ -261,6 +279,7 @@ async function selectBus(id) {
   await change("history-window", "24");
   await click("apply-history");
   await evaluate("void operatorConsole.request({history:false});void operatorConsole.request({history:false})");
+  await waitForHeld("race request counted only after fixture receipt");
   assert.equal(requests.length, beforeRace + 1);
   version += 1;
   holdNext = true;
@@ -331,6 +350,8 @@ async function selectBus(id) {
     real_leaflet_viewports: evidence,
     browser_errors: browser.errors.length,
     maximum_concurrent_dashboard_requests: maximumActive,
+    fixture_receipt_delay_ms: receiptDelayMs,
+    delayed_dashboard_receipts: delayedReceipts,
     synthetic_only: true,
   }));
 })().catch(error => {
@@ -342,6 +363,7 @@ async function selectBus(id) {
   console.error(error);
   process.exitCode = 1;
 }).finally(async () => {
+  pendingReceipts.forEach(timer => clearTimeout(timer));
   held.splice(0).forEach(finish => finish());
   await browser.close();
   server.closeAllConnections();

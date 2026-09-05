@@ -143,7 +143,7 @@ class FakeMap {
 function dashboardHarness(assets, now = Date.parse("2026-09-05T12:00:00Z")) {
   const {get, root} = createDocument(assets);
   const source = fs.readFileSync(path.join(assets, "dashboard.js"), "utf8");
-  const timers = [], requests = [], mutations = [], resizeObservers = [];
+  const timers = [], requests = [], mutations = [], resizeObservers = [], timeouts = [];
   let initialize, elapsed = 0, active = 0, maximumActive = 0;
   let responder = async () => ({});
   class FixedDate extends Date {
@@ -170,7 +170,14 @@ function dashboardHarness(assets, now = Date.parse("2026-09-05T12:00:00Z")) {
     latLngBounds: points => new Bounds(points),
   };
   const context = {
-    console, Date: FixedDate, Intl, URLSearchParams, AbortSignal, L, ResizeObserver,
+    console, Date: FixedDate, Intl, URLSearchParams, L, ResizeObserver,
+    AbortSignal: {
+      timeout(ms) {
+        const signal = AbortSignal.timeout(ms);
+        timeouts.push({ms, signal});
+        return signal;
+      },
+    },
     performance: {now: () => elapsed},
     document: {
       getElementById: get,
@@ -210,7 +217,7 @@ function dashboardHarness(assets, now = Date.parse("2026-09-05T12:00:00Z")) {
   const run = code => vm.runInContext(code, context);
   const app = run("operatorConsole");
   return {
-    app, context, get, run, timers, requests, mutations, resizeObservers,
+    app, context, get, run, timers, requests, mutations, resizeObservers, timeouts,
     get map() { return map; },
     get maximumActive() { return maximumActive; },
     initialize() { initialize(); },

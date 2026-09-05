@@ -31,6 +31,12 @@ const evidence = [];
 const viewportFailures = [];
 const errors = [];
 const network = [];
+const startedAt = Date.now();
+const diagnostics = {stage: "fixture setup", http: [], commands: [], lifecycle: []};
+function diagnosticRecord(list, entry) {
+  list.push({at_ms: Date.now() - startedAt, ...entry});
+  if (list.length > 40) list.shift();
+}
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function waitForHeld(label) {
   // Browser-side busy is set before the HTTP request reaches the fixture server.
@@ -102,6 +108,7 @@ function snapshot(url) {
 }
 const server = http.createServer((request, response) => {
   const url = new URL(request.url, "http://127.0.0.1");
+  diagnosticRecord(diagnostics.http, {path: url.pathname});
   if (url.pathname === "/api/dashboard") {
     requests.push(url);
     active += 1;
@@ -150,8 +157,13 @@ const pending = new Map();
 function send(method, params = {}, sessionId = session) {
   return new Promise((resolve, reject) => {
     const id = ++nextId;
-    const timeout = setTimeout(() => { pending.delete(id); reject(new Error(`CDP timeout: ${method}`)); }, 15000);
-    pending.set(id, {resolve, reject, timeout});
+    const command = {id, method, sessionId, expression: params.expression?.slice(0, 240), status: "pending"};
+    diagnosticRecord(diagnostics.commands, command);
+    const trace = diagnostics.commands[diagnostics.commands.length - 1];
+    const timeout = setTimeout(() => {
+      trace.status = "timeout"; pending.delete(id); reject(new Error(`CDP timeout: ${method}`));
+    }, 15000);
+    pending.set(id, {resolve, reject, timeout, trace});
     socket.send(JSON.stringify({id, method, params, sessionId}));
   });
 }
@@ -196,6 +208,7 @@ function sameView(actual, expected, label) {
   }
 }
 async function fitMatches(label, source = "history") {
+  diagnostics.stage = `viewport: ${label}`;
   await settled();
   const result = await evaluate(`(() => {
     const map=operatorConsole.scene.map, replay=operatorConsole.replay;
@@ -243,6 +256,7 @@ async function selectBus(id) {
 
 (async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  diagnostics.stage = "launching browser";
   browser = spawn(browserPath, ["--headless=new", "--disable-gpu", "--no-first-run",
     "--no-default-browser-check", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
     "--window-size=1440,1050", "--user-data-dir=" + profile, "about:blank"],
@@ -257,6 +271,7 @@ async function selectBus(id) {
       if (match) { clearTimeout(timeout); resolve(match[1]); }
     });
   });
+  diagnostics.stage = "connecting CDP";
   socket = new WebSocket(endpoint);
   await new Promise((resolve, reject) => {
     socket.addEventListener("open", resolve); socket.addEventListener("error", reject);
@@ -265,12 +280,21 @@ async function selectBus(id) {
     const message = JSON.parse(event.data);
     if (message.method === "Runtime.exceptionThrown") errors.push(message.params.exceptionDetails);
     if (message.method === "Network.requestWillBeSent") network.push(message.params.request.url);
+    if (["Page.frameNavigated", "Page.domContentEventFired", "Page.loadEventFired",
+      "Runtime.executionContextCreated", "Runtime.executionContextDestroyed",
+      "Inspector.targetCrashed", "Target.detachedFromTarget"].includes(message.method)) {
+      diagnosticRecord(diagnostics.lifecycle, {method: message.method,
+        url: message.params.frame?.url, context_id: message.params.context?.id,
+        sessionId: message.sessionId});
+    }
     const callback = pending.get(message.id);
     if (!callback) return;
     pending.delete(message.id); clearTimeout(callback.timeout);
+    callback.trace.status = message.error ? "error" : "complete";
     if (message.error) callback.reject(new Error(JSON.stringify(message.error)));
     else callback.resolve(message.result);
   });
+  diagnostics.stage = "creating and attaching target";
   const target = await send("Target.createTarget", {url: "about:blank"});
   session = (await send("Target.attachToTarget", {targetId: target.targetId, flatten: true})).sessionId;
   await send("Runtime.enable");
@@ -286,8 +310,11 @@ async function selectBus(id) {
     };
     document.addEventListener("securitypolicyviolation",event=>window.__cspViolations.push(event.violatedDirective));
   `});
+  diagnostics.stage = "navigating to fixture";
   await send("Page.navigate", {url: `http://127.0.0.1:${server.address().port}/`});
+  diagnostics.stage = "waiting for first dashboard snapshot";
   await settled();
+  diagnostics.stage = "initial rendered assertions";
   assert.equal(await evaluate('Intl.DateTimeFormat().resolvedOptions().timeZone'), "America/Los_Angeles");
   const initial = await evaluate(`({
     mode:operatorConsole.mode,window:document.getElementById("history-window").value,
@@ -720,7 +747,9 @@ async function selectBus(id) {
     csp_violations: 0, browser_errors: 0, synthetic_only: true}));
   assert.deepEqual(viewportFailures, [], "every real Leaflet reference fit must match");
 })().catch(error => {
-  console.error(JSON.stringify({real_leaflet_viewports: evidence, dashboard_requests: requests.map(url => url.toString())}));
+  console.error(JSON.stringify({real_leaflet_viewports: evidence, dashboard_requests: requests.map(url => url.toString()),
+    cdp_diagnostics: {...diagnostics, elapsed_ms: Date.now() - startedAt,
+      browser_exit_code: browser?.exitCode, websocket_state: socket?.readyState, network_requests: network}}));
   console.error(error);
   process.exitCode = 1;
 }).finally(async () => {

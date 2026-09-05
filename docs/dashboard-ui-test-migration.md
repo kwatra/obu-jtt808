@@ -25,11 +25,26 @@ an obsolete helper. It is a coverage map, not evidence of an AWS deployment.
 
 ## Test layers and intentional presentation changes
 
-`tests/dashboard_dom_support.js` supplies a deterministic DOM and clock for
-controller assertions. Its ID lookup rejects IDs absent from the real HTML;
-it does not install compatibility controls or retired application globals.
-Only map rendering/geometry is stubbed in this layer. Real map checks use
-installed Chromium and the actual vendored Leaflet, not this stub.
+`tests/dashboard_dom_support.js` supplies a minimal DOM, controlled clock/timers,
+fake fetch responses and a map-scene stub for isolated controller assertions.
+Its ID lookup rejects IDs absent from the real HTML; it does not install
+compatibility controls or retired application globals. The `queries` and
+`usability` scenarios in `tests/dashboard_controls.js` additionally call
+`stubSnapshots()`, replacing the entire `OperatorConsole.accept` operation with
+recording. They exercise request/control handling, not snapshot acceptance or
+end-to-end rendering. The bus-status scenario instead invokes the real
+render/report methods against the minimal DOM.
+
+`tests/dashboard_unit_support.js` reuses that DOM but runs the actual controller,
+snapshot acceptance and map-scene implementation with fake Leaflet geometry,
+controlled timers and fake fetch. Its deadline spy delegates to the native
+`AbortSignal.timeout`; live tests reject fetch promises with network and abort
+errors and assert loading cleanup, retained data and subsequent poll recovery.
+These are controlled transport-failure tests, not real network failures or a
+wall-clock wait for a 15-second timeout. Real map checks use installed Chromium,
+the actual vendored Leaflet and synthetic HTTP responses, not these DOM/map
+stubs. The focused viewport runner's Python test enables a 500ms delay before
+the fixture receives each dashboard request, while retaining all 23 exact fits.
 
 The three named control scenarios execute independently. The legacy live,
 zoom and viewport entry points also have separate responsibilities; they are
@@ -55,6 +70,21 @@ of moving that endpoint when crossing it. The range input handler in
 crossing behavior. The original exact endpoint expectations remain:
 start crossing yields `(2, 2)` and end crossing yields `(1, 1)`. This is a
 bounded control fix, not a change to the approved visual design.
+
+## Unresolved browser-harness observation
+
+The frozen `a9927bee71c35e61467680533145c642ed28c4d3` audit reported one
+`CDP timeout: Runtime.evaluate` in the broad browser test, followed by a passing
+isolated rerun. Its empty dashboard-request and viewport-checkpoint arrays do
+not establish whether navigation or asset loading had completed. No application
+defect or specific browser/host cause was established.
+
+The follow-up adds bounded failure diagnostics: execution stage, recent CDP
+commands and lifecycle events, fixture HTTP paths, network requests and browser
+exit state. Three consecutive broad-browser runs with these diagnostics each
+completed all 23 viewport scenarios without reproducing the timeout. The cause
+therefore remains unresolved; passing reruns are not evidence it was fixed.
+The existing 15-second CDP deadline and behavioral assertions remain unchanged.
 
 ## Reproduction
 

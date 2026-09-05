@@ -235,11 +235,72 @@ const cardIds = h => h.get("fleet-list").children.map(card => card.dataset.bus);
   assert.equal(h.get("request-error").hidden, true);
   assert.equal(h.app.data.fixture_version, 8);
 
+  h.respond(snapshot([status(first, 0, 12), status(second, 0, 13)], [], trails, 9));
+  await h.app.request({history: true});
+  h.app.chooseMode("playback");
+  h.app.replay.setRange(1, h.app.replay.end);
+  h.app.replay.cursor = h.app.replay.times[1];
+  h.app.animation = 91;
+  const failures = [
+    new TypeError("Synthetic network disconnect"),
+    new DOMException("Synthetic request aborted", "AbortError"),
+  ];
+  for (const [index, error] of failures.entries()) {
+    const retained = {current: h.app.data, history: h.app.history, replay: h.app.replay,
+      range: [h.app.replay.start, h.app.replay.end, h.app.replay.cursor, h.app.animation],
+      reference: JSON.stringify(h.app.scene.reference)};
+    let rejectFetch;
+    h.respond(() => new Promise((_resolve, reject) => { rejectFetch = reject; }));
+    const failedFlight = h.app.request();
+    await h.flush();
+    assert.equal(h.app.busy, true);
+    assert.equal(h.get("sync-now").disabled, true);
+    assert.match(h.get("sync-status").textContent, /Fetching/);
+    assert.equal(h.app.data, retained.current);
+    assert.equal(h.app.history, retained.history);
+    assert.equal(h.timeouts.at(-1).ms, 15000);
+    assert.equal(h.requests.at(-1).options.signal, h.timeouts.at(-1).signal,
+      "fetch receives the exact signal created for its 15000ms deadline");
+    rejectFetch(error);
+    await failedFlight;
+    assert.equal(h.app.busy, false, `${error.name}: loading state is cleared`);
+    assert.equal(h.app.failed, true);
+    assert.equal(h.get("sync-now").disabled, false);
+    assert.equal(h.get("request-error").hidden, false);
+    assert.ok(h.get("request-error-text").textContent.includes(error.message));
+    assert.match(h.get("sync-status").textContent, /Update failed.*previous snapshot retained/);
+    assert.equal(h.app.data, retained.current, "rejected fetch cannot replace current data");
+    assert.equal(h.app.history, retained.history, "rejected fetch cannot replace historical evidence");
+    assert.equal(h.app.replay, retained.replay);
+    assert.deepEqual([h.app.replay.start, h.app.replay.end, h.app.replay.cursor, h.app.animation], retained.range);
+    assert.equal(JSON.stringify(h.app.scene.reference), retained.reference);
+
+    const beforeRecovery = h.requests.length;
+    h.respond(snapshot([status(first, 0, 14 + index)], [], [], 10 + index));
+    pollTimer.callback();
+    await h.app.flight;
+    assert.equal(h.requests.length, beforeRecovery + 1, "the next scheduled poll still runs");
+    assert.equal(h.app.data.fixture_version, 10 + index);
+    assert.equal(h.app.busy, false);
+    assert.equal(h.app.failed, false);
+    assert.equal(h.get("request-error").hidden, true);
+    assert.equal(h.get("sync-now").disabled, false);
+    assert.match(h.get("sync-status").textContent, /Contact updates every 30s.*replay stays fixed/);
+    assert.equal(h.app.history, retained.history, "successful contact recovery keeps history frozen");
+    assert.equal(h.app.replay, retained.replay);
+    assert.deepEqual([h.app.replay.start, h.app.replay.end, h.app.replay.cursor, h.app.animation], retained.range);
+    assert.equal(JSON.stringify(h.app.scene.reference), retained.reference);
+  }
+  assert.equal(h.timeouts.length, h.requests.length);
+  assert.ok(h.timeouts.every(timeout => timeout.ms === 15000));
+  h.requests.forEach((request, index) => assert.equal(request.options.signal, h.timeouts[index].signal));
+
   console.log(JSON.stringify({
     live_cases: [
       "contact-boundary", "latest-fix-validation", "one-second-local-repaint",
       "stable-label-sort", "marker-reuse", "poll-without-viewport-movement",
       "playback-pinning", "selection", "single-flight-latest-intent", "failure-retry",
+      "15000ms-fetch-deadline", "network-rejection", "abort-rejection", "poll-recovery-retains-history",
     ],
     maximum_concurrent_dashboard_requests: h.maximumActive,
   }));
