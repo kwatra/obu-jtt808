@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 from pathlib import Path
 import ssl
@@ -210,6 +211,67 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         finally:
             writer.close()
             await writer.wait_closed()
+        row = self.service.store.connection.execute(
+            """
+            SELECT terminal_id, message_id, valid, accepted, error_code
+            FROM raw_frames
+            ORDER BY id DESC
+            LIMIT 1
+            """
+        ).fetchone()
+        self.assertEqual(
+            tuple(row),
+            ("000000000099", 0x0100, 1, 0, "device_not_allowed"),
+        )
+
+    async def test_wrong_source_is_persisted_and_visible_in_dashboard_log(self):
+        self.service.registry = DeviceRegistry(
+            {
+                TERMINAL_ID: DeviceRecord(
+                    TERMINAL_ID,
+                    AUTH_CODE,
+                    enabled=True,
+                    source_networks=(ipaddress.ip_network("192.0.2.0/24"),),
+                )
+            }
+        )
+        reader, writer = await asyncio.open_connection(
+            "127.0.0.1", self.service.bound_ports["plain"]
+        )
+        try:
+            writer.write(CAPTURED_REGISTRATION)
+            await writer.drain()
+            response = parse_frame(await read_frame(reader))
+            self.assertEqual(response.header.message_id, 0x8100)
+            self.assertEqual(response.body[2], 4)
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+        row = self.service.store.connection.execute(
+            """
+            SELECT peer_ip, terminal_id, message_id, valid, accepted, error_code
+            FROM raw_frames
+            ORDER BY id DESC
+            LIMIT 1
+            """
+        ).fetchone()
+        self.assertEqual(
+            tuple(row),
+            ("127.0.0.1", TERMINAL_ID, 0x0100, 1, 0, "device_not_allowed"),
+        )
+
+        log_url = (
+            f"http://127.0.0.1:{self.service.bound_ports['dashboard']}"
+            "/api/logs?status=rejected&limit=10"
+        )
+        payload = await asyncio.to_thread(
+            lambda: json.loads(urllib.request.urlopen(log_url, timeout=2).read())
+        )
+        self.assertEqual(len(payload["entries"]), 1)
+        self.assertEqual(payload["entries"][0]["terminal_id"], TERMINAL_ID)
+        self.assertEqual(payload["entries"][0]["message_id"], "0x0100")
+        self.assertEqual(payload["entries"][0]["error_code"], "device_not_allowed")
 
     async def test_application_encryption_and_subpackages_are_explicitly_unsupported(self):
         reader, writer = await asyncio.open_connection(

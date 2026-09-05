@@ -37,17 +37,22 @@
 
   <main>
     <section class="filter-panel" aria-label="Dashboard filters">
+      <fieldset class="terminal-filter-group">
+        <legend>Terminals</legend>
+        <div class="terminal-filter-actions">
+          <button id="select-all-terminals" class="secondary" type="button">Select all</button>
+          <button id="deselect-all-terminals" class="secondary" type="button">Deselect all</button>
+        </div>
+        <div id="terminal-filter" role="group" aria-label="Terminal checkboxes" aria-describedby="terminal-filter-help"></div>
+        <small id="terminal-filter-help">Select one or more; no selection shows all terminals.</small>
+      </fieldset>
       <label>
-        <span>Terminal</span>
-        <select id="terminal-filter"><option value="">All terminals</option></select>
-      </label>
-      <label>
-        <span>Time window</span>
+        <span>Time window (IST)</span>
         <select id="range-filter">
           <option value="0.25">Last 15 minutes</option>
           <option value="1">Last hour</option>
-          <option value="6" selected>Last 6 hours</option>
-          <option value="24">Last 24 hours</option>
+          <option value="6">Last 6 hours</option>
+          <option value="24" selected>Last 24 hours</option>
           <option value="168">Last 7 days</option>
           <option value="720">Last 30 days</option>
           <option value="all">All retained data</option>
@@ -55,11 +60,11 @@
         </select>
       </label>
       <label class="custom-time hidden" id="from-wrap">
-        <span>From</span>
+        <span>From (IST)</span>
         <input id="from-filter" type="datetime-local" step="1">
       </label>
       <label class="custom-time hidden" id="to-wrap">
-        <span>To</span>
+        <span>To (IST)</span>
         <input id="to-filter" type="datetime-local" step="1">
       </label>
       <button id="apply-filter" type="button">Apply</button>
@@ -124,7 +129,7 @@
     </section>
 
     <section class="obu-data-card" aria-label="Decoded OBU data">
-      <details class="panel-disclosure" open>
+      <details class="panel-disclosure" id="telemetry-panel">
       <summary class="section-heading">
         <div>
           <p class="eyebrow">DECODED OBU DATA</p>
@@ -173,7 +178,20 @@
       <div class="playback-panel" aria-label="Route playback">
         <div class="playback-controls">
           <button id="play-route" class="play-button" type="button" disabled>▶ Play</button>
-          <input id="route-progress" type="range" min="0" max="0" value="0" aria-label="Route playback position" disabled>
+          <div class="playback-timeline">
+            <input id="route-progress" type="range" min="0" max="0" value="0" aria-label="Route playback position" disabled>
+            <div id="playback-timeline-labels" class="playback-timeline-labels" aria-hidden="true"></div>
+            <div class="playback-range-controls">
+              <label>
+                <span>Playback start</span>
+                <input id="playback-range-start" type="range" min="0" max="0" value="0" aria-label="Playback start" disabled>
+              </label>
+              <label>
+                <span>Playback end</span>
+                <input id="playback-range-end" type="range" min="0" max="0" value="0" aria-label="Playback end" disabled>
+              </label>
+            </div>
+          </div>
         </div>
         <dl class="playback-facts">
           <div><dt>Terminal</dt><dd id="playback-terminal">—</dd></div>

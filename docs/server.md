@@ -89,6 +89,19 @@ as sensitive operational/personal data: restrict filesystem access, encrypt the
 volume, back it up, set retention deliberately, and never attach it to support
 tickets without sanitization.
 
+The durable ingestion log is `raw_frames`, exposed in sanitized form by the
+dashboard's **Advanced** log viewer. Source-CIDR and device authorization are
+evaluated after framing, so a complete bounded frame from a non-allow-listed
+source is retained with `accepted=0` and a short error code such as
+`device_not_allowed`. Accepted frames, checksum/body failures, truncated
+candidates and oversized candidates are retained under the same configured
+bounds. This is not an unbounded packet capture: TCP bytes that never form a
+delimited candidate are counted only within the junk limit, connection and
+rate-limit events remain in structured service logs, and raw bodies or
+authentication material are never written to those service logs.
+Traffic denied by an upstream AWS/network firewall never reaches this process
+and therefore cannot appear in its ingestion log.
+
 ## Configuration
 
 Copy `.env.example` to `.env` and `config/devices.example.json` to
@@ -136,7 +149,8 @@ Important environment settings:
 | `JTT808_DASHBOARD_ENABLED`, `JTT808_DASHBOARD_HOST`, `JTT808_DASHBOARD_PORT` | `false`, `127.0.0.1`, `9110` | Optional read-only operator dashboard; host is enforced as loopback |
 | `JTT808_DASHBOARD_STALE_AFTER`, `JTT808_DASHBOARD_CLOCK_SKEW` | `300`, `300` | GPS-age and receive/GPS skew warning thresholds, seconds |
 | `JTT808_DASHBOARD_ROUTE_GAP` | `300` | Break a GPS-time trail across longer gaps, seconds |
-| `JTT808_DASHBOARD_DEFAULT_HOURS`, `JTT808_DASHBOARD_MAX_LOCATIONS` | `6`, `500` | Initial receive-time window and hard API row ceiling |
+| `JTT808_DASHBOARD_DEFAULT_HOURS`, `JTT808_DASHBOARD_MAX_LOCATIONS` | `24`, `500` | Initial receive-time window and hard API row ceiling |
+| `JTT808_DASHBOARD_GPS_UTC_OFFSETS` | `{}` | Opt-in JSON map of terminal IDs to body-clock UTC offset minutes, used only by the dashboard; see timestamp interpretation below |
 | `JTT808_DASHBOARD_TILE_URL` | empty | Optional HTTPS `{z}/{x}/{y}` tile template; empty keeps external requests disabled |
 | `JTT808_DASHBOARD_TILE_ATTRIBUTION`, `JTT808_DASHBOARD_TILE_ATTRIBUTION_URL` | empty | Required plain-text credit and HTTPS link when tiles are enabled |
 
@@ -160,7 +174,8 @@ python -m jtt808_server
 ```
 
 Open <http://127.0.0.1:9110/>. The same-origin JSON endpoint is
-`GET /api/dashboard`; it accepts one optional 12/20-digit `terminal_id`, a
+`GET /api/dashboard`; it accepts repeated optional 12/20-digit `terminal_id`
+parameters (one remains valid for backward compatibility), a
 `scope` of `window` or `all`, timezone-qualified `from`/`to` receive timestamps,
 a bounded `limit`, and a positive `before_id` pagination cursor. Interactive
 windows cannot exceed 31 days; `scope=all` browses the complete retained history
@@ -203,6 +218,26 @@ The two status cards, decoded-data section, each decoded-data detail card, map,
 and retained-location table use native keyboard-accessible disclosure controls.
 They start expanded and can be collapsed independently without stopping data
 refresh; reopening the map recalculates its viewport size.
+The outer **Telemetry and device details** panel is the deliberate exception:
+it starts collapsed to keep the live map and status summary prominent.
+
+The terminal filter is a scrollable list of native checkboxes with **Select all**
+and **Deselect all** buttons. Checked terminals produce repeated `terminal_id`
+parameters for both dashboard and ingestion-log queries. No checked terminals
+means no terminal filter, so **Deselect all still shows all data**, not an empty
+result. Bus labels are assigned by sorted IDs across the complete terminal list,
+so narrowing the selection does not renumber buses; raw IDs remain alongside the
+checkbox labels and in detailed telemetry/playback views.
+The browser initially selects **Last 24 hours** and initializes the custom inputs
+to the same duration. The API also defaults to 24 hours; an explicit
+`JTT808_DASHBOARD_DEFAULT_HOURS` override still controls API requests that omit
+time bounds, not the browser's explicitly supplied range.
+Displayed calendar timestamps, playback timeline labels and custom From/To
+inputs use **IST (Asia/Kolkata, UTC+05:30)** regardless of the browser's timezone.
+Custom inputs are converted from IST to UTC when constructing API queries.
+The sanitized Advanced JSON event log retains its original UTC-qualified API
+timestamps. Display timezone is independent of the device body-clock correction:
+showing IST does not establish that an OBU encodes IST or remove skew warnings.
 
 Freshness is always based on GPS body time. Out-of-order detection compares GPS
 time in receive order. Timestamp conflicts are derived from distinct persisted
@@ -219,16 +254,82 @@ says `Route unavailable from OBU`; it never infers a route from coordinates,
 history, or undecoded bytes. Trail segments are coloured by speed. The API uses
 the decoded OBU speed when it is valid; only an absent speed is inferred from
 the great-circle distance and GPS-time interval between adjacent fixes, and the
-playback telemetry box clearly labels that source. Playback uses the selected
-terminal, or the terminal with the newest GPS point when `All terminals` is
-selected. Warning markers remain available but are disabled by default; turning
-them on shows stale, clock-skewed, out-of-order, and other flagged fixes.
+playback telemetry box clearly labels that source. Playback animates all selected
+terminals concurrently against one GPS-time axis; no terminal selection means all
+terminals. Deterministic `Bus 1`, `Bus 2`, and subsequent labels keep terminal
+tracks distinguishable while detailed playback data retains the raw terminal IDs.
+The timeline shows start, end, and intermediate time labels, and draggable range
+handles constrain playback without changing the underlying query. Warning markers
+remain available but are disabled by default; turning them on shows stale,
+clock-skewed, out-of-order, and other flagged fixes.
 
 Route number is not a field in the implemented standard `0x0200` location body.
 The current physical Chemito OBU has not supplied it in any decoded message or
 extension. The API and trail model are route-aware for a future explicitly
 decoded OBU field, including changes over time on the same terminal, but raw or
 proprietary values must not be labelled as routes without protocol evidence.
+
+### Timestamp interpretation and the 5.5-hour warning
+
+**Observed source evidence:** the `0x0200` location parser reads six BCD
+(binary-coded decimal) bytes at body offsets 22 through 27 as `YYMMDDhhmmss`.
+BCD stores two decimal digits per byte; those six bytes contain no UTC offset.
+The baseline parser appends `Z` without a timezone conversion
+([`protocol.py:390-409`](https://github.com/kwatra/obu-jtt808/blob/7ac62e044a88c0c7d50800896d846d22ee97f115/jtt808_server/protocol.py#L390-L409)).
+Persistence stores that string unchanged
+([`storage.py:242-259`](https://github.com/kwatra/obu-jtt808/blob/7ac62e044a88c0c7d50800896d846d22ee97f115/jtt808_server/storage.py#L242-L259)).
+The field is called GPS time here, but it is an OBU-reported calendar timestamp,
+not a GNSS week/time-of-week value or a timezone declaration. The wire format
+alone does not establish whether this particular firmware reports UTC or local
+wall time; do not infer a firmware clock configuration from the bus's country.
+
+**Engineering inference:** if a device sends IST wall time (UTC+05:30), labelling
+it `Z` moves the apparent instant 19,800 seconds into the future. For example,
+17:30 IST represents 12:00 UTC, not 17:30 UTC. This exactly explains the reported
+5.5-hour pattern, but is not yet proof of the physical device's setting.
+Browser localization is not the source of this arithmetic: the backend computes
+age and receive delay before JavaScript formats the dates.
+
+**Limits of the evidence:** the committed sanitized location fixture encodes
+`260731123438` at body offsets 22-27, but contains no independent receive
+timestamp or firmware timezone read-back
+([`fixtures.py:28-33`](https://github.com/kwatra/obu-jtt808/blob/7ac62e044a88c0c7d50800896d846d22ee97f115/tests/fixtures.py#L28-L33)).
+Its parser test asserts the existing `Z` convention, not independent UTC truth.
+The simulator deliberately converts even offset-qualified inputs to UTC before
+encoding BCD
+([`client.py:367-369`](https://github.com/kwatra/obu-jtt808/blob/7ac62e044a88c0c7d50800896d846d22ee97f115/jtt808_simulator/client.py#L367-L369)).
+No raw vehicle directory or live database was read for this investigation.
+To confirm the physical cause, obtain a sanitized pair of body timestamp and
+independently synchronized UTC receive time for a fresh fix (not queued replay),
+plus the exact firmware's timezone documentation or approved read-back.
+
+**Opt-in correction:** `JTT808_DASHBOARD_GPS_UTC_OFFSETS` maps individual terminal
+IDs to signed integer offset minutes in the range -840 through 840. An empty map
+preserves all existing interpretation. Only after confirming an individual
+device emits IST, configure its ID with `330`. This synthetic example is not a
+live terminal assignment:
+
+```powershell
+$env:JTT808_DASHBOARD_GPS_UTC_OFFSETS = '{"000000000001":330}'
+```
+
+The dashboard subtracts the configured offset from the stored location clock
+before computing age, receive delay, quality flags, trail times and playback.
+Responses remain UTC-qualified and the browser displays them in IST.
+Detailed telemetry exposes the configured offset, or explicitly labels
+the legacy UTC assumption. A mixed fleet can leave UTC simulator IDs unconfigured.
+Real delay, replay, out-of-order fixes and bad device clocks still trigger the
+existing thresholds; this is not warning suppression.
+
+This is a read-only interpretation of all retained `0x0200` history for that ID.
+It changes neither parser output, raw evidence, stored timestamps, schema,
+deduplication keys, receive-time filters, event logs nor acknowledgements.
+Unverified vendor `0x0FF0` window fields are not corrected by this setting.
+Fixed offsets do not model daylight-saving transitions or a device whose clock
+basis changed during its retained history. Incorrect configuration misstates
+freshness; do not use it to hide unexplained skew. Removing the override restores
+legacy dashboard interpretation without a data migration. No live override,
+deployment, or OBU configuration change is authorized by this example.
 
 ### Map tiles and privacy
 

@@ -50,11 +50,7 @@ class DashboardQueries:
         scope = _one(query, "scope") or "window"
         if scope not in {"window", "all"}:
             raise DashboardQueryError("scope must be window or all")
-        terminal_id = _one(query, "terminal_id") or None
-        if terminal_id is not None and (
-            not terminal_id.isdigit() or len(terminal_id) not in {12, 20}
-        ):
-            raise DashboardQueryError("terminal_id must be 12 or 20 decimal digits")
+        terminal_ids = _terminal_ids(query)
 
         if scope == "all":
             from_time = to_time = None
@@ -91,12 +87,13 @@ class DashboardQueries:
 
         with closing(self._connect()) as connection:
             terminals = self._terminals(connection)
-            if terminal_id and terminal_id not in {item["terminal_id"] for item in terminals}:
+            known_terminal_ids = {item["terminal_id"] for item in terminals}
+            if any(terminal_id not in known_terminal_ids for terminal_id in terminal_ids):
                 raise DashboardQueryError("terminal_id is not present in dashboard data")
-            counts = self._counts(connection, terminal_id, from_time, to_time)
+            counts = self._counts(connection, terminal_ids, from_time, to_time)
             locations, pagination = self._locations(
                 connection,
-                terminal_id,
+                terminal_ids,
                 from_time,
                 to_time,
                 limit,
@@ -107,12 +104,12 @@ class DashboardQueries:
                 locations, gap_seconds=self.config.route_gap_seconds
             )
             latest_observed, latest_valid = self._latest_locations(
-                connection, terminal_id, current
+                connection, terminal_ids, current
             )
-            device_activity = self._device_activity(connection, terminal_id)
-            device_details = self._device_details(connection, terminals, terminal_id)
+            device_activity = self._device_activity(connection, terminal_ids)
+            device_details = self._device_details(connection, terminals, terminal_ids)
             message_breakdown = self._message_breakdown(
-                connection, terminal_id, from_time, to_time
+                connection, terminal_ids, from_time, to_time
             )
 
         ready, ready_detail = readiness()
@@ -142,7 +139,8 @@ class DashboardQueries:
             },
             "filters": {
                 "scope": scope,
-                "terminal_id": terminal_id,
+                "terminal_id": terminal_ids[0] if len(terminal_ids) == 1 else None,
+                "terminal_ids": terminal_ids,
                 "from": _format_time(from_time) if from_time else None,
                 "to": _format_time(to_time) if to_time else None,
                 "limit": limit,
@@ -183,11 +181,7 @@ class DashboardQueries:
 
     def event_log(self, query: dict[str, list[str]]) -> dict[str, Any]:
         """Return a bounded, sanitized raw-format ingestion event stream."""
-        terminal_id = _one(query, "terminal_id") or None
-        if terminal_id is not None and (
-            not terminal_id.isdigit() or len(terminal_id) not in {12, 20}
-        ):
-            raise DashboardQueryError("terminal_id must be 12 or 20 decimal digits")
+        terminal_ids = _terminal_ids(query)
         status = _one(query, "status") or "all"
         if status not in {"all", "accepted", "rejected"}:
             raise DashboardQueryError("status must be all, accepted, or rejected")
@@ -205,9 +199,10 @@ class DashboardQueries:
 
         clauses = ["1 = 1"]
         parameters: list[Any] = []
-        if terminal_id:
-            clauses.append("rf.terminal_id = ?")
-            parameters.append(terminal_id)
+        if terminal_ids:
+            placeholders = ", ".join("?" for _ in terminal_ids)
+            clauses.append(f"rf.terminal_id IN ({placeholders})")
+            parameters.extend(terminal_ids)
         if status == "accepted":
             clauses.append("rf.accepted = 1")
         elif status == "rejected":
@@ -263,7 +258,12 @@ class DashboardQueries:
         ]
         return {
             "entries": entries,
-            "filters": {"terminal_id": terminal_id, "status": status, "limit": limit},
+            "filters": {
+                "terminal_id": terminal_ids[0] if len(terminal_ids) == 1 else None,
+                "terminal_ids": terminal_ids,
+                "status": status,
+                "limit": limit,
+            },
             "pagination": {
                 "has_older": has_older,
                 "next_before_id": entries[-1]["id"] if has_older and entries else None,
@@ -303,7 +303,7 @@ class DashboardQueries:
 
     @staticmethod
     def _where(
-        terminal_id: str | None,
+        terminal_ids: list[str],
         from_time: datetime | None = None,
         to_time: datetime | None = None,
         *,
@@ -311,9 +311,10 @@ class DashboardQueries:
     ) -> tuple[str, list[Any]]:
         clauses: list[str] = []
         parameters: list[Any] = []
-        if terminal_id:
-            clauses.append("terminal_id = ?")
-            parameters.append(terminal_id)
+        if terminal_ids:
+            placeholders = ", ".join("?" for _ in terminal_ids)
+            clauses.append(f"terminal_id IN ({placeholders})")
+            parameters.extend(terminal_ids)
         if from_time:
             clauses.append(f"{time_column} >= ?")
             parameters.append(_database_time(from_time))
@@ -325,11 +326,11 @@ class DashboardQueries:
     def _counts(
         self,
         connection: sqlite3.Connection,
-        terminal_id: str | None,
+        terminal_ids: list[str],
         from_time: datetime | None,
         to_time: datetime | None,
     ) -> dict[str, Any]:
-        where, parameters = self._where(terminal_id, from_time, to_time)
+        where, parameters = self._where(terminal_ids, from_time, to_time)
         row = connection.execute(
             f"""
             SELECT COUNT(*) AS received,
@@ -347,7 +348,7 @@ class DashboardQueries:
             parameters,
         ).fetchone()
         location_where, location_parameters = self._where(
-            terminal_id, from_time, to_time, time_column="first_received_at"
+            terminal_ids, from_time, to_time, time_column="first_received_at"
         )
         conflict_row = connection.execute(
             f"""
@@ -399,15 +400,19 @@ class DashboardQueries:
     def _locations(
         self,
         connection: sqlite3.Connection,
-        terminal_id: str | None,
+        terminal_ids: list[str],
         from_time: datetime | None,
         to_time: datetime | None,
         limit: int,
         now: datetime,
         before_id: int | None,
     ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-        terminal_clause = "terminal_id = ?" if terminal_id else "1 = 1"
-        parameters: list[Any] = [terminal_id] if terminal_id else []
+        terminal_clause = "1 = 1"
+        parameters: list[Any] = []
+        if terminal_ids:
+            placeholders = ", ".join("?" for _ in terminal_ids)
+            terminal_clause = f"terminal_id IN ({placeholders})"
+            parameters.extend(terminal_ids)
         page_clauses: list[str] = []
         if from_time:
             page_clauses.append("first_received_at >= ?")
@@ -453,10 +458,10 @@ class DashboardQueries:
     def _latest_locations(
         self,
         connection: sqlite3.Connection,
-        terminal_id: str | None,
+        terminal_ids: list[str],
         now: datetime,
     ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-        where, parameters = self._where(terminal_id)
+        where, parameters = self._where(terminal_ids)
         latest_query = f"""
             WITH ordered AS (
                 SELECT terminal_id, gps_time, first_received_at, raw_frame_id,
@@ -489,9 +494,9 @@ class DashboardQueries:
 
     @staticmethod
     def _device_activity(
-        connection: sqlite3.Connection, terminal_id: str | None
+        connection: sqlite3.Connection, terminal_ids: list[str]
     ) -> dict[str, str | None]:
-        where, parameters = DashboardQueries._where(terminal_id)
+        where, parameters = DashboardQueries._where(terminal_ids)
         row = connection.execute(
             f"""
             SELECT MAX(received_at) AS last_frame_at,
@@ -508,12 +513,12 @@ class DashboardQueries:
     @staticmethod
     def _message_breakdown(
         connection: sqlite3.Connection,
-        terminal_id: str | None,
+        terminal_ids: list[str],
         from_time: datetime | None,
         to_time: datetime | None,
     ) -> list[dict[str, Any]]:
         where, parameters = DashboardQueries._where(
-            terminal_id, from_time, to_time, time_column="rf.received_at"
+            terminal_ids, from_time, to_time, time_column="rf.received_at"
         )
         rows = connection.execute(
             f"""
@@ -546,11 +551,11 @@ class DashboardQueries:
     def _device_details(
         connection: sqlite3.Connection,
         terminals: list[dict[str, Any]],
-        terminal_id: str | None,
+        selected_terminal_ids: list[str],
     ) -> list[dict[str, Any]]:
         terminal_ids = (
-            [terminal_id]
-            if terminal_id
+            selected_terminal_ids
+            if selected_terminal_ids
             else [item["terminal_id"] for item in terminals]
         )
         details: list[dict[str, Any]] = []
@@ -677,10 +682,14 @@ class DashboardQueries:
 
     def _safe_location(self, row: sqlite3.Row, now: datetime) -> dict[str, Any]:
         parsed = json.loads(row["parsed_json"])
-        gps_time = _parse_time(row["gps_time"], "gps_time")
+        offset_minutes = self.config.gps_utc_offsets.get(row["terminal_id"], 0)
+        offset = timedelta(minutes=offset_minutes)
+        # Ingestion preserves the BCD wall clock with a legacy Z suffix.
+        # Interpret only explicitly configured terminals here, without rewriting evidence.
+        gps_time = _parse_time(row["gps_time"], "gps_time") - offset
         received_at = _parse_time(row["first_received_at"], "received_at")
         previous = row["previous_gps_time"]
-        previous_time = _parse_time(previous, "previous_gps_time") if previous else None
+        previous_time = _parse_time(previous, "previous_gps_time") - offset if previous else None
         latitude = float(row["latitude"])
         longitude = float(row["longitude"])
         receive_delay = (received_at - gps_time).total_seconds()
@@ -698,6 +707,8 @@ class DashboardQueries:
         return {
             "terminal_id": row["terminal_id"],
             "gps_time": _format_time(gps_time),
+            "gps_utc_offset_minutes": offset_minutes,
+            "gps_timezone_configured": row["terminal_id"] in self.config.gps_utc_offsets,
             "received_at": _format_time(received_at),
             "latitude": latitude,
             "longitude": longitude,
@@ -929,6 +940,24 @@ def _one(query: dict[str, list[str]], name: str) -> str:
     if len(values) > 1:
         raise DashboardQueryError(f"{name} may be supplied only once")
     return values[0].strip() if values else ""
+
+
+def _terminal_ids(query: dict[str, list[str]]) -> list[str]:
+    terminal_ids: list[str] = []
+    for value in query.get("terminal_id", []):
+        for terminal_id in value.split(","):
+            terminal_id = terminal_id.strip()
+            if not terminal_id:
+                continue
+            if not terminal_id.isdigit() or len(terminal_id) not in {12, 20}:
+                raise DashboardQueryError(
+                    "terminal_id must be 12 or 20 decimal digits"
+                )
+            if terminal_id not in terminal_ids:
+                terminal_ids.append(terminal_id)
+    if len(terminal_ids) > 100:
+        raise DashboardQueryError("at most 100 terminal_id values may be supplied")
+    return terminal_ids
 
 
 def _parse_time(value: str, name: str) -> datetime:

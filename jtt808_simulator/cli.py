@@ -11,7 +11,19 @@ import sys
 from jtt808_server.observability import configure_logging
 
 from .client import SimulatorError, run_simulator
-from .config import load_simulator_config, with_endpoint_overrides
+from .config import load_simulator_config, with_endpoint_overrides, with_linear_route
+
+
+def _location(value: str) -> tuple[float, float]:
+    parts = value.split(",")
+    if len(parts) != 2:
+        raise argparse.ArgumentTypeError("location must be LATITUDE,LONGITUDE")
+    try:
+        return float(parts[0]), float(parts[1])
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "location must contain numeric LATITUDE,LONGITUDE"
+        ) from exc
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -22,6 +34,18 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--host", help="override server.host")
     parser.add_argument("--port", type=int, help="override server.port")
     parser.add_argument("--transport", choices=("plain", "tls"), help="override server.transport")
+    parser.add_argument(
+        "--start-location",
+        type=_location,
+        metavar="LATITUDE,LONGITUDE",
+        help="first point of a 10-point synthetic linear route",
+    )
+    parser.add_argument(
+        "--end-location",
+        type=_location,
+        metavar="LATITUDE,LONGITUDE",
+        help="last point of a 10-point synthetic linear route",
+    )
     parser.add_argument(
         "--check-config",
         action="store_true",
@@ -36,6 +60,11 @@ def main(argv: list[str] | None = None) -> int:
         config = load_simulator_config(args.config)
         config = with_endpoint_overrides(
             config, host=args.host, port=args.port, transport=args.transport
+        )
+        config = with_linear_route(
+            config,
+            start=args.start_location,
+            end=args.end_location,
         )
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"simulator configuration error: {exc}", file=sys.stderr)

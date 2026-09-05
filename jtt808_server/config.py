@@ -52,11 +52,12 @@ class DashboardConfig:
     stale_after_seconds: int = 300
     clock_skew_seconds: int = 300
     route_gap_seconds: int = 300
-    default_history_hours: int = 6
+    default_history_hours: int = 24
     max_locations: int = 500
     tile_url: str = ""
     tile_attribution: str = ""
     tile_attribution_url: str = ""
+    gps_utc_offsets: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -204,7 +205,8 @@ class ServerConfig:
             stale_after_seconds=int(value("JTT808_DASHBOARD_STALE_AFTER", 300)),
             clock_skew_seconds=int(value("JTT808_DASHBOARD_CLOCK_SKEW", 300)),
             route_gap_seconds=int(value("JTT808_DASHBOARD_ROUTE_GAP", 300)),
-            default_history_hours=int(value("JTT808_DASHBOARD_DEFAULT_HOURS", 6)),
+            default_history_hours=int(value("JTT808_DASHBOARD_DEFAULT_HOURS", 24)),
+            gps_utc_offsets=json.loads(value("JTT808_DASHBOARD_GPS_UTC_OFFSETS", "{}")),
             max_locations=int(value("JTT808_DASHBOARD_MAX_LOCATIONS", 500)),
             tile_url=str(value("JTT808_DASHBOARD_TILE_URL", "")),
             tile_attribution=str(value("JTT808_DASHBOARD_TILE_ATTRIBUTION", "")),
@@ -233,6 +235,20 @@ class ServerConfig:
         return config
 
     def validate(self) -> None:
+        offsets = self.dashboard.gps_utc_offsets
+        if not isinstance(offsets, dict) or any(
+            not isinstance(terminal_id, str)
+            or not terminal_id.isascii()
+            or not terminal_id.isdigit()
+            or len(terminal_id) not in {12, 20}
+            or type(offset) is not int
+            or not -840 <= offset <= 840
+            for terminal_id, offset in offsets.items()
+        ):
+            raise ValueError(
+                "dashboard GPS UTC offsets must map 12/20-digit terminal IDs "
+                "to integer minutes between -840 and 840"
+            )
         if not self.plain.enabled and not self.tls.enabled:
             raise ValueError("at least one JT/T 808 listener must be enabled")
         for listener_name, listener in (("plain", self.plain), ("metrics", self.metrics)):

@@ -6,15 +6,20 @@ const state = {
   routeLayer: null,
   markerLayer: null,
   warningMarkerLayer: null,
-  busMarker: null,
-  animationPoints: [],
+  busMarkers: new Map(),
+  busLabels: new Map(),
+  playbackTracks: new Map(),
+  playbackTimes: [],
   playbackIndex: 0,
+  playbackRangeStart: 0,
+  playbackRangeEnd: 0,
   playbackTimer: null,
   showWarningDots: false,
   autoRefresh: null,
   terminal: "",
   tileUrl: "",
   loading: false,
+  pendingFilterReset: false,
   currentBeforeId: null,
   newerCursors: [],
   logBeforeId: null,
@@ -22,20 +27,35 @@ const state = {
 };
 
 const byId = (id) => document.getElementById(id);
+const DISPLAY_TIME_ZONE = "Asia/Kolkata";
+
+function selectedTerminalIds() {
+  return [...byId("terminal-filter").querySelectorAll('input[type="checkbox"]:checked')]
+    .map((checkbox) => checkbox.value)
+    .filter(Boolean);
+}
+
+function setAllTerminals(checked) {
+  byId("terminal-filter").querySelectorAll('input[type="checkbox"]').forEach((checkbox) => {
+    checkbox.checked = checked;
+  });
+  return loadDashboard({ reset: true });
+}
 
 function isoForInput(date) {
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
-  return local.toISOString().slice(0, 19);
+  const ist = new Date(date.getTime() + 330 * 60000);
+  return ist.toISOString().slice(0, 19);
 }
 
 function formatDate(value) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat("en-IN", {
     dateStyle: "medium",
     timeStyle: "medium",
-  }).format(date);
+    timeZone: DISPLAY_TIME_ZONE,
+  }).format(date) + " IST";
 }
 
 function formatAge(seconds) {
@@ -63,8 +83,7 @@ function setText(id, value) {
 
 function queryParameters(beforeId) {
   const params = new URLSearchParams();
-  const terminal = byId("terminal-filter").value;
-  if (terminal) params.set("terminal_id", terminal);
+  selectedTerminalIds().forEach((terminalId) => params.append("terminal_id", terminalId));
   const range = byId("range-filter").value;
   if (range === "all") {
     params.set("scope", "all");
@@ -75,8 +94,8 @@ function queryParameters(beforeId) {
     from = null;
     to = null;
   } else if (range === "custom") {
-    from = new Date(byId("from-filter").value);
-    to = new Date(byId("to-filter").value);
+    from = new Date(`${byId("from-filter").value}+05:30`);
+    to = new Date(`${byId("to-filter").value}+05:30`);
   } else {
     to = new Date();
     from = new Date(to.getTime() - Number(range) * 3600000);
@@ -89,7 +108,10 @@ function queryParameters(beforeId) {
 }
 
 async function loadDashboard(options = {}) {
-  if (state.loading) return;
+  if (state.loading) {
+    if (options.reset) state.pendingFilterReset = true;
+    return;
+  }
   if (options.reset) {
     state.currentBeforeId = null;
     state.newerCursors = [];
@@ -105,7 +127,7 @@ async function loadDashboard(options = {}) {
     });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || `Dashboard request failed (${response.status})`);
-    render(payload);
+    if (!state.pendingFilterReset) render(payload);
   } catch (error) {
     const banner = byId("error-banner");
     banner.textContent = error instanceof Error ? error.message : "Dashboard request failed";
@@ -114,6 +136,10 @@ async function loadDashboard(options = {}) {
   } finally {
     button.disabled = false;
     state.loading = false;
+    if (state.pendingFilterReset) {
+      state.pendingFilterReset = false;
+      loadDashboard({ reset: true });
+    }
   }
 }
 
@@ -126,8 +152,7 @@ async function loadLogs(options = {}) {
     status: byId("log-status-filter").value,
     limit: byId("log-limit-filter").value,
   });
-  const terminal = byId("terminal-filter").value;
-  if (terminal) params.set("terminal_id", terminal);
+  selectedTerminalIds().forEach((terminalId) => params.append("terminal_id", terminalId));
   if (state.logBeforeId) params.set("before_id", String(state.logBeforeId));
   const errorBanner = byId("log-error");
   errorBanner.classList.add("hidden");
@@ -161,12 +186,14 @@ function openLogViewer() {
 function render(data) {
   setServerState(data.server.ready, data.server.ready ? "Server ready" : "Server not ready");
   setText("updated-label", `Updated ${formatDate(data.generated_at)}`);
-  updateTerminals(data.terminals, data.filters.terminal_id || "");
+  const selectedTerminals = data.filters.terminal_ids
+    || (data.filters.terminal_id ? [data.filters.terminal_id] : []);
+  updateTerminals(data.terminals, selectedTerminals);
   renderLatest(data.latest_valid_location, data.latest_observed_location, data.thresholds);
   renderActivity(data.device_activity, data.connections);
   renderCounts(data.counts, data.connections);
   renderDecodedObuData(data.latest_valid_location, data.device_details, data.message_breakdown);
-  renderMap(data.locations, data.trails, data.map, data.filters.terminal_id || "");
+  renderMap(data.locations, data.trails, data.map, selectedTerminals, data.terminals);
   renderTable(data.locations, data.counts.locations, data.pagination);
 }
 
@@ -177,19 +204,27 @@ function setServerState(ready, label) {
 }
 
 function updateTerminals(terminals, selected) {
-  const select = byId("terminal-filter");
-  const signature = terminals.map((item) => item.terminal_id).join("|");
-  if (select.dataset.signature !== signature) {
-    while (select.options.length > 1) select.remove(1);
-    terminals.forEach((item) => {
-      const option = document.createElement("option");
-      option.value = item.terminal_id;
-      option.textContent = item.terminal_id;
-      select.appendChild(option);
+  const container = byId("terminal-filter");
+  const labels = assignBusLabels(terminals);
+  const signature = [...labels.keys()].join("|");
+  if (container.dataset.signature !== signature) {
+    container.replaceChildren();
+    labels.forEach((busLabel, terminalId) => {
+      const label = document.createElement("label");
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.value = terminalId;
+      const text = document.createElement("span");
+      text.textContent = `${busLabel} · ${terminalId}`;
+      label.append(checkbox, text);
+      container.appendChild(label);
     });
-    select.dataset.signature = signature;
+    container.dataset.signature = signature;
   }
-  select.value = selected;
+  const selectedSet = new Set(selected);
+  container.querySelectorAll('input[type="checkbox"]').forEach((checkbox) => {
+    checkbox.checked = selectedSet.has(checkbox.value);
+  });
 }
 
 function renderLatest(location, observed, thresholds) {
@@ -284,6 +319,10 @@ function renderDecodedObuData(location, devices, messages) {
   const telemetry = byId("telemetry-details");
   telemetry.replaceChildren();
   if (location) {
+    appendDetail(telemetry, "Terminal ID", location.terminal_id);
+    appendDetail(telemetry, "Body-clock UTC offset", location.gps_timezone_configured
+      ? `${location.gps_utc_offset_minutes} minutes (configured; dashboard only)`
+      : "0 minutes (legacy UTC assumption; not verified)");
     appendDetail(telemetry, "Route number", location.route_number || "Unavailable from OBU");
     appendDetail(telemetry, "Altitude", displayNumber(location.altitude_m, 0, " m"));
     appendDetail(telemetry, "Ignition / ACC", location.acc_on ? "On" : "Off");
@@ -357,13 +396,11 @@ function toggleWarningDots() {
   if (!state.showWarningDots && visible) state.map.removeLayer(state.warningMarkerLayer);
 }
 
-function renderMap(locations, trails, mapConfig, selectedTerminal) {
+function renderMap(locations, trails, mapConfig, selectedTerminals, terminals) {
   ensureMap();
   stopPlayback();
-  if (state.busMarker) {
-    state.map.removeLayer(state.busMarker);
-    state.busMarker = null;
-  }
+  state.busMarkers.forEach((marker) => state.map.removeLayer(marker));
+  state.busMarkers.clear();
   state.markerLayer.clearLayers();
   state.warningMarkerLayer.clearLayers();
   if (state.routeLayer) state.map.removeLayer(state.routeLayer);
@@ -402,6 +439,7 @@ function renderMap(locations, trails, mapConfig, selectedTerminal) {
   }
 
   const usable = locations.filter((item) => !(item.latitude === 0 && item.longitude === 0));
+  state.busLabels = assignBusLabels(terminals);
   const points = usable.map((item) => [item.latitude, item.longitude]);
   state.routeLayer = L.layerGroup().addTo(state.map);
   const routeNumbers = [...new Set(trails.map((trail) => trail.route_number).filter(Boolean))];
@@ -427,7 +465,7 @@ function renderMap(locations, trails, mapConfig, selectedTerminal) {
       }
     }
   });
-  preparePlayback(trails, selectedTerminal);
+  preparePlayback(trails, selectedTerminals);
   usable.forEach((item, index) => {
     const warning = Object.values(item.flags).some(Boolean);
     const marker = L.circleMarker([item.latitude, item.longitude], {
@@ -439,7 +477,8 @@ function renderMap(locations, trails, mapConfig, selectedTerminal) {
     });
     const popup = document.createElement("div");
     const strong = document.createElement("strong");
-    strong.textContent = formatDate(item.gps_time);
+    const busLabel = state.busLabels.get(item.terminal_id);
+    strong.textContent = `${busLabel || "Bus"} · ${formatDate(item.gps_time)}`;
     popup.append(strong, document.createElement("br"));
     popup.append(document.createTextNode(`${item.speed_kph.toFixed(1)} km/h · ${item.direction_degrees}°`));
     if (item.route_number) {
@@ -448,10 +487,47 @@ function renderMap(locations, trails, mapConfig, selectedTerminal) {
     marker.bindPopup(popup);
     marker.addTo(warning ? state.warningMarkerLayer : state.markerLayer);
   });
+  latestLocationByTerminal(usable).forEach((item, terminalId) => {
+    const label = document.createElement("span");
+    label.className = "bus-location-label";
+    label.textContent = state.busLabels.get(terminalId) || "Bus";
+    L.marker([item.latitude, item.longitude], {
+      zIndexOffset: 900,
+      icon: L.divIcon({
+        className: "bus-location-label-wrap",
+        html: label,
+        iconSize: [54, 26],
+        iconAnchor: [27, 13],
+      }),
+    }).addTo(state.markerLayer);
+  });
   toggleWarningDots();
   if (points.length) state.map.fitBounds(L.latLngBounds(points).pad(0.15), { maxZoom: 16 });
   else state.map.setView([20.5937, 78.9629], 4);
   window.setTimeout(() => state.map.invalidateSize(), 0);
+}
+
+function assignBusLabels(locations) {
+  const terminalIds = [...new Set(
+    locations
+      .map((item) => typeof item === "string" ? item : item.terminal_id)
+      .filter(Boolean),
+  )].sort();
+  return new Map(terminalIds.map((terminalId, index) => [
+    terminalId,
+    `Bus ${index + 1}`,
+  ]));
+}
+
+function latestLocationByTerminal(locations) {
+  const latest = new Map();
+  locations.forEach((item) => {
+    const current = latest.get(item.terminal_id);
+    if (!current || new Date(item.received_at) > new Date(current.received_at)) {
+      latest.set(item.terminal_id, item);
+    }
+  });
+  return latest;
 }
 
 function speedColor(speedKph) {
@@ -461,63 +537,225 @@ function speedColor(speedKph) {
   return "#c45316";
 }
 
-function preparePlayback(trails, selectedTerminal) {
-  const allPoints = trails.flatMap((trail) => trail.points.map((point) => ({
-    ...point,
-    terminal_id: trail.terminal_id,
-    route_number: point.route_number || trail.route_number,
-  })));
-  let terminal = selectedTerminal;
-  if (!terminal && allPoints.length) {
-    terminal = [...allPoints].sort((first, second) =>
-      new Date(second.gps_time) - new Date(first.gps_time))[0].terminal_id;
+function buildPlaybackTracks(trails, selectedTerminals) {
+  const selected = new Set(selectedTerminals);
+  const tracks = new Map();
+  trails.forEach((trail) => {
+    if (selected.size && !selected.has(trail.terminal_id)) return;
+    if (!tracks.has(trail.terminal_id)) tracks.set(trail.terminal_id, []);
+    const segment = trail.points
+      .map((point) => ({
+        ...point,
+        terminal_id: trail.terminal_id,
+        route_number: point.route_number || trail.route_number,
+      }))
+      .sort((first, second) => new Date(first.gps_time) - new Date(second.gps_time));
+    if (segment.length) tracks.get(trail.terminal_id).push(segment);
+  });
+  tracks.forEach((segments) => {
+    segments.sort((first, second) =>
+      new Date(first[0].gps_time) - new Date(second[0].gps_time));
+  });
+  return tracks;
+}
+
+function buildPlaybackTimes(tracks) {
+  return [...new Set(
+    [...tracks.values()].flatMap((segments) =>
+      segments.flatMap((points) =>
+        points.map((point) => new Date(point.gps_time).getTime()).filter(Number.isFinite))),
+  )].sort((first, second) => first - second);
+}
+
+function positionWithinSegment(points, timeMs) {
+  if (!points.length || timeMs < new Date(points[0].gps_time).getTime()) return null;
+  const last = points[points.length - 1];
+  if (timeMs >= new Date(last.gps_time).getTime()) return { ...last };
+  for (let index = 1; index < points.length; index += 1) {
+    const upper = points[index];
+    const upperTime = new Date(upper.gps_time).getTime();
+    if (timeMs > upperTime) continue;
+    if (timeMs === upperTime) return { ...upper };
+    const lower = points[index - 1];
+    const lowerTime = new Date(lower.gps_time).getTime();
+    const ratio = upperTime === lowerTime ? 0 : (timeMs - lowerTime) / (upperTime - lowerTime);
+    return {
+      ...lower,
+      gps_time: new Date(timeMs).toISOString(),
+      latitude: lower.latitude + (upper.latitude - lower.latitude) * ratio,
+      longitude: lower.longitude + (upper.longitude - lower.longitude) * ratio,
+    };
   }
-  const seen = new Set();
-  state.animationPoints = allPoints
-    .filter((point) => point.terminal_id === terminal)
-    .sort((first, second) => new Date(first.gps_time) - new Date(second.gps_time))
-    .filter((point) => {
-      const identity = `${point.gps_time}|${point.latitude}|${point.longitude}`;
-      if (seen.has(identity)) return false;
-      seen.add(identity);
-      return true;
-    });
+  return { ...last };
+}
+
+function positionAtTime(segments, timeMs) {
+  let latest = null;
+  for (const points of segments) {
+    const startTime = new Date(points[0].gps_time).getTime();
+    if (timeMs < startTime) break;
+    const endTime = new Date(points[points.length - 1].gps_time).getTime();
+    if (timeMs <= endTime) return positionWithinSegment(points, timeMs);
+    latest = { ...points[points.length - 1] };
+  }
+  return latest;
+}
+
+function positionsForPlaybackTime(tracks, timeMs) {
+  const positions = new Map();
+  tracks.forEach((segments, terminalId) => {
+    const point = positionAtTime(segments, timeMs);
+    if (point) positions.set(terminalId, point);
+  });
+  return positions;
+}
+
+function timelineTickTimes(times, startIndex, endIndex, maximumTicks = 5) {
+  if (!times.length || endIndex < startIndex) return [];
+  const count = Math.min(maximumTicks, endIndex - startIndex + 1);
+  if (count === 1) return [times[startIndex]];
+  return [...new Set(Array.from({ length: count }, (_unused, index) => {
+    const ratio = index / (count - 1);
+    return times[Math.round(startIndex + (endIndex - startIndex) * ratio)];
+  }))];
+}
+
+function clampPlaybackRange(startIndex, endIndex, changed, maximumIndex) {
+  let start = Math.max(0, Math.min(maximumIndex, startIndex));
+  let end = Math.max(0, Math.min(maximumIndex, endIndex));
+  if (start > end && changed === "start") end = start;
+  if (start > end && changed === "end") start = end;
+  return { start, end };
+}
+
+function preparePlayback(trails, selectedTerminals) {
+  state.playbackTracks = buildPlaybackTracks(trails, selectedTerminals);
+  state.playbackTimes = buildPlaybackTimes(state.playbackTracks);
   state.playbackIndex = 0;
+  state.playbackRangeStart = 0;
+  state.playbackRangeEnd = Math.max(0, state.playbackTimes.length - 1);
   const progress = byId("route-progress");
-  progress.max = String(Math.max(0, state.animationPoints.length - 1));
+  const rangeStart = byId("playback-range-start");
+  const rangeEnd = byId("playback-range-end");
+  [progress, rangeStart, rangeEnd].forEach((control) => {
+    control.min = "0";
+    control.max = String(state.playbackRangeEnd);
+  });
   progress.value = "0";
-  progress.disabled = state.animationPoints.length < 2;
-  byId("play-route").disabled = state.animationPoints.length < 2;
-  if (state.animationPoints.length) renderPlaybackPoint(0);
+  rangeStart.value = "0";
+  rangeEnd.value = String(state.playbackRangeEnd);
+  const disabled = state.playbackTimes.length < 2;
+  progress.disabled = disabled;
+  rangeStart.disabled = disabled;
+  rangeEnd.disabled = disabled;
+  byId("play-route").disabled = disabled;
+  renderTimelineLabels();
+  if (state.playbackTimes.length) renderPlaybackFrame(0);
   else clearPlaybackFacts();
 }
 
-function renderPlaybackPoint(index) {
-  const point = state.animationPoints[index];
-  if (!point) return;
+function renderPlaybackFrame(index) {
+  const timeMs = state.playbackTimes[index];
+  if (!Number.isFinite(timeMs)) return;
   state.playbackIndex = index;
   byId("route-progress").value = String(index);
-  const position = [point.latitude, point.longitude];
-  if (!state.busMarker) {
+  const positions = positionsForPlaybackTime(state.playbackTracks, timeMs);
+  state.busMarkers.forEach((marker, terminalId) => {
+    if (!positions.has(terminalId)) {
+      state.map.removeLayer(marker);
+      state.busMarkers.delete(terminalId);
+    }
+  });
+  positions.forEach((point, terminalId) => {
+    const position = [point.latitude, point.longitude];
+    const existing = state.busMarkers.get(terminalId);
+    if (existing) {
+      existing.setLatLng(position);
+      return;
+    }
     const bus = document.createElement("span");
     bus.className = "bus-marker";
-    bus.textContent = "BUS";
-    state.busMarker = L.marker(position, {
+    bus.textContent = state.busLabels.get(terminalId) || "BUS";
+    const marker = L.marker(position, {
       zIndexOffset: 1000,
       icon: L.divIcon({ className: "bus-marker-wrap", html: bus, iconSize: [38, 30], iconAnchor: [19, 15] }),
     }).addTo(state.map);
-  } else {
-    state.busMarker.setLatLng(position);
+    state.busMarkers.set(terminalId, marker);
+  });
+  renderPlaybackFacts(positions, timeMs);
+}
+
+function renderPlaybackFacts(positions, timeMs) {
+  const points = [...positions.entries()].sort(([first], [second]) => first.localeCompare(second));
+  const labelled = (formatter) => points
+    .map(([terminalId, point]) => `${state.busLabels.get(terminalId) || "Bus"} ${formatter(point)}`)
+    .join(" · ");
+  setText("playback-terminal", points.length
+    ? points.map(([terminalId]) => `${state.busLabels.get(terminalId) || "Bus"} · ${terminalId}`).join(" · ")
+    : "—");
+  setText("playback-gps-time", formatDate(new Date(timeMs).toISOString()));
+  setText("playback-received-time", labelled((point) => formatDate(point.received_at)) || "—");
+  setText("playback-speed", labelled((point) => Number.isFinite(point.speed_kph)
+    ? `${point.speed_kph.toFixed(1)} km/h`
+    : "unavailable") || "—");
+  setText("playback-direction", labelled((point) => Number.isFinite(point.direction_degrees)
+    ? `${point.direction_degrees}°`
+    : "unavailable") || "—");
+  setText("playback-route", labelled((point) => point.route_number || "route unavailable") || "—");
+  setText("playback-coordinates", labelled((point) =>
+    `${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)}`) || "—");
+}
+
+function formatTimelineTick(timeMs, spanMs) {
+  const options = spanMs >= 86400000
+    ? { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }
+    : { hour: "2-digit", minute: "2-digit", second: "2-digit" };
+  return new Intl.DateTimeFormat("en-IN", {
+    ...options, timeZone: DISPLAY_TIME_ZONE,
+  }).format(new Date(timeMs)) + " IST";
+}
+
+function renderTimelineLabels() {
+  const container = byId("playback-timeline-labels");
+  container.replaceChildren();
+  const ticks = timelineTickTimes(
+    state.playbackTimes,
+    state.playbackRangeStart,
+    state.playbackRangeEnd,
+  );
+  if (!ticks.length) return;
+  const startTime = state.playbackTimes[state.playbackRangeStart];
+  const endTime = state.playbackTimes[state.playbackRangeEnd];
+  const span = endTime - startTime;
+  ticks.forEach((timeMs) => {
+    const label = document.createElement("span");
+    label.textContent = formatTimelineTick(timeMs, span);
+    label.style.left = `${span ? ((timeMs - startTime) / span) * 100 : 0}%`;
+    container.appendChild(label);
+  });
+}
+
+function updatePlaybackRange(changed) {
+  stopPlayback();
+  const maximumIndex = Math.max(0, state.playbackTimes.length - 1);
+  const range = clampPlaybackRange(
+    Number(byId("playback-range-start").value),
+    Number(byId("playback-range-end").value),
+    changed,
+    maximumIndex,
+  );
+  state.playbackRangeStart = range.start;
+  state.playbackRangeEnd = range.end;
+  byId("playback-range-start").value = String(range.start);
+  byId("playback-range-end").value = String(range.end);
+  const progress = byId("route-progress");
+  progress.min = String(range.start);
+  progress.max = String(range.end);
+  byId("play-route").disabled = range.start >= range.end;
+  if (state.playbackIndex < range.start || state.playbackIndex > range.end) {
+    renderPlaybackFrame(range.start);
   }
-  setText("playback-terminal", point.terminal_id || "—");
-  setText("playback-gps-time", formatDate(point.gps_time));
-  setText("playback-received-time", formatDate(point.received_at));
-  setText("playback-speed", Number.isFinite(point.speed_kph)
-    ? `${point.speed_kph.toFixed(1)} km/h · ${point.speed_source === "obu" ? "OBU" : "inferred"}`
-    : "Unavailable");
-  setText("playback-direction", Number.isFinite(point.direction_degrees) ? `${point.direction_degrees}°` : "Unavailable");
-  setText("playback-route", point.route_number || "Unavailable from OBU");
-  setText("playback-coordinates", `${point.latitude.toFixed(6)}, ${point.longitude.toFixed(6)}`);
+  renderTimelineLabels();
 }
 
 function clearPlaybackFacts() {
@@ -537,14 +775,18 @@ function togglePlayback() {
     stopPlayback();
     return;
   }
-  if (state.playbackIndex >= state.animationPoints.length - 1) renderPlaybackPoint(0);
-  const interval = Math.max(100, Math.min(700, 30000 / state.animationPoints.length));
+  if (state.playbackIndex < state.playbackRangeStart
+      || state.playbackIndex >= state.playbackRangeEnd) {
+    renderPlaybackFrame(state.playbackRangeStart);
+  }
+  const frameCount = state.playbackRangeEnd - state.playbackRangeStart + 1;
+  const interval = Math.max(100, Math.min(700, 30000 / frameCount));
   state.playbackTimer = window.setInterval(() => {
-    if (state.playbackIndex >= state.animationPoints.length - 1) {
+    if (state.playbackIndex >= state.playbackRangeEnd) {
       stopPlayback();
       return;
     }
-    renderPlaybackPoint(state.playbackIndex + 1);
+    renderPlaybackFrame(state.playbackIndex + 1);
   }, interval);
   byId("play-route").textContent = "❚❚ Pause";
 }
@@ -618,14 +860,16 @@ function toggleCustomRange() {
 document.addEventListener("DOMContentLoaded", () => {
   const now = new Date();
   byId("to-filter").value = isoForInput(now);
-  byId("from-filter").value = isoForInput(new Date(now.getTime() - 6 * 3600000));
+  byId("from-filter").value = isoForInput(new Date(now.getTime() - 24 * 3600000));
   byId("range-filter").addEventListener("change", toggleCustomRange);
   byId("warning-dots-toggle").addEventListener("change", toggleWarningDots);
   byId("play-route").addEventListener("click", togglePlayback);
   byId("route-progress").addEventListener("input", (event) => {
     stopPlayback();
-    renderPlaybackPoint(Number(event.currentTarget.value));
+    renderPlaybackFrame(Number(event.currentTarget.value));
   });
+  byId("playback-range-start").addEventListener("input", () => updatePlaybackRange("start"));
+  byId("playback-range-end").addEventListener("input", () => updatePlaybackRange("end"));
   byId("map-panel").addEventListener("toggle", (event) => {
     if (event.currentTarget.open && state.map) {
       window.setTimeout(() => state.map.invalidateSize(), 0);
@@ -643,6 +887,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (event.target === byId("log-viewer")) byId("log-viewer").close();
   });
   byId("terminal-filter").addEventListener("change", () => loadDashboard({ reset: true }));
+  byId("select-all-terminals").addEventListener("click", () => setAllTerminals(true));
+  byId("deselect-all-terminals").addEventListener("click", () => setAllTerminals(false));
   byId("older-page").addEventListener("click", () => {
     const next = Number(byId("older-page").dataset.beforeId);
     if (!next) return;

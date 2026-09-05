@@ -122,7 +122,34 @@ Command-line `--host`, `--port`, and `--transport` override only the endpoint,
 which is useful in containers. Unknown JSON keys are rejected so misspellings
 cannot silently change a test.
 
+### Ten-point route between custom locations
+
+Supply both route endpoints as `LATITUDE,LONGITUDE`:
+
+```powershell
+python -m jtt808_simulator `
+  --config config\simulator.json `
+  --start-location "12.963634,77.738725" `
+  --end-location "12.960048827348318,77.7408327457949"
+```
+
+The endpoints are included and eight points are linearly interpolated between
+them. This route override selects synthetic finite traffic, one session, exactly
+10 locations and no replay. The configured location interval and timestamp step
+still apply. Either supply both endpoint arguments or neither. Endpoint
+coordinates must use valid latitude and longitude ranges.
+
 ### Deterministic replay/dedup exercise
+
+Synthetic body timestamps are encoded as UTC, including when `traffic.start_time`
+has an explicit offset: `2026-08-27T17:30:00+05:30` produces BCD wall-clock digits
+for `2026-08-27T12:00:00Z`. An IST-qualified input therefore does not simulate a
+device that puts IST wall time on the wire. Leave synthetic simulator IDs out of
+`JTT808_DASHBOARD_GPS_UTC_OFFSETS`; applying `330` to UTC traffic would make the
+dashboard fix appear 5.5 hours too old. Capture replay retains the captured body
+digits and needs independent evidence of the original device's clock basis.
+See [dashboard timestamp interpretation](server.md#timestamp-interpretation-and-the-55-hour-warning)
+for the opt-in read-only correction and its evidence limits.
 
 Set:
 

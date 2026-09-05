@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -215,6 +216,52 @@ def with_endpoint_overrides(
             host=config.endpoint.host if host is None else host,
             port=config.endpoint.port if port is None else port,
             transport=config.endpoint.transport if transport is None else transport,
+        ),
+    )
+    updated.validate()
+    return updated
+
+
+def with_linear_route(
+    config: SimulatorConfig,
+    *,
+    start: tuple[float, float] | None,
+    end: tuple[float, float] | None,
+) -> SimulatorConfig:
+    if start is None and end is None:
+        return config
+    if start is None or end is None:
+        raise ValueError("--start-location and --end-location must be supplied together")
+
+    start_latitude, start_longitude = start
+    end_latitude, end_longitude = end
+    for name, latitude, longitude in (
+        ("start", start_latitude, start_longitude),
+        ("end", end_latitude, end_longitude),
+    ):
+        if (
+            not math.isfinite(latitude)
+            or not math.isfinite(longitude)
+            or not -90 <= latitude <= 90
+            or not -180 <= longitude <= 180
+        ):
+            raise ValueError(f"{name} location is outside valid latitude/longitude ranges")
+
+    point_count = 10
+    intervals = point_count - 1
+    updated = replace(
+        config,
+        traffic=replace(
+            config.traffic,
+            location_source="synthetic",
+            location_count=point_count,
+            continuous=False,
+            sessions=1,
+            replay_each_location=0,
+            latitude=start_latitude,
+            longitude=start_longitude,
+            latitude_step=(end_latitude - start_latitude) / intervals,
+            longitude_step=(end_longitude - start_longitude) / intervals,
         ),
     )
     updated.validate()

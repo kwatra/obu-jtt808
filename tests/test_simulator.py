@@ -30,7 +30,9 @@ from jtt808_simulator.config import (
     TerminalConfig,
     TrafficConfig,
     load_simulator_config,
+    with_linear_route,
 )
+from jtt808_simulator.cli import main as simulator_main
 from tests.fixtures import AUTH_CODE, CAPTURED_LOCATION, TERMINAL_ID, generate_test_pki
 
 
@@ -124,6 +126,76 @@ class SimulatorConfigTests(unittest.TestCase):
                     ca_file="ca.crt", client_certificate_file="client.crt"
                 ),
             ).validate()
+
+    def test_linear_route_has_ten_inclusive_points(self):
+        config = SimulatorConfig(
+            traffic=TrafficConfig(
+                location_source="capture",
+                capture_path="unused.Log",
+                continuous=True,
+                sessions=3,
+                replay_each_location=2,
+            )
+        )
+        updated = with_linear_route(
+            config,
+            start=(12.963634, 77.738725),
+            end=(12.960048827348318, 77.7408327457949),
+        )
+
+        self.assertEqual(updated.traffic.location_source, "synthetic")
+        self.assertEqual(updated.traffic.location_count, 10)
+        self.assertFalse(updated.traffic.continuous)
+        self.assertEqual(updated.traffic.sessions, 1)
+        self.assertEqual(updated.traffic.replay_each_location, 0)
+
+        start = datetime(2026, 9, 3, tzinfo=timezone.utc)
+        expected_start = (12.963634, 77.738725)
+        expected_end = (12.960048827348318, 77.7408327457949)
+        for index in range(10):
+            location = parse_message_body(
+                parse_frame(
+                    build_frame(
+                        0x0200,
+                        TERMINAL_ID,
+                        index + 1,
+                        build_location_body(updated, start, index),
+                    )
+                )
+            )
+            fraction = index / 9
+            expected = (
+                round(expected_start[0] + (expected_end[0] - expected_start[0]) * fraction, 6),
+                round(expected_start[1] + (expected_end[1] - expected_start[1]) * fraction, 6),
+            )
+            self.assertEqual((location["latitude"], location["longitude"]), expected)
+
+    def test_linear_route_requires_two_valid_locations(self):
+        config = SimulatorConfig()
+        with self.assertRaisesRegex(ValueError, "must be supplied together"):
+            with_linear_route(config, start=(12.0, 77.0), end=None)
+        with self.assertRaisesRegex(ValueError, "outside valid"):
+            with_linear_route(config, start=(91.0, 77.0), end=(12.0, 77.0))
+
+    def test_cli_accepts_linear_route_with_config_check(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "simulator.json"
+            path.write_text(
+                json.dumps({"terminal": {"terminal_id": TERMINAL_ID}}),
+                encoding="utf-8",
+            )
+            result = simulator_main(
+                [
+                    "--config",
+                    str(path),
+                    "--start-location",
+                    "12.963634,77.738725",
+                    "--end-location",
+                    "12.960048827348318,77.7408327457949",
+                    "--check-config",
+                ]
+            )
+        self.assertEqual(result, 0)
 
 
 class SimulatorEndToEndTests(unittest.IsolatedAsyncioTestCase):

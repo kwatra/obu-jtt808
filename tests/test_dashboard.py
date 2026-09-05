@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import http.client
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 import urllib.error
@@ -26,6 +29,7 @@ from tests.fixtures import TERMINAL_ID
 
 
 NOW = datetime(2026, 8, 27, 12, 0, tzinfo=timezone.utc)
+SECOND_TERMINAL_ID = "000000000002"
 
 
 class DashboardFixture(unittest.TestCase):
@@ -59,6 +63,8 @@ class DashboardFixture(unittest.TestCase):
         received_at: str,
         *,
         serial: int,
+        terminal_id: str = TERMINAL_ID,
+        protocol_version: int | None = None,
         latitude: float = 12.9716,
         longitude: float = 77.5946,
         speed_kph: float = 18.0,
@@ -75,9 +81,10 @@ class DashboardFixture(unittest.TestCase):
         message = parse_frame(
             build_frame(
                 0x0200,
-                TERMINAL_ID,
+                terminal_id,
                 serial,
                 build_location_body(simulator, gps_time, 0),
+                protocol_version=protocol_version,
             )
         )
         result = self.store.record_message(
@@ -179,6 +186,216 @@ class DashboardFixture(unittest.TestCase):
 
 
 class DashboardQueryTests(DashboardFixture):
+    def test_default_window_is_24_hours(self):
+        default_config = ServerConfig.from_environment({}).dashboard
+        self.assertEqual(default_config.default_history_hours, 24)
+        self.assertEqual(DashboardConfig().default_history_hours, 24)
+
+        result = DashboardQueries(
+            self.database_path,
+            replace(self.config, default_history_hours=default_config.default_history_hours),
+        ).snapshot({}, self.metrics, self.readiness, now=NOW)
+
+        self.assertEqual(result["filters"]["from"], "2026-08-26T12:00:00.000Z")
+        self.assertEqual(result["filters"]["to"], "2026-08-27T12:00:00.000Z")
+
+    def test_24_hour_default_excludes_older_arrivals_and_allows_override(self):
+        for serial, hours in enumerate((24, 24.5), start=30):
+            timestamp = NOW - timedelta(hours=hours)
+            self._record_location(
+                timestamp, timestamp.isoformat(timespec="milliseconds"), serial=serial
+            )
+        result = DashboardQueries(
+            self.database_path, DashboardConfig()
+        ).snapshot({}, self.metrics, self.readiness, now=NOW)
+        self.assertEqual(result["counts"]["locations"], 5)
+        self.assertIn("2026-08-26T12:00:00.000Z", [
+            item["received_at"] for item in result["locations"]
+        ])
+        override = ServerConfig.from_environment(
+            {"JTT808_DASHBOARD_DEFAULT_HOURS": "25"}
+        ).dashboard
+        result = DashboardQueries(self.database_path, override).snapshot(
+            {}, self.metrics, self.readiness, now=NOW
+        )
+        self.assertEqual(result["counts"]["locations"], 6)
+
+    def test_opt_in_ist_interpretation_corrects_future_time_without_writes(self):
+        # Encode 17:30 as body wall-clock digits, not as an independently known UTC fix.
+        self._record_location(
+            datetime(2026, 8, 27, 17, 30, tzinfo=timezone.utc),
+            "2026-08-27T12:00:05.000Z",
+            serial=30,
+            terminal_id=SECOND_TERMINAL_ID,
+        )
+        before = list(self.store.connection.iterdump())
+        query = {"scope": ["all"], "terminal_id": [SECOND_TERMINAL_ID]}
+        default = DashboardQueries(self.database_path, self.config).snapshot(
+            query, self.metrics, self.readiness, now=NOW
+        )
+        location = default["latest_valid_location"]
+        self.assertEqual(location["gps_age_seconds"], -19800)
+        self.assertEqual(location["receive_delay_seconds"], -19795)
+        self.assertTrue(location["flags"]["future_timestamp"])
+        self.assertTrue(location["flags"]["clock_skewed"])
+        self.assertFalse(location["gps_timezone_configured"])
+
+        config = replace(self.config, gps_utc_offsets={SECOND_TERMINAL_ID: 330})
+        corrected = DashboardQueries(self.database_path, config).snapshot(
+            query, self.metrics, self.readiness, now=NOW
+        )
+        location = corrected["latest_valid_location"]
+        self.assertEqual(location["gps_time"], "2026-08-27T12:00:00.000Z")
+        self.assertEqual(location["received_at"], "2026-08-27T12:00:05.000Z")
+        self.assertEqual(location["gps_age_seconds"], 0)
+        self.assertEqual(location["receive_delay_seconds"], 5)
+        self.assertFalse(location["flags"]["future_timestamp"])
+        self.assertFalse(location["flags"]["clock_skewed"])
+        self.assertTrue(location["gps_timezone_configured"])
+        self.assertEqual(location["gps_utc_offset_minutes"], 330)
+        self.assertEqual(corrected["counts"], default["counts"])
+        self.assertEqual(corrected["device_activity"], default["device_activity"])
+        self.assertEqual(corrected["latest_observed_location"]["gps_time"], location["gps_time"])
+        self.assertEqual(corrected["locations"][0], location)
+        mixed = DashboardQueries(self.database_path, config).snapshot(
+            {"scope": ["all"]}, self.metrics, self.readiness, now=NOW
+        )
+        unchanged = DashboardQueries(self.database_path, self.config).snapshot(
+            {"scope": ["all"]}, self.metrics, self.readiness, now=NOW
+        )
+        self.assertEqual(
+            [item for item in mixed["locations"] if item["terminal_id"] == TERMINAL_ID],
+            [item for item in unchanged["locations"] if item["terminal_id"] == TERMINAL_ID],
+        )
+        self.assertEqual(list(self.store.connection.iterdump()), before)
+
+    def test_timezone_correction_preserves_order_gaps_and_real_skew_flags(self):
+        baseline = DashboardQueries(self.database_path, self.config).snapshot(
+            {"scope": ["all"]}, self.metrics, self.readiness, now=NOW
+        )
+        result = DashboardQueries(
+            self.database_path, replace(self.config, gps_utc_offsets={TERMINAL_ID: 330})
+        ).snapshot({"scope": ["all"]}, self.metrics, self.readiness, now=NOW)
+        self.assertEqual(
+            [item["flags"]["out_of_order"] for item in result["locations"]],
+            [item["flags"]["out_of_order"] for item in baseline["locations"]],
+        )
+        self.assertTrue(all(item["flags"]["stale"] for item in result["locations"]))
+        self.assertTrue(all(item["flags"]["clock_skewed"] for item in result["locations"]))
+        self.assertEqual(result["trails"], baseline["trails"])
+        self.assertEqual(result["counts"], baseline["counts"])
+
+    def test_timezone_rollover_versioned_header_and_trail_times(self):
+        terminal = "00000000000000000003"
+        for serial, minute in enumerate((1, 2), start=40):
+            self._record_location(
+                datetime(2026, 8, 28, 0, minute, tzinfo=timezone.utc),
+                f"2026-08-27T18:{30 + minute}:05.000Z",
+                serial=serial,
+                terminal_id=terminal,
+                protocol_version=1,
+            )
+        query = {"scope": ["all"], "terminal_id": [terminal]}
+        result = DashboardQueries(
+            self.database_path, replace(self.config, gps_utc_offsets={terminal: 330})
+        ).snapshot(query, self.metrics, self.readiness, now=NOW)
+        self.assertEqual(
+            [point["gps_time"] for point in result["trails"][0]["points"]],
+            ["2026-08-27T18:31:00.000Z", "2026-08-27T18:32:00.000Z"],
+        )
+        self.assertEqual(result["latest_valid_location"]["receive_delay_seconds"], 5)
+        negative = DashboardQueries(
+            self.database_path, replace(self.config, gps_utc_offsets={terminal: -60})
+        ).snapshot(query, self.metrics, self.readiness, now=NOW)
+        self.assertEqual(
+            negative["latest_valid_location"]["gps_time"], "2026-08-28T01:02:00.000Z"
+        )
+
+    def test_simulator_normalizes_offset_input_to_utc_body_digits(self):
+        start = datetime.fromisoformat("2026-08-27T17:30:00+05:30")
+        body = build_location_body(SimulatorConfig(), start, 0)
+        self.assertEqual(body[22:28].hex(), "260827120000")
+        parsed = parse_message_body(parse_frame(build_frame(0x0200, TERMINAL_ID, 1, body)))
+        self.assertEqual(parsed["gps_time"], "2026-08-27T12:00:00Z")
+
+    def test_empty_selection_and_select_all_have_equal_api_results(self):
+        self._record_location(
+            NOW, "2026-08-27T12:00:00.000Z", serial=30, terminal_id=SECOND_TERMINAL_ID
+        )
+        queries = DashboardQueries(self.database_path, self.config)
+        empty = queries.snapshot(
+            {"scope": ["all"]}, self.metrics, self.readiness, now=NOW
+        )
+        selected = queries.snapshot(
+            {"scope": ["all"], "terminal_id": [TERMINAL_ID, SECOND_TERMINAL_ID]},
+            self.metrics, self.readiness, now=NOW,
+        )
+        self.assertEqual(empty["filters"]["terminal_ids"], [])
+        self.assertEqual(empty["locations"], selected["locations"])
+        self.assertEqual(empty["counts"], selected["counts"])
+        self.assertEqual(
+            queries.event_log({})["entries"],
+            queries.event_log({"terminal_id": [TERMINAL_ID, SECOND_TERMINAL_ID]})["entries"],
+        )
+        self.assertEqual(
+            len(queries.event_log({"terminal_id": [SECOND_TERMINAL_ID]})["entries"]), 1
+        )
+
+    def test_multiple_terminal_filters_are_parsed_and_applied(self):
+        self._record_location(
+            datetime(2026, 8, 27, 11, 57, tzinfo=timezone.utc),
+            "2026-08-27T11:57:10.000Z",
+            serial=20,
+            terminal_id=SECOND_TERMINAL_ID,
+            latitude=13.1,
+            longitude=77.7,
+        )
+        queries = DashboardQueries(self.database_path, self.config)
+
+        combined = queries.snapshot(
+            {
+                "terminal_id": [SECOND_TERMINAL_ID, TERMINAL_ID],
+                "scope": ["all"],
+            },
+            self.metrics,
+            self.readiness,
+            now=NOW,
+        )
+        self.assertEqual(
+            combined["filters"]["terminal_ids"],
+            [SECOND_TERMINAL_ID, TERMINAL_ID],
+        )
+        self.assertIsNone(combined["filters"]["terminal_id"])
+        self.assertEqual(
+            {location["terminal_id"] for location in combined["locations"]},
+            {TERMINAL_ID, SECOND_TERMINAL_ID},
+        )
+
+        second_only = queries.snapshot(
+            {"terminal_id": [SECOND_TERMINAL_ID], "scope": ["all"]},
+            self.metrics,
+            self.readiness,
+            now=NOW,
+        )
+        self.assertEqual(second_only["filters"]["terminal_id"], SECOND_TERMINAL_ID)
+        self.assertEqual(second_only["filters"]["terminal_ids"], [SECOND_TERMINAL_ID])
+        self.assertEqual(second_only["counts"]["received"], 1)
+        self.assertEqual(
+            {location["terminal_id"] for location in second_only["locations"]},
+            {SECOND_TERMINAL_ID},
+        )
+
+        comma_separated = queries.snapshot(
+            {
+                "terminal_id": [f"{TERMINAL_ID},{SECOND_TERMINAL_ID}"],
+                "scope": ["all"],
+            },
+            self.metrics,
+            self.readiness,
+            now=NOW,
+        )
+        self.assertEqual(comma_separated["counts"]["received"], 9)
+
     def test_route_trails_use_gps_order_group_terminals_and_break_gaps(self):
         def location(
             terminal_id: str,
@@ -522,11 +739,23 @@ class DashboardHttpTests(DashboardFixture):
             self.assertIn("JT/T 808 Pilot Operations", html)
             self.assertIn('id="warning-dots-toggle"', html)
             self.assertIn('id="warning-dots-toggle" type="checkbox">', html)
+            self.assertIn('id="terminal-filter" role="group"', html)
+            self.assertIn('id="select-all-terminals"', html)
+            self.assertIn('id="deselect-all-terminals"', html)
+            self.assertNotIn('<select id="terminal-filter"', html)
+            self.assertIn('<option value="24" selected>Last 24 hours</option>', html)
+            self.assertNotIn("Last 25 hours", html)
             self.assertIn('id="play-route"', html)
             self.assertIn('id="playback-speed"', html)
+            self.assertIn('id="playback-timeline-labels"', html)
+            self.assertIn('id="playback-range-start"', html)
+            self.assertIn('id="playback-range-end"', html)
             self.assertIn('id="advanced-menu"', html)
             self.assertIn('id="log-viewer"', html)
-            self.assertIn('class="panel-disclosure" open', html)
+            self.assertIn(
+                '<details class="panel-disclosure" id="telemetry-panel">',
+                html,
+            )
             self.assertIn('id="map-panel" open', html)
             self.assertIn('class="detail-disclosure" open', html)
             self.assertIn("default-src 'self'", response.headers["Content-Security-Policy"])
@@ -538,6 +767,12 @@ class DashboardHttpTests(DashboardFixture):
             self.assertIn("function toggleWarningDots()", javascript)
             self.assertIn("function togglePlayback()", javascript)
             self.assertIn("function speedColor(speedKph)", javascript)
+            self.assertIn("function assignBusLabels(locations)", javascript)
+            self.assertIn("function latestLocationByTerminal(locations)", javascript)
+            self.assertIn("function positionsForPlaybackTime(tracks, timeMs)", javascript)
+            self.assertIn("function timelineTickTimes(", javascript)
+            self.assertIn("function clampPlaybackRange(", javascript)
+            self.assertIn("`Bus ${index + 1}`", javascript)
             self.assertIn("state.warningMarkerLayer", javascript)
 
         url = (
@@ -573,8 +808,309 @@ class DashboardHttpTests(DashboardFixture):
             urllib.request.urlopen(request, timeout=2)
         self.assertEqual(raised.exception.code, 405)
 
+    def test_api_accepts_repeated_terminal_filters(self):
+        self._record_location(
+            datetime(2026, 8, 27, 11, 57, tzinfo=timezone.utc),
+            "2026-08-27T11:57:10.000Z",
+            serial=20,
+            terminal_id=SECOND_TERMINAL_ID,
+        )
+        base = f"http://127.0.0.1:{self.server.port}"
+        url = (
+            f"{base}/api/dashboard?scope=all"
+            f"&terminal_id={TERMINAL_ID}"
+            f"&terminal_id={SECOND_TERMINAL_ID}"
+        )
+
+        with urllib.request.urlopen(url, timeout=2) as response:
+            payload = json.load(response)
+
+        self.assertEqual(
+            payload["filters"]["terminal_ids"],
+            [TERMINAL_ID, SECOND_TERMINAL_ID],
+        )
+        self.assertEqual(
+            {location["terminal_id"] for location in payload["locations"]},
+            {TERMINAL_ID, SECOND_TERMINAL_ID},
+        )
+
+
+class DashboardJavaScriptTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for dashboard JavaScript tests")
+    def test_checkbox_controls_queries_refresh_race_and_24_hour_initialization(self):
+        assets = Path(__file__).parents[1] / "jtt808_server" / "dashboard_assets"
+        script = r"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert/strict");
+class Element {
+  constructor() {
+    this.children = [];
+    this.dataset = {};
+    this.listeners = {};
+    this.value = "";
+    this.checked = false;
+    this.classList = {add() {}, remove() {}, toggle() {}};
+  }
+  append(...children) { this.children.push(...children); }
+  appendChild(child) { this.append(child); }
+  replaceChildren() { this.children = []; }
+  addEventListener(name, callback) { this.listeners[name] = callback; }
+  querySelectorAll(selector) {
+    return this.children.flatMap(child => [
+      ...(child.type === "checkbox" && (!selector.endsWith(":checked") || child.checked)
+        ? [child] : []),
+      ...child.querySelectorAll(selector),
+    ]);
+  }
+}
+const elements = new Map();
+const get = id => {
+  if (!elements.has(id)) elements.set(id, new Element());
+  return elements.get(id);
+};
+let initialize;
+const requests = [];
+const renders = [];
+let heldResponse;
+let hold = false;
+class FixedDate extends Date {
+  constructor(...args) { super(...(args.length ? args : ["2026-08-27T12:00:00Z"])); }
+}
+const context = {
+  console, URLSearchParams, Date: FixedDate, Intl,
+  document: {
+    getElementById: get,
+    createElement: () => new Element(),
+    addEventListener: (_name, callback) => { initialize = callback; },
+  },
+  window: {setInterval: () => 1, clearInterval() {}, setTimeout},
+  fetch: async url => {
+    requests.push(new URL(url, "http://localhost"));
+    if (hold) {
+      hold = false;
+      await new Promise(resolve => { heldResponse = resolve; });
+    }
+    return {ok: true, json: async () => ({
+      entries: [], pagination: {has_older: false, next_before_id: null},
+    })};
+  },
+  recordRender: data => renders.push(data),
+};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), context);
+vm.runInContext("render = recordRender", context);
+const run = source => vm.runInContext(source, context);
+const flush = () => new Promise(setImmediate);
+(async () => {
+  const html = fs.readFileSync(process.argv[2], "utf8");
+  const defaultRange = html.match(/<option value="([^"]+)" selected>/)[1];
+  assert.equal(defaultRange, "24");
+  get("range-filter").value = defaultRange;
+  get("log-status-filter").value = "all";
+  get("log-limit-filter").value = "100";
+  initialize();
+  await flush();
+  assert.equal(
+    new Date(get("to-filter").value) - new Date(get("from-filter").value), 86400000,
+  );
+  assert.equal(get("to-filter").value, "2026-08-27T17:30:00");
+  assert.equal(get("from-filter").value, "2026-08-26T17:30:00");
+  assert.equal(run('isoForInput(new Date("2026-08-27T20:00:00Z"))'), "2026-08-28T01:30:00");
+  assert.equal(run('formatDate("2026-08-27T12:00:00Z")'),
+    new Intl.DateTimeFormat("en-IN", {
+      dateStyle: "medium", timeStyle: "medium", timeZone: "Asia/Kolkata",
+    }).format(new Date("2026-08-27T12:00:00Z")) + " IST");
+  assert.equal(run('formatTimelineTick(Date.parse("2026-08-27T12:00:00Z"), 60000)'),
+    new Intl.DateTimeFormat("en-IN", {
+      hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Kolkata",
+    }).format(new Date("2026-08-27T12:00:00Z")) + " IST");
+  assert.ok(html.includes("From (IST)"));
+  assert.ok(html.includes("To (IST)"));
+  let params = requests.at(-1).searchParams;
+  assert.equal(new Date(params.get("to")) - new Date(params.get("from")), 86400000);
+  assert.deepEqual(params.getAll("terminal_id"), []);
+  assert.equal(run("formatAge(-19800)"), "5.5 hr in future");
+
+  run('updateTerminals([{terminal_id: "000000000002"}, {terminal_id: "000000000001"}], [])');
+  const list = get("terminal-filter");
+  assert.equal(list.children[0].children[1].textContent, "Bus 1 · 000000000001");
+  assert.equal(list.children[1].children[1].textContent, "Bus 2 · 000000000002");
+  const checkboxes = list.querySelectorAll('input[type="checkbox"]');
+  checkboxes[1].checked = true;
+  await list.listeners.change();
+  assert.deepEqual(requests.at(-1).searchParams.getAll("terminal_id"), ["000000000002"]);
+  run('updateTerminals([{terminal_id: "000000000001"}, {terminal_id: "000000000002"}], ["000000000002"])');
+  assert.equal(list.querySelectorAll('input[type="checkbox"]')[1], checkboxes[1]);
+  assert.equal(checkboxes[1].checked, true);
+  assert.equal(checkboxes[0].checked, false);
+
+  run("state.currentBeforeId = 9; state.newerCursors = [null]");
+  await get("select-all-terminals").listeners.click();
+  params = requests.at(-1).searchParams;
+  assert.deepEqual(params.getAll("terminal_id"), ["000000000001", "000000000002"]);
+  assert.equal(params.has("before_id"), false);
+  assert.equal(run("state.newerCursors.length"), 0);
+  assert.equal(checkboxes.every(item => item.checked), true);
+  await run("loadLogs({reset: true})");
+  assert.equal(requests.at(-1).pathname, "/api/logs");
+  assert.deepEqual(requests.at(-1).searchParams.getAll("terminal_id"),
+    ["000000000001", "000000000002"]);
+
+  await get("deselect-all-terminals").listeners.click();
+  assert.deepEqual(requests.at(-1).searchParams.getAll("terminal_id"), []);
+  assert.equal(checkboxes.every(item => !item.checked), true);
+  await run("loadLogs({reset: true})");
+  assert.deepEqual(requests.at(-1).searchParams.getAll("terminal_id"), []);
+
+  get("range-filter").value = "custom";
+  params = run("queryParameters()");
+  assert.equal(new Date(params.get("to")) - new Date(params.get("from")), 86400000);
+  assert.equal(params.get("from"), "2026-08-26T12:00:00.000Z");
+  assert.equal(params.get("to"), "2026-08-27T12:00:00.000Z");
+  get("from-filter").value = "2026-08-28T00:15:00";
+  get("to-filter").value = "2026-08-28T01:15:00";
+  params = run("queryParameters()");
+  assert.equal(params.get("from"), "2026-08-27T18:45:00.000Z");
+  assert.equal(params.get("to"), "2026-08-27T19:45:00.000Z");
+  get("range-filter").value = "all";
+  params = run("queryParameters()");
+  assert.equal(params.get("scope"), "all");
+  assert.equal(params.has("from"), false);
+  assert.equal(params.has("to"), false);
+
+  // A slow refresh must neither erase rapid checkbox edits nor drop the final query.
+  const renderCount = renders.length;
+  hold = true;
+  const inFlight = run("loadDashboard()");
+  await get("select-all-terminals").listeners.click();
+  await get("deselect-all-terminals").listeners.click();
+  checkboxes[0].checked = true;
+  await list.listeners.change();
+  heldResponse();
+  await inFlight;
+  await flush();
+  assert.equal(renders.length, renderCount + 1);
+  assert.deepEqual(requests.at(-1).searchParams.getAll("terminal_id"), ["000000000001"]);
+  assert.equal(checkboxes[0].checked, true);
+  assert.equal(checkboxes[1].checked, false);
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+        for browser_timezone in ("UTC", "Asia/Kolkata", "America/New_York"):
+            with self.subTest(browser_timezone=browser_timezone):
+                completed = subprocess.run(
+                    ["node", "-e", script, str(assets / "dashboard.js"), str(assets / "index.html")],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    env={**os.environ, "TZ": browser_timezone},
+                )
+                self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for dashboard JavaScript tests")
+    def test_bus_labels_concurrent_playback_timeline_and_range_helpers(self):
+        javascript_path = (
+            Path(__file__).parents[1]
+            / "jtt808_server"
+            / "dashboard_assets"
+            / "dashboard.js"
+        )
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const context = {{
+  console,
+  URLSearchParams,
+  Date,
+  Intl,
+  document: {{ getElementById: () => ({{}}), addEventListener: () => {{}} }},
+  window: {{ setInterval, clearInterval, setTimeout }},
+}};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync({json.dumps(str(javascript_path))}, "utf8"), context);
+const result = vm.runInContext(`(() => {{
+  const first = "{TERMINAL_ID}";
+  const second = "{SECOND_TERMINAL_ID}";
+  const trails = [
+    {{terminal_id: first, route_number: "A", points: [
+      {{gps_time: "2026-08-27T00:00:00Z", received_at: "2026-08-27T00:00:01Z", latitude: 0, longitude: 10, speed_kph: 10}},
+      {{gps_time: "2026-08-27T00:10:00Z", received_at: "2026-08-27T00:10:01Z", latitude: 10, longitude: 20, speed_kph: 20}},
+    ]}},
+    {{terminal_id: second, route_number: "B", points: [
+      {{gps_time: "2026-08-27T00:00:00Z", received_at: "2026-08-27T00:00:02Z", latitude: 20, longitude: 30, speed_kph: 30}},
+      {{gps_time: "2026-08-27T00:05:00Z", received_at: "2026-08-27T00:05:02Z", latitude: 25, longitude: 35, speed_kph: 35}},
+      {{gps_time: "2026-08-27T00:10:00Z", received_at: "2026-08-27T00:10:02Z", latitude: 30, longitude: 40, speed_kph: 40}},
+    ]}},
+    {{terminal_id: first, route_number: "C", points: [
+      {{gps_time: "2026-08-27T01:00:00Z", received_at: "2026-08-27T01:00:01Z", latitude: 50, longitude: 60, speed_kph: 50}},
+      {{gps_time: "2026-08-27T01:10:00Z", received_at: "2026-08-27T01:10:01Z", latitude: 60, longitude: 70, speed_kph: 60}},
+    ]}},
+  ];
+  const labels = [...assignBusLabels([first, second, first]).entries()];
+  const tracks = buildPlaybackTracks(trails, [first, second]);
+  const times = buildPlaybackTimes(tracks);
+  const positions = [...positionsForPlaybackTime(tracks, times[1]).entries()]
+    .map(([terminalId, point]) => [terminalId, point.latitude, point.longitude, point.speed_kph]);
+  const duringGap = positionAtTime(tracks.get(first), Date.parse("2026-08-27T00:30:00Z"));
+  const afterGap = positionAtTime(tracks.get(first), Date.parse("2026-08-27T01:05:00Z"));
+  return {{
+    labels,
+    trackCount: tracks.size,
+    positions,
+    duringGap: [duringGap.latitude, duringGap.longitude, duringGap.route_number],
+    afterGap: [afterGap.latitude, afterGap.longitude, afterGap.route_number],
+    ticks: timelineTickTimes(times, 0, times.length - 1),
+    startCrossing: clampPlaybackRange(2, 1, "start", 2),
+    endCrossing: clampPlaybackRange(2, 1, "end", 2),
+  }};
+}})()`, context);
+process.stdout.write(JSON.stringify(result));
+"""
+        completed = subprocess.run(
+            ["node", "-e", script],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        result = json.loads(completed.stdout)
+
+        self.assertEqual(
+            result["labels"],
+            [[SECOND_TERMINAL_ID, "Bus 1"], [TERMINAL_ID, "Bus 2"]],
+        )
+        self.assertEqual(result["trackCount"], 2)
+        self.assertEqual(len(result["positions"]), 2)
+        self.assertEqual(result["positions"][0][1:], [5, 15, 10])
+        self.assertEqual(result["positions"][1][1:], [25, 35, 35])
+        self.assertEqual(result["duringGap"], [10, 20, "A"])
+        self.assertEqual(result["afterGap"], [55, 65, "C"])
+        self.assertEqual(len(result["ticks"]), 5)
+        self.assertLess(result["ticks"][0], result["ticks"][1])
+        self.assertLess(result["ticks"][1], result["ticks"][2])
+        self.assertEqual(result["startCrossing"], {"start": 2, "end": 2})
+        self.assertEqual(result["endCrossing"], {"start": 1, "end": 1})
+
 
 class DashboardConfigTests(unittest.TestCase):
+    def test_default_env_example_and_offset_validation(self):
+        example = (Path(__file__).parents[1] / ".env.example").read_text(encoding="utf-8")
+        self.assertIn("JTT808_DASHBOARD_DEFAULT_HOURS=24\n", example)
+        self.assertIn("JTT808_DASHBOARD_GPS_UTC_OFFSETS={}\n", example)
+        self.assertEqual(ServerConfig.from_environment({}).dashboard.gps_utc_offsets, {})
+        offsets = {TERMINAL_ID: 330, "00000000000000000002": -60}
+        config = ServerConfig.from_environment({
+            "JTT808_DASHBOARD_GPS_UTC_OFFSETS": json.dumps(offsets),
+        })
+        self.assertEqual(config.dashboard.gps_utc_offsets, offsets)
+        for invalid in (
+            "not-json", "null", "[]", "330", '{"bad":330}',
+            f'{{"{TERMINAL_ID}":true}}', f'{{"{TERMINAL_ID}":"330"}}',
+            f'{{"{TERMINAL_ID}":330.5}}', f'{{"{TERMINAL_ID}":841}}',
+            f'{{"{TERMINAL_ID}":-841}}',
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                ServerConfig.from_environment({"JTT808_DASHBOARD_GPS_UTC_OFFSETS": invalid})
+
     def test_dashboard_is_disabled_by_default_and_must_stay_on_loopback(self):
         self.assertFalse(ServerConfig.from_environment().dashboard.enabled)
         with self.assertRaisesRegex(ValueError, "loopback"):
