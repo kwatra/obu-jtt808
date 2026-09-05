@@ -40,6 +40,7 @@ const state = {
   viewportRevision: 0,
   mapData: null,
   mapQueryKey: null,
+  lastRefreshFailed: false,
 };
 
 const byId = (id) => document.getElementById(id);
@@ -114,6 +115,13 @@ function queryParameters(beforeId) {
   } else if (range === "custom") {
     from = new Date(`${byId("from-filter").value}+05:30`);
     to = new Date(`${byId("to-filter").value}+05:30`);
+    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
+      throw new Error("Choose both a From and To date and time (IST), then apply the range.");
+    }
+    if (from >= to) throw new Error("The From time must be earlier than the To time.");
+    if (to - from > 31 * 86400000) {
+      throw new Error("Choose a range of 31 days or less, or use All retained data.");
+    }
   } else {
     to = new Date();
     from = new Date(to.getTime() - Number(range) * 3600000);
@@ -138,30 +146,50 @@ async function loadDashboard(options = {}) {
   state.loading = true;
   const button = byId("refresh");
   button.disabled = true;
+  updateRefreshStatus();
   byId("error-banner").classList.add("hidden");
   const viewportRevision = state.viewportRevision;
+  let requestStarted = false;
   try {
-    const response = await fetch(`/api/dashboard?${queryParameters(state.currentBeforeId)}`, {
+    const parameters = queryParameters(state.currentBeforeId);
+    requestStarted = true;
+    const response = await fetch(`/api/dashboard?${parameters}`, {
       credentials: "same-origin",
       headers: { Accept: "application/json" },
       signal: globalThis.AbortSignal?.timeout?.(15000),
     });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || `Dashboard request failed (${response.status})`);
+    state.lastRefreshFailed = false;
     if (!state.pendingFilterReset) render(payload, viewportRevision !== state.viewportRevision);
   } catch (error) {
     const banner = byId("error-banner");
     banner.textContent = error instanceof Error ? error.message : "Dashboard request failed";
     banner.classList.remove("hidden");
-    setServerState(false, "Unavailable");
+    state.lastRefreshFailed = true;
+    if (requestStarted) setServerState(false, "Unavailable");
   } finally {
     button.disabled = false;
     state.loading = false;
+    updateRefreshStatus();
     if (state.pendingFilterReset) {
       state.pendingFilterReset = false;
       loadDashboard({ reset: true });
     }
   }
+}
+
+function updateRefreshStatus() {
+  const message = state.loading ? "Updating…"
+    : state.lastRefreshFailed ? "Refresh failed · use Refresh now to retry"
+    : !byId("auto-refresh-toggle").checked ? "Auto-refresh paused"
+    : !state.liveMode ? "Bus status refreshes every 30s; playback stays fixed"
+    : "Auto-refresh every 30s";
+  setText("refresh-status", message);
+}
+
+function autoRefreshDashboard() {
+  if (byId("auto-refresh-toggle").checked) return loadDashboard();
 }
 
 async function loadLogs(options = {}) {
@@ -205,11 +233,15 @@ function openLogViewer() {
 }
 
 function render(data, preserveZoom = false) {
+  byId("preview-banner").hidden = data.preview !== true;
   setServerState(data.server.ready, data.server.ready ? "Server ready" : "Server not ready");
   setText("updated-label", `Updated ${formatDate(data.generated_at)}`);
   const selectedTerminals = data.filters.terminal_ids
     || (data.filters.terminal_id ? [data.filters.terminal_id] : []);
   updateTerminals(data.terminals, selectedTerminals);
+  setText("filter-context", data.filters.scope === "all"
+    ? "Map & history · All retained data"
+    : `Map & history · ${formatDate(data.filters.from)} – ${formatDate(data.filters.to)}`);
   renderLatest(data.latest_valid_location, data.latest_observed_location, data.thresholds);
   renderActivity(data.device_activity, data.connections);
   renderCounts(data.counts, data.connections);
@@ -346,6 +378,10 @@ function renderBusStatus(statuses, terminals, generatedAt) {
     busCell.appendChild(dot);
     appendCell(row, terminalId);
     const ping = status.last_ping;
+    const location = status.latest_location;
+    row.className = ping && !ping.accepted ? "bus-row--rejected"
+      : location && Object.values(location.flags || {}).some(Boolean) ? "bus-row--warning"
+      : "bus-row--normal";
     const pingCell = appendCell(row, "");
     if (ping?.received_at) {
       const time = document.createElement("time");
@@ -355,7 +391,6 @@ function renderBusStatus(statuses, terminals, generatedAt) {
     } else {
       pingCell.textContent = "No ping received";
     }
-    const location = status.latest_location;
     const positioned = hasValidPosition(location);
     appendCell(row, positioned
       ? `${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`
@@ -413,6 +448,9 @@ function updateTerminals(terminals, selected) {
   container.querySelectorAll('input[type="checkbox"]').forEach((checkbox) => {
     checkbox.checked = selectedSet.has(checkbox.value);
   });
+  setText("selection-summary", selectedSet.size
+    ? `${selectedSet.size} of ${labels.size} selected`
+    : `All ${labels.size} buses`);
 }
 
 function renderLatest(location, observed, thresholds) {
@@ -763,15 +801,15 @@ function renderMap(locations, trails, mapConfig, selectedTerminals, terminals, p
   latestLocationByTerminal(usable).forEach((item, terminalId) => {
     const label = document.createElement("span");
     label.className = "bus-location-label";
-    label.textContent = state.busLabels.get(terminalId) || "Bus";
+    label.textContent = `${state.busLabels.get(terminalId) || "Bus"} · latest`;
     state.historyLabels.push({ terminalId, element: label, baseClass: "bus-location-label" });
     L.marker([item.latitude, item.longitude], {
       zIndexOffset: 900,
       icon: L.divIcon({
         className: "bus-location-label-wrap",
         html: label,
-        iconSize: [54, 26],
-        iconAnchor: [27, 13],
+        iconSize: [100, 26],
+        iconAnchor: [50, 13],
       }),
     }).addTo(state.markerLayer);
   });
@@ -1005,6 +1043,14 @@ function preparePlayback(trails, selectedTerminals, preserveRange = false) {
   rangeStart.disabled = disabled;
   rangeEnd.disabled = disabled;
   byId("play-route").disabled = disabled || state.playbackRangeStart >= state.playbackRangeEnd;
+  byId("reset-playback-range").disabled = disabled;
+  byId("fit-map").disabled = !state.playbackTimes.length
+    && ![...state.statusRows.values()].some(({ status }) => hasValidPosition(status.latest_location));
+  setText("playback-hint", !state.playbackTimes.length
+    ? "No positioned fixes in this history page. Try a different time window or bus."
+    : state.playbackTimes.length === 1
+      ? "One positioned fix is available. At least two times are needed to replay."
+      : "Drag the start and end handles to choose a range. All selected buses replay together.");
   renderTimelineLabels();
   if (state.playbackTimes.length && !state.liveMode) renderPlaybackFrame(state.playbackIndex);
   else clearPlaybackFacts();
@@ -1015,6 +1061,7 @@ function renderPlaybackFrame(index) {
   if (!Number.isFinite(timeMs)) return;
   state.playbackIndex = index;
   byId("route-progress").value = String(index);
+  byId("route-progress").ariaValueText = formatDate(new Date(timeMs).toISOString());
   const positions = positionsForPlaybackTime(state.playbackTracks, timeMs);
   state.busMarkers.forEach((marker, terminalId) => {
     if (!positions.has(terminalId)) {
@@ -1077,6 +1124,13 @@ function formatTimelineTick(timeMs, spanMs) {
 function renderTimelineLabels() {
   const container = byId("playback-timeline-labels");
   container.replaceChildren();
+  [["playback-start-label", "playback-range-start", state.playbackRangeStart],
+    ["playback-end-label", "playback-range-end", state.playbackRangeEnd]].forEach(([labelId, controlId, index]) => {
+    const timeMs = state.playbackTimes[index];
+    const label = Number.isFinite(timeMs) ? formatDate(new Date(timeMs).toISOString()) : "No fixes";
+    setText(labelId, label);
+    byId(controlId).ariaValueText = label;
+  });
   const ticks = timelineTickTimes(
     state.playbackTimes,
     state.playbackRangeStart,
@@ -1126,11 +1180,18 @@ function clearPlaybackFacts() {
     .forEach((id) => setText(id, "—"));
 }
 
+function resetPlaybackRange() {
+  byId("playback-range-start").value = "0";
+  byId("playback-range-end").value = String(Math.max(0, state.playbackTimes.length - 1));
+  updatePlaybackRange("end");
+}
+
 function stopPlayback() {
   if (state.playbackTimer) window.clearInterval(state.playbackTimer);
   state.playbackTimer = null;
   const button = byId("play-route");
   if (button) button.textContent = "▶ Play";
+  updateRefreshStatus();
 }
 
 function togglePlayback() {
@@ -1153,6 +1214,7 @@ function togglePlayback() {
     renderPlaybackFrame(state.playbackIndex + 1);
   }, interval);
   byId("play-route").textContent = "❚❚ Pause";
+  updateRefreshStatus();
 }
 
 function qualityLabels(flags) {
@@ -1226,6 +1288,16 @@ document.addEventListener("DOMContentLoaded", () => {
   byId("to-filter").value = isoForInput(now);
   byId("from-filter").value = isoForInput(new Date(now.getTime() - 24 * 3600000));
   byId("range-filter").addEventListener("change", toggleCustomRange);
+  byId("auto-refresh-toggle").checked = true;
+  byId("auto-refresh-toggle").addEventListener("change", updateRefreshStatus);
+  byId("fit-map").addEventListener("click", () => {
+    state.viewportRevision += 1;
+    state.liveAutoFit = true;
+    fitPlaybackRange();
+    updateMapMode();
+  });
+  byId("reset-playback-range").addEventListener("click", resetPlaybackRange);
+  byId("details-link").addEventListener("click", () => { byId("telemetry-panel").open = true; });
   byId("warning-dots-toggle").addEventListener("change", toggleWarningDots);
   byId("play-route").addEventListener("click", togglePlayback);
   byId("live-mode").addEventListener("click", () => {
@@ -1281,6 +1353,6 @@ document.addEventListener("DOMContentLoaded", () => {
     loadDashboard();
   });
   loadDashboard();
-  state.autoRefresh = window.setInterval(loadDashboard, REFRESH_INTERVAL_MS);
+  state.autoRefresh = window.setInterval(autoRefreshDashboard, REFRESH_INTERVAL_MS);
   window.setInterval(updatePingAges, 1000);
 });

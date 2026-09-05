@@ -257,6 +257,32 @@ correction. Ping ages use the response's server time plus monotonic browser elap
 time, not the browser's wall clock; future receive times are marked as clock-ahead
 rather than clamped to zero. All data access remains read-only with no schema change.
 
+Local UI refinement (5 September 2026): the dashboard groups bus selection and
+history controls separately, exposes section links and a keyboard skip link, and
+places the map ahead of playback and optional diagnostics. **Auto-refresh** can
+be paused; automatic refresh also waits during playback rather than resetting a
+running replay. Manual **Refresh now** still fetches current data. Invalid custom
+IST ranges are explained before a request is sent. Playback has labelled start/end
+times, **Reset range**, and **Fit selected range** controls, with explicit no-fix
+and single-fix states. Map labels distinguish replay markers from the latest
+plottable location in the current history page.
+
+On narrow screens, Bus status and retained-location rows become labelled stacked
+cards with every field still available. Playback details wrap instead of being
+truncated, touch targets are enlarged, and event logs retain a bounded scrollable
+dialog. Map and Bus status still start expanded; the other existing disclosures
+stay closed. These changes can be tried without deployment using the synthetic
+[local preview command](../README.md#local-dashboard-design-preview).
+
+Local integration with `9844c29` (5 September 2026) supersedes the UI refinement
+note's playback polling pause: the manual Auto-refresh toggle is retained, but
+when enabled, Bus status keeps refreshing during Playback without changing the
+historical range, viewport, or animation. The redesign preserves the newer
+Live/Playback shared-viewport contract, inline live-activity dots and sortable
+bus table. Fit selected range updates the shared reference and restores the
+non-manual view indicator. These combined changes remain a local preview,
+not evidence of a new deployment.
+
 The terminal filter is a scrollable list of native checkboxes with **Select all**
 and **Deselect all** buttons. Checked terminals produce repeated `terminal_id`
 parameters for both dashboard and ingestion-log queries. No checked terminals

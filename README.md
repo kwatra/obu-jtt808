@@ -169,6 +169,37 @@ Raw vehicle captures can contain location and identity data. They are excluded
 from this repository and must remain under the pilot's access and retention
 controls.
 
+## Local dashboard design preview
+
+To try the dashboard without AWS, device secrets, or a physical OBU:
+
+```powershell
+python -m tools.preview_dashboard --port 9111
+```
+
+Open <http://127.0.0.1:9111/>. The clearly labelled synthetic preview includes
+four sample terminals, replayable tracks with reporting gaps, a stale bus, and
+a rejected ping without a location. It uses a disposable temporary database and
+the real read-only dashboard API. No device listener is opened, no production
+configuration is read, and external map tiles remain disabled. The first two
+sample buses keep generating stationary locations so refresh and ping ages can
+be exercised. Stop with Ctrl+C to clean up the temporary database.
+
+The command serves the current working-tree HTML/CSS/JavaScript, so refresh the
+browser after editing assets. It neither publishes nor deploys the changes.
+
+To opt into an OpenStreetMap basemap for the synthetic preview, run instead:
+
+```powershell
+python -m tools.preview_dashboard --port 9111 --map-tiles
+```
+
+Reload the browser after restarting the preview. This flag affects only the
+preview process; it does not change production configuration. Tile requests go
+directly from the browser to OpenStreetMap, disclosing the browser's IP address
+and displayed map area. Attribution remains visible on the map. The default
+command above still disables external tiles.
+
 ## Docker Compose
 
 ```powershell
