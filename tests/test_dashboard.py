@@ -737,54 +737,45 @@ class DashboardHttpTests(DashboardFixture):
         with urllib.request.urlopen(f"{base}/", timeout=2) as response:
             html = response.read().decode("utf-8")
             self.assertEqual(response.status, 200)
-            self.assertIn("JT/T 808 Pilot Operations", html)
-            self.assertIn('id="warning-dots-toggle"', html)
-            self.assertIn('id="warning-dots-toggle" type="checkbox">', html)
-            self.assertIn('id="terminal-filter" role="group"', html)
-            self.assertIn('id="select-all-terminals"', html)
-            self.assertIn('id="deselect-all-terminals"', html)
-            self.assertNotIn('<select id="terminal-filter"', html)
+            self.assertIn("Fieldnotes | JT/T 808 Operations", html)
+            self.assertIn('id="quality-markers" type="checkbox">', html)
+            self.assertIn('id="selection-dialog" aria-labelledby="selection-title"', html)
+            self.assertIn('id="selection-options"', html)
+            self.assertIn('id="selection-all"', html)
+            self.assertIn('id="selection-apply"', html)
+            self.assertIn("No specific selection means all observed terminals", html)
+            self.assertNotIn('<select id="selection-options"', html)
             self.assertIn('<option value="24" selected>Last 24 hours</option>', html)
             self.assertNotIn("Last 25 hours", html)
-            self.assertIn('id="play-route"', html)
-            self.assertIn('id="playback-speed"', html)
-            self.assertIn('id="playback-timeline-labels"', html)
-            self.assertIn('id="playback-range-start"', html)
-            self.assertIn('id="playback-range-end"', html)
-            self.assertIn('id="advanced-menu"', html)
-            self.assertIn('id="log-viewer"', html)
-            self.assertIn(
-                '<details class="panel-disclosure" id="telemetry-panel">',
-                html,
-            )
+            for control in (
+                "replay-play", "replay-rate", "replay-time", "range-first", "range-last",
+                "replay-start", "replay-end", "diagnostics-open", "events-dialog",
+            ):
+                self.assertIn(f'id="{control}"', html)
+            self.assertIn('<dialog id="diagnostics-dialog"', html)
+            self.assertIn('id="fleet-list" class="fleet-list"', html)
+            self.assertIn('id="map-canvas" role="region"', html)
             detail_tags = re.findall(r"<details\b[^>]*>", html)
             open_details = [
                 tag for tag in detail_tags if re.search(r"\sopen(?:\s|>)", tag)
             ]
-            self.assertEqual(
-                open_details,
-                [
-                    '<details class="panel-disclosure" id="map-panel" open>',
-                    '<details class="panel-disclosure" id="bus-status-panel" open>',
-                ],
-            )
+            self.assertEqual(open_details, [])
             self.assertIn("default-src 'self'", response.headers["Content-Security-Policy"])
             self.assertEqual(response.headers["X-Frame-Options"], "DENY")
             self.assertIsNone(response.headers["Access-Control-Allow-Origin"])
 
         with urllib.request.urlopen(f"{base}/assets/dashboard.js", timeout=2) as response:
             javascript = response.read().decode("utf-8")
-            self.assertIn("function toggleWarningDots()", javascript)
-            self.assertIn("function togglePlayback()", javascript)
-            self.assertIn("function speedColor(speedKph)", javascript)
-            self.assertIn("function assignBusLabels(locations)", javascript)
-            self.assertIn("function latestLocationByTerminal(locations)", javascript)
-            self.assertIn("function positionsForPlaybackTime(tracks, timeMs)", javascript)
-            self.assertIn("function playbackPointsInRange(", javascript)
-            self.assertIn("function timelineTickTimes(", javascript)
-            self.assertIn("function clampPlaybackRange(", javascript)
-            self.assertIn("`Bus ${index + 1}`", javascript)
-            self.assertIn("state.warningMarkerLayer", javascript)
+            self.assertEqual(
+                javascript,
+                (Path(__file__).parents[1] / "jtt808_server" / "dashboard_assets" / "dashboard.js")
+                .read_bytes().decode("utf-8"),
+            )
+            self.assertIn('el("quality-markers").addEventListener', javascript)
+            for component in ("class HistoryTrack", "class MapScene", "class OperatorConsole"):
+                self.assertIn(component, javascript)
+            self.assertIn("default-src 'self'", response.headers["Content-Security-Policy"])
+            self.assertIsNone(response.headers["Access-Control-Allow-Origin"])
 
         url = (
             f"{base}/api/dashboard?from=2026-08-27T11%3A45%3A00Z"
@@ -850,167 +841,11 @@ class DashboardJavaScriptTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "Node.js is required for dashboard JavaScript tests")
     def test_checkbox_controls_queries_refresh_race_and_24_hour_initialization(self):
         assets = Path(__file__).parents[1] / "jtt808_server" / "dashboard_assets"
-        script = r"""
-const fs = require("fs");
-const vm = require("vm");
-const assert = require("assert/strict");
-class Element {
-  constructor() {
-    this.children = [];
-    this.dataset = {};
-    this.listeners = {};
-    this.value = "";
-    this.checked = false;
-    this.classList = {add() {}, remove() {}, toggle() {}};
-  }
-  append(...children) { this.children.push(...children); }
-  appendChild(child) { this.append(child); }
-  replaceChildren() { this.children = []; }
-  addEventListener(name, callback) { this.listeners[name] = callback; }
-  querySelectorAll(selector) {
-    return this.children.flatMap(child => [
-      ...(child.type === "checkbox" && (!selector.endsWith(":checked") || child.checked)
-        ? [child] : []),
-      ...child.querySelectorAll(selector),
-    ]);
-  }
-}
-const elements = new Map();
-const get = id => {
-  if (!elements.has(id)) elements.set(id, new Element());
-  return elements.get(id);
-};
-let initialize;
-const requests = [];
-const renders = [];
-let heldResponse;
-let hold = false;
-class FixedDate extends Date {
-  constructor(...args) { super(...(args.length ? args : ["2026-08-27T12:00:00Z"])); }
-}
-const context = {
-  console, URLSearchParams, Date: FixedDate, Intl,
-  document: {
-    getElementById: get,
-    createElement: () => new Element(),
-    addEventListener: (_name, callback) => { initialize = callback; },
-  },
-  window: {setInterval: () => 1, clearInterval() {}, setTimeout},
-  fetch: async url => {
-    requests.push(new URL(url, "http://localhost"));
-    if (hold) {
-      hold = false;
-      await new Promise(resolve => { heldResponse = resolve; });
-    }
-    return {ok: true, json: async () => ({
-      entries: [], pagination: {has_older: false, next_before_id: null},
-    })};
-  },
-  recordRender: data => renders.push(data),
-};
-vm.createContext(context);
-vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), context);
-vm.runInContext("render = recordRender", context);
-const run = source => vm.runInContext(source, context);
-const flush = () => new Promise(setImmediate);
-(async () => {
-  const html = fs.readFileSync(process.argv[2], "utf8");
-  const defaultRange = html.match(/<option value="([^"]+)" selected>/)[1];
-  assert.equal(defaultRange, "24");
-  get("range-filter").value = defaultRange;
-  get("log-status-filter").value = "all";
-  get("log-limit-filter").value = "100";
-  initialize();
-  await flush();
-  assert.equal(
-    new Date(get("to-filter").value) - new Date(get("from-filter").value), 86400000,
-  );
-  assert.equal(get("to-filter").value, "2026-08-27T17:30:00");
-  assert.equal(get("from-filter").value, "2026-08-26T17:30:00");
-  assert.equal(run('isoForInput(new Date("2026-08-27T20:00:00Z"))'), "2026-08-28T01:30:00");
-  assert.equal(run('formatDate("2026-08-27T12:00:00Z")'),
-    new Intl.DateTimeFormat("en-IN", {
-      dateStyle: "medium", timeStyle: "medium", timeZone: "Asia/Kolkata",
-    }).format(new Date("2026-08-27T12:00:00Z")) + " IST");
-  assert.equal(run('formatTimelineTick(Date.parse("2026-08-27T12:00:00Z"), 60000)'),
-    new Intl.DateTimeFormat("en-IN", {
-      hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Kolkata",
-    }).format(new Date("2026-08-27T12:00:00Z")) + " IST");
-  assert.ok(html.includes("From (IST)"));
-  assert.ok(html.includes("To (IST)"));
-  let params = requests.at(-1).searchParams;
-  assert.equal(new Date(params.get("to")) - new Date(params.get("from")), 86400000);
-  assert.deepEqual(params.getAll("terminal_id"), []);
-  assert.equal(run("formatAge(-19800)"), "5.5 hr in future");
-
-  run('updateTerminals([{terminal_id: "000000000002"}, {terminal_id: "000000000001"}], [])');
-  const list = get("terminal-filter");
-  assert.equal(list.children[0].children[1].textContent, "Bus 1 · 000000000001");
-  assert.equal(list.children[1].children[1].textContent, "Bus 2 · 000000000002");
-  const checkboxes = list.querySelectorAll('input[type="checkbox"]');
-  checkboxes[1].checked = true;
-  await list.listeners.change();
-  assert.deepEqual(requests.at(-1).searchParams.getAll("terminal_id"), ["000000000002"]);
-  run('updateTerminals([{terminal_id: "000000000001"}, {terminal_id: "000000000002"}], ["000000000002"])');
-  assert.equal(list.querySelectorAll('input[type="checkbox"]')[1], checkboxes[1]);
-  assert.equal(checkboxes[1].checked, true);
-  assert.equal(checkboxes[0].checked, false);
-
-  run("state.currentBeforeId = 9; state.newerCursors = [null]");
-  await get("select-all-terminals").listeners.click();
-  params = requests.at(-1).searchParams;
-  assert.deepEqual(params.getAll("terminal_id"), ["000000000001", "000000000002"]);
-  assert.equal(params.has("before_id"), false);
-  assert.equal(run("state.newerCursors.length"), 0);
-  assert.equal(checkboxes.every(item => item.checked), true);
-  await run("loadLogs({reset: true})");
-  assert.equal(requests.at(-1).pathname, "/api/logs");
-  assert.deepEqual(requests.at(-1).searchParams.getAll("terminal_id"),
-    ["000000000001", "000000000002"]);
-
-  await get("deselect-all-terminals").listeners.click();
-  assert.deepEqual(requests.at(-1).searchParams.getAll("terminal_id"), []);
-  assert.equal(checkboxes.every(item => !item.checked), true);
-  await run("loadLogs({reset: true})");
-  assert.deepEqual(requests.at(-1).searchParams.getAll("terminal_id"), []);
-
-  get("range-filter").value = "custom";
-  params = run("queryParameters()");
-  assert.equal(new Date(params.get("to")) - new Date(params.get("from")), 86400000);
-  assert.equal(params.get("from"), "2026-08-26T12:00:00.000Z");
-  assert.equal(params.get("to"), "2026-08-27T12:00:00.000Z");
-  get("from-filter").value = "2026-08-28T00:15:00";
-  get("to-filter").value = "2026-08-28T01:15:00";
-  params = run("queryParameters()");
-  assert.equal(params.get("from"), "2026-08-27T18:45:00.000Z");
-  assert.equal(params.get("to"), "2026-08-27T19:45:00.000Z");
-  get("range-filter").value = "all";
-  params = run("queryParameters()");
-  assert.equal(params.get("scope"), "all");
-  assert.equal(params.has("from"), false);
-  assert.equal(params.has("to"), false);
-
-  // A slow refresh must neither erase rapid checkbox edits nor drop the final query.
-  const renderCount = renders.length;
-  hold = true;
-  const inFlight = run("loadDashboard()");
-  await get("select-all-terminals").listeners.click();
-  await get("deselect-all-terminals").listeners.click();
-  checkboxes[0].checked = true;
-  await list.listeners.change();
-  heldResponse();
-  await inFlight;
-  await flush();
-  assert.equal(renders.length, renderCount + 1);
-  assert.deepEqual(requests.at(-1).searchParams.getAll("terminal_id"), ["000000000001"]);
-  assert.equal(checkboxes[0].checked, true);
-  assert.equal(checkboxes[1].checked, false);
-})().catch(error => { console.error(error); process.exitCode = 1; });
-"""
+        runner = Path(__file__).with_name("dashboard_controls.js")
         for browser_timezone in ("UTC", "Asia/Kolkata", "America/New_York"):
             with self.subTest(browser_timezone=browser_timezone):
                 completed = subprocess.run(
-                    ["node", "-e", script, str(assets / "dashboard.js"), str(assets / "index.html")],
+                    ["node", str(runner), str(assets), "queries"],
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -1027,19 +862,9 @@ const flush = () => new Promise(setImmediate);
             / "dashboard.js"
         )
         script = f"""
-const fs = require("fs");
-const vm = require("vm");
-const context = {{
-  console,
-  URLSearchParams,
-  Date,
-  Intl,
-  document: {{ getElementById: () => ({{}}), addEventListener: () => {{}} }},
-  window: {{ setInterval, clearInterval, setTimeout }},
-}};
-vm.createContext(context);
-vm.runInContext(fs.readFileSync({json.dumps(str(javascript_path))}, "utf8"), context);
-const result = vm.runInContext(`(() => {{
+const {{harness}} = require({json.dumps(str(Path(__file__).with_name("dashboard_dom_support.js")))});
+const h = harness({json.dumps(str(javascript_path.parent))});
+const result = h.run(`(() => {{
   const first = "{TERMINAL_ID}";
   const second = "{SECOND_TERMINAL_ID}";
   const trails = [
@@ -1057,29 +882,41 @@ const result = vm.runInContext(`(() => {{
       {{gps_time: "2026-08-27T01:10:00Z", received_at: "2026-08-27T01:10:01Z", latitude: 60, longitude: 70, speed_kph: 60}},
     ]}},
   ];
-  const labels = [...assignBusLabels([first, second, first]).entries()];
-  const tracks = buildPlaybackTracks(trails, [first, second]);
-  const times = buildPlaybackTimes(tracks);
-  const selectedTracks = buildPlaybackTracks(trails, [second]);
-  const selectedTimes = buildPlaybackTimes(selectedTracks);
-  const viewportPoints = playbackPointsInRange(selectedTracks, selectedTimes, 0, 1)
+  const tracks = new HistoryTrack({{trails}});
+  const times = tracks.times;
+  const selectedTracks = new HistoryTrack({{trails: trails.filter(trail => trail.terminal_id === second)}});
+  selectedTracks.setRange(0, 1);
+  const viewportPoints = selectedTracks.pointsInRange()
     .map(point => [point.terminal_id, point.gps_time, point.latitude, point.longitude]);
-  const positions = [...positionsForPlaybackTime(tracks, times[1]).entries()]
-    .map(([terminalId, point]) => [terminalId, point.latitude, point.longitude, point.speed_kph]);
-  const duringGap = positionAtTime(tracks.get(first), Date.parse("2026-08-27T00:30:00Z"));
-  const afterGap = positionAtTime(tracks.get(first), Date.parse("2026-08-27T01:05:00Z"));
+  const positions = tracks.positions(times[1])
+    .map(({{terminal_id, point}}) => [terminal_id, point.latitude, point.longitude, point.speed_kph]);
+  const duringGap = tracks.positions(Date.parse("2026-08-27T00:30:00Z")).find(position => position.terminal_id === first);
+  const afterGap = tracks.positions(Date.parse("2026-08-27T01:05:00Z")).find(position => position.terminal_id === first);
   return {{
-    labels,
-    trackCount: tracks.size,
+    trackCount: tracks.byBus.size,
     viewportPoints,
     positions,
-    duringGap: [duringGap.latitude, duringGap.longitude, duringGap.route_number],
-    afterGap: [afterGap.latitude, afterGap.longitude, afterGap.route_number],
-    ticks: timelineTickTimes(times, 0, times.length - 1),
-    startCrossing: clampPlaybackRange(2, 1, "start", 2),
-    endCrossing: clampPlaybackRange(2, 1, "end", 2),
+    duringGap: [duringGap.point.latitude, duringGap.point.longitude, duringGap.point.route_number],
+    gapKind: duringGap.kind,
+    afterGap: [afterGap.point.latitude, afterGap.point.longitude, afterGap.point.route_number],
+    instants: times.map(time => new Date(time).toISOString()),
   }};
-}})()`, context);
+}})()`);
+h.initialize();
+h.app.accept({{generated_at:"2026-08-27T00:00:00Z",terminals:[
+  {{terminal_id:"{TERMINAL_ID}"}},{{terminal_id:"{SECOND_TERMINAL_ID}"}},{{terminal_id:"{TERMINAL_ID}"}}
+]}},false);
+result.labels = [...h.app.labels];
+h.stubSnapshots();
+h.run(`operatorConsole.replay = new HistoryTrack({{trails:[{{terminal_id:"test",points:[
+  {{gps_time:"2026-08-27T00:00:00Z",latitude:12,longitude:77}},
+  {{gps_time:"2026-08-27T00:01:00Z",latitude:13,longitude:78}},
+  {{gps_time:"2026-08-27T00:02:00Z",latitude:14,longitude:79}}
+]}}]}});operatorConsole.replay.setRange(0,1);operatorConsole.renderTimeline()`);
+h.get("replay-start").value = "2"; h.get("replay-start").dispatchEvent({{type:"input"}});
+result.startCrossing = {{start:h.app.replay.start,end:h.app.replay.end}};
+h.app.replay.setRange(2,2);h.get("replay-end").value = "1";h.get("replay-end").dispatchEvent({{type:"input"}});
+result.endCrossing = {{start:h.app.replay.start,end:h.app.replay.end}};
 process.stdout.write(JSON.stringify(result));
 """
         completed = subprocess.run(
@@ -1106,10 +943,15 @@ process.stdout.write(JSON.stringify(result));
         self.assertEqual(result["positions"][0][1:], [5, 15, 10])
         self.assertEqual(result["positions"][1][1:], [25, 35, 35])
         self.assertEqual(result["duringGap"], [10, 20, "A"])
+        self.assertEqual(result["gapKind"], "held")
         self.assertEqual(result["afterGap"], [55, 65, "C"])
-        self.assertEqual(len(result["ticks"]), 5)
-        self.assertLess(result["ticks"][0], result["ticks"][1])
-        self.assertLess(result["ticks"][1], result["ticks"][2])
+        self.assertEqual(result["instants"], [
+            "2026-08-27T00:00:00.000Z",
+            "2026-08-27T00:05:00.000Z",
+            "2026-08-27T00:10:00.000Z",
+            "2026-08-27T01:00:00.000Z",
+            "2026-08-27T01:10:00.000Z",
+        ])
         self.assertEqual(result["startCrossing"], {"start": 2, "end": 2})
         self.assertEqual(result["endCrossing"], {"start": 1, "end": 1})
 

@@ -1,454 +1,249 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
-const vm = require("node:vm");
+const {dashboardHarness} = require("./dashboard_unit_support");
 
-const assets = process.argv[2];
-const html = fs.readFileSync(path.join(assets, "index.html"), "utf8");
-const css = fs.readFileSync(path.join(assets, "dashboard.css"), "utf8");
-assert.match(html, /id="live-mode"[^>]*aria-pressed="true"/);
-assert.match(html, /id="playback-mode"[^>]*aria-pressed="false"/);
-assert.match(html, /value="ping" selected/);
-assert.match(html, /value="descending" selected/);
-assert.match(html, /value="24" selected/);
-assert.doesNotMatch(html, /<th[^>]*>Live state<\/th>/);
-for (const selector of [".bus-location-label", ".bus-live-dot", ".bus-marker"]) {
-  assert.ok(css.includes(`${selector}.live { background: #087f67; }`));
-  assert.ok(css.includes(`${selector}.not-live { background: #68756f; }`));
-}
-
-class Element {
-  constructor() {
-    this.children = [];
-    this.listeners = {};
-    this.dataset = {};
-    this.style = {};
-    this.value = "";
-    this.className = "";
-    this._text = "";
-    this.classList = {
-      add: name => this.classList.toggle(name, true),
-      remove: name => this.classList.toggle(name, false),
-      toggle: (name, on) => {
-        const classes = new Set(this.className.split(" ").filter(Boolean));
-        if (on) classes.add(name); else classes.delete(name);
-        this.className = [...classes].join(" ");
-      },
-    };
-  }
-  set textContent(value) { this.replaceChildren(); this._text = String(value); }
-  get textContent() { return this._text + this.children.map(child => child.textContent).join(""); }
-  set innerHTML(_value) { throw new Error("Unsafe HTML assignment"); }
-  appendChild(child) {
-    if (child.parent) child.parent.children = child.parent.children.filter(item => item !== child);
-    child.parent = this;
-    this.children.push(child);
-    return child;
-  }
-  append(...children) { children.forEach(child => this.appendChild(child)); }
-  replaceChildren(...children) {
-    this.children.forEach(child => { child.parent = null; });
-    this.children = [];
-    this._text = "";
-    this.append(...children);
-  }
-  addEventListener(name, listener) { this.listeners[name] = listener; }
-  querySelectorAll(selector) {
-    return this.children.flatMap(child => [
-      ...(child.type === "checkbox" && (!selector.endsWith(":checked") || child.checked) ? [child] : []),
-      ...child.querySelectorAll(selector),
-    ]);
-  }
-}
-const elements = new Map();
-const get = id => {
-  assert.ok(html.includes(`id="${id}"`), `Element ${id} must exist in served HTML`);
-  if (!elements.has(id)) elements.set(id, new Element());
-  return elements.get(id);
-};
-const map = {
-  layers: new Set(), handlers: {}, fits: [], views: [], inside: true,
-  zoom: 4, zoomBounds: [],
-  setView(position, zoom, options) {
-    this.handlers.zoomstart?.();
-    this.views.push({position, zoom, options});
-    this.zoom = zoom;
-    this.center = position;
-    return this;
-  },
-  getZoom() { return this.zoom; },
-  getCenter() { return this.center; },
-  getBoundsZoom(bounds) {
-    this.zoomBounds.push(bounds);
-    const latitudes = bounds.points.map(point => point[0]);
-    return Math.max(...latitudes) - Math.min(...latitudes) > 1 ? 11 : 16;
-  },
-  removeLayer(layer) { this.layers.delete(layer); },
-  hasLayer(layer) { return this.layers.has(layer); },
-  on(events, handler) { events.split(" ").forEach(event => { this.handlers[event] = handler; }); },
-  getBounds() { return {pad() { return {contains: () => map.inside}; }}; },
-  fitBounds(bounds, options) {
-    this.handlers.zoomstart?.();
-    this.fits.push({bounds, options});
-    this.zoom = Math.min(options.maxZoom, this.getBoundsZoom(bounds));
-    this.center = bounds.points[0];
-  },
-  invalidateSize() {},
-};
-function layer(position, options) {
-  return {
-    position, options, moves: 0,
-    addTo(target) { if (target === map) map.layers.add(this); return this; },
-    clearLayers() {},
-    bindPopup(popup) { this.popup = popup; return this; },
-    setLatLng(next) { this.position = next; this.moves += 1; },
-  };
-}
-const L = {
-  map: () => map, layerGroup: () => layer(), tileLayer: () => layer(),
-  marker: layer, circleMarker: layer, polyline: layer,
-  divIcon: options => {
-    assert.ok(options.html instanceof Element, "Marker labels must use DOM, not HTML strings");
-    return options;
-  },
-  latLngBounds: points => ({
-    points, pad: margin => ({points, margin}),
-    getCenter: () => points[0],
-  }),
-};
-let elapsed = 0;
-let initialize;
-let nextTimer = 0;
-const timers = new Map();
-const requests = [];
-const pending = [];
-let hold = false;
-let rejectRequest = false;
-let activeRequests = 0;
-let maximumRequests = 0;
-let payload;
-const now = Date.parse("2026-08-27T12:00:00Z");
+const assets = path.resolve(process.argv[2]);
 const first = "000000000001";
 const second = "000000000002";
 const third = "000000000003";
-const terminals = [first, second, third].map(terminal_id => ({terminal_id}));
-const iso = delta => new Date(now + delta).toISOString();
-const status = (terminal_id, age, latitude = 12.9) => ({
-  terminal_id,
-  last_ping: {received_at: age === null ? null : iso(-age), message_id: "0x0002", accepted: false, error_code: "not_authenticated"},
-  latest_location: latitude === null ? null : {
-    terminal_id, latitude, longitude: 77.6, positioned: true, gps_time: iso(-3600000),
-    received_at: iso(-3590000), speed_kph: 10, direction_degrees: 90,
-    acc_on: false, alarm: 0, flags: {stale: true},
-  },
+const serverNow = Date.parse("2026-09-05T12:00:00Z");
+const iso = offset => new Date(serverNow + offset).toISOString();
+const point = (terminal_id, latitude, offset = -1000, extra = {}) => ({
+  terminal_id, latitude, longitude: 77.6, positioned: true,
+  gps_time: iso(offset), received_at: iso(offset + 100), flags: {},
+  speed_kph: 20, speed_source: "obu", ...extra,
 });
-const trails = [first, second].map((terminal_id, index) => ({
-  terminal_id, route_number: "A",
-  points: [0, 1, 2].map(minute => ({
-    terminal_id, latitude: 12 + index + minute, longitude: 77 + minute,
-    gps_time: iso(-600000 + minute * 60000), received_at: iso(-600000 + minute * 60000),
-    speed_kph: 20, direction_degrees: 90, flags: {},
-  })),
-}));
-function snapshot(statuses, selected = []) {
+const status = (terminal_id, age, latitude = 12.9, accepted = true) => ({
+  terminal_id,
+  last_ping: age == null ? null : {
+    received_at: iso(-age), message_id: "0x0002", accepted,
+    error_code: accepted ? null : "not_authenticated",
+  },
+  latest_location: latitude == null ? null : point(terminal_id, latitude),
+});
+const trails = [
+  {terminal_id: first, points: [point(first, 12, -180000), point(first, 14, -120000)]},
+  {terminal_id: second, points: [point(second, 16, -150000), point(second, 18, -90000)]},
+];
+function snapshot(statuses, selected = [], history = trails, version = 0) {
   return {
-    generated_at: iso(elapsed), terminals, bus_status: statuses,
-    filters: {terminal_ids: selected}, server: {ready: true},
-    locations: [], trails, map: {external_tiles_enabled: false},
-    counts: {locations: 0}, pagination: {has_more: false},
+    generated_at: iso(version * 100),
+    fixture_version: version,
+    server: {ready: true},
+    filters: {terminal_ids: selected, scope: "window", from: iso(-86400000), to: iso(0)},
+    terminals: [first, second, third].map(terminal_id => ({terminal_id})),
+    bus_status: statuses,
+    locations: history.flatMap(trail => trail.points),
+    trails: history,
+    counts: {locations: history.flatMap(trail => trail.points).length},
+    pagination: {has_more: false},
+    map: {external_tiles_enabled: false},
   };
 }
-const context = {
-  console, Date, Intl, URLSearchParams, L, Error,
-  AbortSignal: {timeout: ms => { assert.equal(ms, 15000); return {}; }},
-  performance: {now: () => elapsed},
-  document: {
-    getElementById: get, createElement: () => new Element(),
-    createTextNode: text => { const node = new Element(); node.textContent = text; return node; },
-    addEventListener: (_event, listener) => { initialize = listener; },
-  },
-  window: {
-    L,
-    setInterval(callback, delay) { timers.set(++nextTimer, {callback, delay}); return nextTimer; },
-    clearInterval(id) { timers.delete(id); },
-    setTimeout(callback) { callback(); },
-  },
-  fetch: async (url, options) => {
-    requests.push(new URL(url, "http://localhost"));
-    assert.equal(options.credentials, "same-origin");
-    assert.equal(options.headers.Accept, "application/json");
-    activeRequests += 1;
-    maximumRequests = Math.max(maximumRequests, activeRequests);
-    try {
-      if (hold) await new Promise(resolve => pending.push(resolve));
-      if (rejectRequest) throw new Error("Request timed out");
-      return {ok: true, json: async () => JSON.parse(JSON.stringify(payload))};
-    } finally {
-      activeRequests -= 1;
-    }
-  },
-};
-vm.createContext(context);
-vm.runInContext(fs.readFileSync(path.join(assets, "dashboard.js"), "utf8"), context);
-const run = source => vm.runInContext(source, context);
-const call = (name, ...args) => {
-  context.testArgs = args;
-  return run(`${name}(...testArgs)`);
-};
-const flush = () => new Promise(setImmediate);
-const rows = () => get("bus-status-rows").children;
-const rowIds = () => rows().map(row => row.children[1].textContent);
-const marker = id => run(`state.liveMarkers.get("${id}")`);
-const timer = delay => [...timers.values()].find(item => item.delay === delay);
-const change = (id, value) => {
-  get(id).value = value;
-  get(id).listeners.change();
-};
+const cardIds = h => h.get("fleet-list").children.map(card => card.dataset.bus);
 
 (async () => {
-  // Adjacent milliseconds, missing/invalid/future clocks and rejected pings.
+  const h = dashboardHarness(assets, serverNow);
   for (const [age, expected] of [[0, true], [59999, true], [60000, true], [60001, false], [-1, false]]) {
-    assert.equal(call("isLivePing", status(first, age).last_ping, now), expected);
+    assert.equal(h.run(`recentContact(${JSON.stringify(status(first, age).last_ping)},${serverNow})`), expected);
   }
-  assert.equal(call("isLivePing", null, now), false);
-  assert.equal(call("isLivePing", {received_at: "invalid"}, now), false);
-  assert.equal(call("isLivePing", status(first, 0).last_ping, NaN), false);
-  const valid = status(first, 0).latest_location;
-  for (const location of [null, {...valid, latitude: NaN}, {...valid, longitude: Infinity},
-    {...valid, latitude: 91}, {...valid, longitude: -181}, {...valid, latitude: 0, longitude: 0},
-    {...valid, positioned: false}, {...valid, flags: {zero_coordinate: true}}]) {
-    assert.equal(call("hasValidPosition", location), false);
+  assert.equal(h.run(`recentContact(null,${serverNow})`), false);
+  assert.equal(h.run(`recentContact({received_at:"invalid"},${serverNow})`), false);
+  assert.equal(h.run(`recentContact(${JSON.stringify(status(first, 0).last_ping)},NaN)`), false);
+  assert.equal(h.run(`recentContact(${JSON.stringify(status(first, 0, 12.9, false).last_ping)},${serverNow})`), true,
+    "a rejected retained frame still counts as contact");
+
+  const valid = point(first, 12.9);
+  for (const location of [
+    null,
+    {...valid, positioned: false},
+    {...valid, latitude: 0, longitude: 0},
+    {...valid, latitude: 91},
+    {...valid, longitude: -181},
+    {...valid, flags: {zero_coordinate: true}},
+    {...valid, flags: {unpositioned: true}},
+  ]) assert.equal(h.run(`usableFix(${JSON.stringify(location)})`), false);
+  assert.equal(h.run(`usableFix(${JSON.stringify({...valid, latitude: 0})})`), true);
+
+  let payload = snapshot([
+    status(third, null, null),
+    status(first, 60000, 12.9, false),
+    status(second, 1000, 13.2),
+  ]);
+  payload.bus_status[1].latest_location.gps_time = iso(-2000);
+  h.respond(() => payload);
+  h.initialize();
+  await h.app.flight;
+  assert.equal(h.app.mode, "live");
+  assert.deepEqual(cardIds(h), [second, first, third], "default last-ping descending order");
+  assert.equal(h.app.labels.get(first), "Bus 1");
+  assert.equal(h.app.labels.get(second), "Bus 2");
+  assert.equal(h.app.scene.markers.size, 2);
+  assert.equal(h.app.scene.markers.get(first).name.textContent, "Bus 1");
+  assert.equal(h.app.scene.markers.get(first).dot.classList.contains("recent"), true);
+  assert.match(h.get("fleet-list").children[1].textContent, /Last ping rejected/);
+  const initialReference = structuredClone(h.app.scene.reference);
+  const initialMutations = h.mutations.length;
+  const initialRequests = h.requests.length;
+  const firstCard = h.app.cards.get(first);
+  const firstMarker = h.app.scene.markers.get(first).marker;
+  const ageTimer = h.timer(1000);
+  const pollTimer = h.timer(30000);
+  assert.ok(ageTimer && pollTimer);
+
+  for (const [key, direction, expected] of [
+    ["ping", "asc", [first, second, third]], ["ping", "desc", [second, first, third]],
+    ["gps", "asc", [first, second, third]], ["gps", "desc", [second, first, third]],
+    ["bus", "asc", [first, second, third]], ["bus", "desc", [third, second, first]],
+    ["terminal", "asc", [first, second, third]], ["terminal", "desc", [third, second, first]],
+    ["contact", "asc", [third, first, second]], ["contact", "desc", [first, second, third]],
+  ]) {
+    h.get("fleet-sort").value = key;
+    h.get("fleet-sort").dispatchEvent({type: "change"});
+    h.get("fleet-order").value = direction;
+    h.get("fleet-order").dispatchEvent({type: "change"});
+    assert.deepEqual(cardIds(h), expected, `${key}/${direction}: correct order, unknown times last`);
+    assert.equal(h.app.cards.get(first), firstCard, "sorting moves rather than replaces the bus card");
   }
-  assert.equal(call("hasValidPosition", {...valid, latitude: 0}), true);
+  h.get("fleet-sort").value = "contact";
+  h.get("fleet-sort").dispatchEvent({type: "change"});
+  assert.deepEqual(cardIds(h), [first, second, third]);
+  h.advance(1000);
+  ageTimer.callback();
+  assert.equal(h.requests.length, initialRequests, "one-second repaint must not fetch");
+  assert.equal(h.mutations.length, initialMutations, "one-second repaint must not move the viewport");
+  assert.equal(h.app.cards.get(first), firstCard, "one-second repaint preserves the card node");
+  assert.equal(h.app.scene.markers.get(first).marker, firstMarker, "one-second repaint preserves the marker");
+  assert.equal(h.app.scene.markers.get(first).dot.classList.contains("recent"), false);
+  assert.match(firstCard.textContent, /1m 1s ago/);
+  assert.deepEqual(cardIds(h), [second, first, third],
+    "one-second repaint reclassifies contact and re-sorts without HTTP");
+  h.get("fleet-sort").value = "ping";
+  h.get("fleet-sort").dispatchEvent({type: "change"});
 
-  run("renderLatest = renderActivity = renderCounts = renderDecodedObuData = () => {}");
-  get("range-filter").value = "24";
-  payload = snapshot([status(third, null, null), status(first, 60000), status(second, 1000)]);
-  initialize();
-  await flush();
-  assert.equal(run("state.liveMode"), true);
-  assert.equal(get("live-mode").ariaPressed, "true");
-  assert.deepEqual(rowIds(), [second, first, third]);
-  assert.equal(run("state.liveMarkers.size"), 2);
-  assert.equal(run("state.busMarkers.size"), 0, "Live must not show interpolated/historical playback markers");
-  assert.equal(marker(first).element.className, "bus-location-label live");
-  assert.ok(marker(first).element.title.includes("GPS warnings: Stale"));
-  assert.ok(marker(first).element.title.includes("not proof of authentication"));
-  assert.deepEqual(Array.from(marker(first).marker.position), [12.9, 77.6]);
-  assert.equal(map.fits.length, 1);
-  assert.equal(map.views.length, 1);
-  assert.equal(map.fits[0].options.animate, false);
-  assert.equal(map.fits[0].options.reset, true);
-  assert.equal(map.getZoom(), 11, "Initial Live zoom must use the playback extent, not sparse current positions");
-  assert.equal(map.zoomBounds[0].points.length, 6);
-  assert.equal(map.zoomBounds[0].margin, 0.05);
-  assert.equal(run("state.liveAutoFit"), true, "Programmatic fitting must not pause auto-fit");
-  assert.equal(timer(30000).delay, 30000);
-  assert.equal(timer(1000).delay, 1000);
-  assert.equal(requests.length, 1);
+  payload = snapshot([
+    status(first, -61000, 12.9, false),
+    status(second, -61000, 13.2),
+    status(third, null, null),
+  ], [], trails, 1);
+  pollTimer.callback();
+  await h.app.flight;
+  assert.deepEqual(cardIds(h), [first, second, third], "equal pings use stable terminal tie-breaking");
+  assert.equal(h.app.scene.markers.get(first).marker, firstMarker);
+  assert.equal(firstMarker.moves, 0, "same coordinates do not jitter");
+  assert.equal(JSON.stringify(h.app.scene.reference), JSON.stringify(initialReference));
 
-  const originalMarker = marker(first).marker;
-  const originalRow = rows().find(row => row.children[1].textContent === first);
-  assert.equal(originalRow.children.length, 6, "No separate Live-state column");
-  assert.equal(originalRow.children[0].children[0].className, "bus-live-dot live");
-  assert.equal(originalRow.children[0].children[0].ariaLabel, "Live");
-  assert.equal(originalRow.children[0].children[0].role, "img");
-  assert.equal(originalRow.children[0].textContent, "Bus 1");
-  assert.ok(originalRow.children[0].children[0].title.includes("not proof of authentication"));
-  elapsed = 1000;
-  timer(1000).callback();
-  assert.equal(marker(first).element.className, "bus-location-label not-live");
-  assert.equal(originalRow.children[0].children[0].className, "bus-live-dot not-live");
-  assert.equal(originalRow.children[0].children[0].ariaLabel, "Not live");
-  assert.ok(originalRow.children[2].textContent.includes("1m1s ago"));
-  assert.equal(rows().find(row => row.children[1].textContent === first), originalRow);
-  assert.equal(requests.length, 1, "Liveness tick must not fetch");
-  assert.equal(map.views.length, 1, "Liveness tick must not move the map");
-  assert.equal(map.fits.length, 1, "Liveness tick must not refit the map");
+  payload = snapshot([
+    status(first, -61000, 15),
+    status(second, -61000, 13.2),
+  ], [], trails, 2);
+  const beforeMove = h.mutations.length;
+  pollTimer.callback();
+  await h.app.flight;
+  assert.equal(firstMarker.moves, 1);
+  assert.deepEqual(firstMarker.getLatLng(), {lat: 15, lng: 77.6});
+  assert.equal(h.mutations.length, beforeMove, "Live polling updates positions without moving the viewport");
+  assert.equal(JSON.stringify(h.app.scene.reference), JSON.stringify(initialReference));
 
-  // Sort state/direction remain independent of global Bus N label assignment.
-  change("bus-status-sort", "bus");
-  assert.deepEqual(rowIds(), [third, second, first]);
-  change("bus-status-direction", "ascending");
-  assert.deepEqual(rowIds(), [first, second, third]);
-  change("bus-status-sort", "terminal");
-  assert.deepEqual(rowIds(), [first, second, third]);
-  change("bus-status-sort", "gps");
-  assert.deepEqual(rowIds(), [first, second, third], "Missing GPS is last even ascending");
-  change("bus-status-sort", "live");
-  assert.deepEqual(rowIds(), [first, third, second]);
-  change("bus-status-direction", "descending");
-  assert.deepEqual(rowIds(), [second, first, third]);
-  elapsed = 61001;
-  timer(1000).callback();
-  assert.deepEqual(rowIds(), [first, second, third], "Live-state order must tick without a fetch");
-  change("bus-status-sort", "ping");
-  assert.deepEqual(rowIds(), [second, first, third]);
+  payload.bus_status[0].latest_location = {
+    ...payload.bus_status[0].latest_location,
+    latitude: 0, longitude: 0, positioned: false, flags: {zero_coordinate: true},
+  };
+  pollTimer.callback();
+  await h.app.flight;
+  assert.equal(h.app.scene.markers.has(first), false, "invalid latest report removes the marker");
+  assert.match(h.app.cards.get(first).textContent, /no usable fix/i);
+  h.app.openBus(first);
+  assert.match(h.get("report-content").textContent, /older valid report is not substituted/i);
+  assert.doesNotMatch(h.get("report-content").textContent, /12\.900000/);
 
-  elapsed = 62000;
-  payload = snapshot([status(first, -62000), status(second, -62000), status(third, null, null)]);
-  timer(30000).callback();
-  await flush();
-  assert.deepEqual(rowIds(), [first, second, third], "Equal ping times break ties by terminal");
-  assert.equal(marker(first).marker, originalMarker);
-  assert.equal(originalMarker.moves, 0, "Identical coordinates must not jitter");
-  assert.equal(marker(first).element.className, "bus-location-label live");
-  assert.equal(map.views.length, 1);
-  assert.ok(rows()[0].children[5].textContent.includes("rejected"));
+  h.app.chooseMode("playback");
+  h.app.replay.setRange(1, h.app.replay.times.length - 1);
+  h.app.replay.cursor = h.app.replay.times[1];
+  h.app.animation = 91;
+  const pinned = {
+    history: h.app.history,
+    replay: h.app.replay,
+    start: h.app.replay.start,
+    end: h.app.replay.end,
+    cursor: h.app.replay.cursor,
+    animation: h.app.animation,
+    reference: structuredClone(h.app.scene.reference),
+  };
+  payload = snapshot([status(first, 0, 17), status(second, 0, 18)], [], [], 3);
+  pollTimer.callback();
+  await h.app.flight;
+  assert.equal(h.app.history, pinned.history);
+  assert.equal(h.app.replay, pinned.replay);
+  assert.deepEqual(
+    [h.app.replay.start, h.app.replay.end, h.app.replay.cursor, h.app.animation],
+    [pinned.start, pinned.end, pinned.cursor, pinned.animation],
+    "contact polling preserves Playback range, cursor, and animation",
+  );
+  assert.equal(JSON.stringify(h.app.scene.reference), JSON.stringify(pinned.reference));
+  assert.equal(h.app.data.fixture_version, 3, "current contact data still updates in Playback");
 
-  // Automatic new coordinates update existing markers without fitting while in view.
-  payload.bus_status[0] = status(first, -62000, 13.0);
-  timer(30000).callback();
-  await flush();
-  assert.equal(originalMarker.moves, 1);
-  assert.deepEqual(Array.from(originalMarker.position), [13.0, 77.6]);
-  assert.equal(map.views.length, 1);
-  map.inside = false;
-  payload.bus_status[0] = status(first, -62000, 14.0);
-  timer(30000).callback();
-  await flush();
-  assert.equal(map.views.length, 1, "Live movement cannot recenter away from Playback's window");
-  assert.equal(map.fits.length, 1, "Live movement cannot refit Playback's window");
-  assert.equal(map.getZoom(), 11, "Live movement retains the playback zoom");
-  map.handlers.dragstart();
-  assert.equal(run("state.liveAutoFit"), false);
-  assert.ok(get("map-mode-status").textContent.includes("manual view"));
-  payload.bus_status[0] = status(first, -62000, 15.0);
-  timer(30000).callback();
-  await flush();
-  assert.equal(map.views.length, 1);
-  assert.deepEqual(Array.from(originalMarker.position), [15.0, 77.6]);
-  get("live-mode").listeners.click();
-  await flush();
-  assert.equal(map.views.length, 2);
-  assert.equal(map.fits.length, 1, "Live button restores the cached Playback window, not latest marker bounds");
-  assert.equal(map.getZoom(), 11, "Live recenter preserves the shared zoom");
-  assert.equal(run("state.liveAutoFit"), true);
-  map.handlers.zoomstart();
-  assert.equal(run("state.liveAutoFit"), false);
-  map.zoom = 9;
-  get("live-mode").listeners.click();
-  await flush();
-  assert.equal(map.getZoom(), 11, "Live restores the calculated Playback zoom after manual inspection");
+  payload = snapshot([status(second, 0, 18)], [second], trails, 4);
+  h.app.selection = new Set([second]);
+  await h.app.request({history: true});
+  assert.deepEqual(h.requests.at(-1).url.searchParams.getAll("terminal_id"), [second]);
+  assert.equal(h.app.labels.get(second), "Bus 2", "filtering does not renumber global labels");
+  h.app.selection = new Set();
+  payload = snapshot([status(first, 0), status(second, 0)], [], trails, 5);
+  await h.app.request({history: true});
+  assert.deepEqual(h.requests.at(-1).url.searchParams.getAll("terminal_id"), [],
+    "empty selection means all terminals");
 
-  // Selection applies to both surfaces but never renumbers Bus 2.
-  payload = snapshot([status(second, -62000)], [second]);
-  await run("loadDashboard({reset: true})");
-  assert.deepEqual(rowIds(), [second]);
-  assert.equal(rows()[0].children[0].textContent, "Bus 2");
-  assert.equal(marker(second).element.textContent, "Bus 2 · Live");
-  assert.equal(run("state.liveMarkers.size"), 1);
-  payload = snapshot([status(first, -62000), status(second, -62000)]);
-  get("deselect-all-terminals").listeners.click();
-  await flush();
-  assert.deepEqual(requests.at(-1).searchParams.getAll("terminal_id"), []);
-  assert.equal(run("state.liveMarkers.size"), 2);
+  let release;
+  let held = true;
+  let captured;
+  h.respond(async () => {
+    const current = captured;
+    if (held) await new Promise(resolve => { release = resolve; });
+    return current;
+  });
+  captured = snapshot([status(first, 0)], [first], trails, 6);
+  const beforeRace = h.requests.length;
+  h.app.selection = new Set([first]);
+  const flight = h.app.request({history: true});
+  await h.flush();
+  h.app.selection = new Set([second]);
+  h.app.request({history: true});
+  h.app.selection = new Set();
+  h.app.request({history: true});
+  captured = snapshot([status(first, 0), status(second, 0)], [], trails, 7);
+  held = false;
+  release();
+  await flight;
+  assert.equal(h.requests.length, beforeRace + 2, "pending filter intents coalesce to the newest request");
+  assert.deepEqual(h.requests.at(-1).url.searchParams.getAll("terminal_id"), []);
+  assert.equal(h.app.data.fixture_version, 7, "superseded response is not rendered");
+  assert.equal(h.maximumActive, 1, "dashboard requests remain single-flight");
 
-  // Invalid latest reports remove markers rather than reusing old fixes.
-  payload.bus_status[0].latest_location.latitude = 0;
-  payload.bus_status[0].latest_location.longitude = 0;
-  payload.bus_status[0].latest_location.flags.zero_coordinate = true;
-  payload.bus_status[1].latest_location = null;
-  timer(30000).callback();
-  await flush();
-  assert.equal(run("state.liveMarkers.size"), 0);
-  assert.ok(rows()[0].children[3].textContent.includes("No valid fix"));
-  assert.ok(rows()[1].children[3].textContent.includes("No location"));
-  assert.ok(get("live-position-note").textContent.includes("0 of 2"));
-  payload.bus_status[0].last_ping.error_code = "<img src=x onerror=alert(1)>";
-  timer(30000).callback();
-  await flush();
-  assert.ok(rows()[0].children[5].textContent.includes("<img src=x onerror=alert(1)>"));
-  assert.equal(rows()[0].children[5].children.length, 0);
+  let fail = true;
+  h.respond(async () => fail
+    ? {ok: false, status: 503, payload: {error: "Synthetic outage"}}
+    : snapshot([], [], [], 8));
+  await h.app.request();
+  assert.equal(h.get("request-error").hidden, false);
+  assert.match(h.get("request-error-text").textContent, /Synthetic outage/);
+  fail = false;
+  h.get("retry-request").click();
+  await h.app.flight;
+  assert.equal(h.get("request-error").hidden, true);
+  assert.equal(h.app.data.fixture_version, 8);
 
-  // Playback range/position change switches mode visibly, preserving the actual input.
-  get("playback-range-start").value = "1";
-  get("playback-range-start").listeners.input();
-  assert.equal(run("state.liveMode"), false);
-  assert.equal(get("live-mode").ariaPressed, "false");
-  assert.equal(get("playback-mode").ariaPressed, "true");
-  assert.ok(get("map-mode-status").textContent.includes("Playback mode"));
-  assert.equal(run("state.playbackRangeStart"), 1);
-  assert.equal(run("state.busMarkers.size"), 2);
-  assert.equal(run(`state.busMarkerElements.get("${first}").className`), "bus-marker live");
-  assert.ok(run(`state.busMarkerElements.get("${first}").title`).includes("Historical playback position"));
-  const rangeFit = map.fits.at(-1);
-  assert.ok(rangeFit.bounds.points.every(point => point[0] >= 13));
-  assert.equal(rangeFit.bounds.margin, 0.05);
-  const playbackZoom = map.getZoom();
-  get("play-route").listeners.click();
-  const playbackTimer = run("state.playbackTimer");
-  assert.ok(playbackTimer);
-  const playbackTimes = run("state.playbackTimes");
-  const fitsBeforePoll = map.fits.length;
-  payload = snapshot([status(first, -62000, 16.0), status(second, -62000, 17.0)]);
-  payload.trails = [];
-  timer(30000).callback();
-  await flush();
-  assert.equal(run("state.playbackTimer"), playbackTimer, "Background poll must not interrupt playback");
-  assert.equal(run("state.playbackTimes"), playbackTimes);
-  assert.equal(run("state.playbackRangeStart"), 1);
-  assert.equal(map.fits.length, fitsBeforePoll);
-  assert.ok(rows()[0].children[3].textContent.startsWith("16.000000"), "Status updates during playback");
-  get("live-mode").listeners.click();
-  await flush();
-  assert.equal(run("state.playbackTimer"), null);
-  assert.equal(run("state.busMarkers.size"), 0);
-  assert.equal(run("state.liveMarkers.size"), 2);
-  assert.equal(map.getZoom(), playbackZoom, "Returning to Live must retain playback's range zoom");
-  assert.deepEqual(Array.from(marker(first).marker.position), [16, 77.6]);
-  payload.trails = trails;
-  timer(30000).callback();
-  await flush();
-  get("route-progress").value = "2";
-  get("route-progress").listeners.input({currentTarget: get("route-progress")});
-  assert.equal(run("state.liveMode"), false);
-  assert.equal(run("state.playbackIndex"), 2);
-  map.zoom = 8;
-  get("live-mode").listeners.click();
-  await flush();
-  assert.equal(map.getZoom(), 11, "Returning to Live restores the calculated Playback range, not a manual zoom");
-  get("playback-mode").listeners.click();
-  assert.equal(run("state.liveMode"), false);
-  get("live-mode").listeners.click();
-  await flush();
-
-  // Slow automatic requests cannot overlap; pending filter edits supersede a stale response.
-  hold = true;
-  const requestCount = requests.length;
-  timer(30000).callback();
-  timer(30000).callback();
-  get("refresh").listeners.click();
-  assert.equal(requests.length, requestCount + 1);
-  const checkbox = get("terminal-filter").querySelectorAll('input[type="checkbox"]')[1];
-  checkbox.checked = true;
-  get("terminal-filter").listeners.change();
-  payload = snapshot([status(first, -62000)]);
-  hold = false;
-  pending.shift()();
-  await flush();
-  assert.equal(requests.length, requestCount + 2);
-  assert.deepEqual(requests.at(-1).searchParams.getAll("terminal_id"), [second]);
-  assert.equal(maximumRequests, 1);
-
-  rejectRequest = true;
-  timer(30000).callback();
-  await flush();
-  assert.ok(get("error-banner").textContent.includes("timed out"));
-  assert.equal(run("state.loading"), false);
-  rejectRequest = false;
-  payload = snapshot([]);
-  timer(30000).callback();
-  await flush();
-  assert.equal(run("state.liveMarkers.size"), 0);
-  assert.equal(rows().length, 0);
-  timer(1000).callback();
-  payload = snapshot([status(first, -62000)]);
-  payload.trails = [];
-  await run("loadDashboard({reset: true})");
-  assert.equal(map.getZoom(), 16, "Without playback fixes, an explicit filter fit uses actual current positions");
-  assert.equal(map.zoomBounds.at(-1).points.length, 1);
-  console.log("Live DOM: boundary, colours, timers, polling, sorting, selection, playback, invalid fixes, shared zoom and inline dots OK");
-})().catch(error => { console.error(error); process.exitCode = 1; });
+  console.log(JSON.stringify({
+    live_cases: [
+      "contact-boundary", "latest-fix-validation", "one-second-local-repaint",
+      "stable-label-sort", "marker-reuse", "poll-without-viewport-movement",
+      "playback-pinning", "selection", "single-flight-latest-intent", "failure-retry",
+    ],
+    maximum_concurrent_dashboard_requests: h.maximumActive,
+  }));
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

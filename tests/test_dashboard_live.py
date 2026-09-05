@@ -86,5 +86,10 @@ class LiveDashboardJavaScriptTests(unittest.TestCase):
             ["node", str(root / "tests" / "dashboard_live.js"),
              str(root / "jtt808_server" / "dashboard_assets")],
             capture_output=True, text=True, encoding="utf-8",
+            cwd=root, timeout=30,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        evidence = json.loads(result.stdout.strip())
+        self.assertEqual(evidence["maximum_concurrent_dashboard_requests"], 1)
+        self.assertIn("playback-pinning", evidence["live_cases"])
+        self.assertIn("latest-fix-validation", evidence["live_cases"])

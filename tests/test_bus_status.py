@@ -110,114 +110,40 @@ class BusStatusAssetTests(unittest.TestCase):
             def __init__(self):
                 super().__init__()
                 self.tags = []
+                self.ancestors = []
+                self.stack = []
 
             def handle_starttag(self, tag, attrs):
                 self.tags.append((tag, dict(attrs)))
+                self.ancestors.append(list(self.stack))
+                if tag not in {"meta", "link", "input", "br"}:
+                    self.stack.append(tag)
+
+            def handle_endtag(self, tag):
+                if tag in self.stack:
+                    del self.stack[len(self.stack) - 1 - self.stack[::-1].index(tag):]
 
         assets = Path(__file__).parents[1] / "jtt808_server" / "dashboard_assets"
         parser = Tags()
         parser.feed((assets / "index.html").read_text(encoding="utf-8"))
-        disclosures = [attrs for tag, attrs in parser.tags if tag == "details"]
-        self.assertEqual(
-            [attrs.get("id") for attrs in disclosures if "open" in attrs],
-            ["map-panel", "bus-status-panel"],
-        )
-        map_index = next(i for i, attrs in enumerate(disclosures) if attrs.get("id") == "map-panel")
-        self.assertEqual(disclosures[map_index + 1]["id"], "bus-status-panel")
-        self.assertEqual(len(disclosures), 10)
+        # The approved layout places a permanently visible bus rail beside the map.
+        for control in ("map-canvas", "fleet-list"):
+            index = next(i for i, (_, attrs) in enumerate(parser.tags) if attrs.get("id") == control)
+            self.assertNotIn("hidden", parser.tags[index][1])
+            self.assertNotIn("details", parser.ancestors[index])
+            self.assertNotIn("dialog", parser.ancestors[index])
+        secondary = [attrs for tag, attrs in parser.tags if tag in {"details", "dialog"}]
+        self.assertTrue(secondary)
+        self.assertTrue(all("open" not in attrs for attrs in secondary))
+        self.assertTrue(any(attrs.get("id") == "report-dialog" for attrs in secondary))
+        self.assertTrue(any(attrs.get("id") == "diagnostics-dialog" for attrs in secondary))
 
     @unittest.skipUnless(shutil.which("node"), "Node.js is required for dashboard JavaScript tests")
     def test_bus_table_labels_age_timer_missing_data_warnings_and_safe_text(self):
-        javascript = Path(__file__).parents[1] / "jtt808_server" / "dashboard_assets" / "dashboard.js"
-        script = r"""
-const fs = require("fs");
-const vm = require("vm");
-const assert = require("assert/strict");
-class Element {
-  constructor() {
-    this.children = [];
-    this.textContent = "";
-    this.classList = {toggle: (_name, hidden) => { this.hidden = hidden; }};
-  }
-  appendChild(child) { this.children.push(child); return child; }
-  replaceChildren() { this.children = []; }
-}
-const elements = new Map();
-const get = id => {
-  if (!elements.has(id)) elements.set(id, new Element());
-  return elements.get(id);
-};
-let elapsed = 0;
-const context = {
-  console, Date, Intl,
-  performance: {now: () => elapsed},
-  document: {getElementById: get, createElement: () => new Element(), addEventListener() {}},
-};
-vm.createContext(context);
-vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), context);
-const run = source => vm.runInContext(source, context);
-const now = Date.parse("2026-08-27T12:00:00Z");
-context.now = now;
-assert.equal(run('formatPingAge("2026-08-27T11:54:04Z", now)'), "5m56s ago");
-assert.equal(run('formatPingAge("2026-08-27T12:00:00Z", now)'), "0s ago");
-assert.equal(run('formatPingAge("2026-08-27T11:00:00Z", now)'), "1h0m0s ago");
-assert.equal(run('formatPingAge("2026-08-26T10:57:56Z", now)'), "1d1h2m4s ago");
-assert.equal(run('formatPingAge("2026-08-27T12:00:30Z", now)'), "in 30s (clock ahead)");
-assert.equal(run('formatPingAge(null, now)'), "Unknown age");
-assert.equal(run('formatPingAge("invalid", now)'), "Unknown age");
-run(`
-  const terminals = ["000000000003", "000000000001", "000000000002"];
-  const statuses = [
-    {terminal_id: "000000000003", last_ping: null, latest_location: null},
-    {terminal_id: "000000000002",
-     last_ping: {received_at: "2026-08-27T11:54:04Z", message_id: "0x0002", accepted: true},
-     latest_location: {latitude: 13.1, longitude: 77.7, gps_time: "2026-08-27T10:00:00Z",
-       received_at: "2026-08-27T10:00:01Z", positioned: true, acc_on: true, speed_kph: 24,
-       flags: {stale: true, clock_skewed: true}, alarm: 0}},
-  ];
-  renderBusStatus(statuses, terminals, "2026-08-27T12:00:00Z");
-`);
-let rows = get("bus-status-rows").children;
-assert.equal(rows.length, 2);
-assert.equal(rows[0].children[0].textContent, "Bus 2");
-assert.equal(rows[0].children[1].textContent, "000000000002");
-assert.equal(rows[1].children[0].textContent, "Bus 3");
-const time = rows[0].children[2].children[0];
-assert.equal(time.dateTime, "2026-08-27T11:54:04Z");
-assert.ok(time.textContent.includes("IST (5m56s ago)"));
-elapsed = 2000;
-run("updatePingAges()");
-assert.ok(time.textContent.includes("(5m58s ago)"));
-assert.equal(rows[0].children[3].textContent, "13.100000, 77.700000");
-assert.ok(rows[0].children[4].textContent.includes("IST"));
-assert.ok(rows[0].children[5].textContent.includes("0x0002: accepted"));
-assert.ok(rows[0].children[5].textContent.includes("24.0 km/h (reported)"));
-assert.ok(rows[0].children[5].textContent.includes("GPS warnings: Stale, Skew"));
-assert.equal(rows[1].children[2].textContent, "No ping received");
-assert.equal(rows[1].children[3].textContent, "No location received");
-assert.equal(get("bus-status-count").textContent, "2 buses");
-run(`
-  statuses[1].last_ping.accepted = false;
-  statuses[1].last_ping.error_code = "<img src=x onerror=alert(1)>";
-  statuses[1].latest_location.positioned = false;
-  statuses[1].latest_location.flags = {zero_coordinate: true, unpositioned: true};
-  renderBusStatus([statuses[1]], terminals, "2026-08-27T12:00:05Z");
-`);
-rows = get("bus-status-rows").children;
-assert.equal(rows[0].children[0].textContent, "Bus 2");
-assert.equal(rows[0].children[3].textContent, "No valid fix in latest report");
-assert.ok(rows[0].children[5].textContent.includes("rejected"));
-assert.ok(rows[0].children[5].textContent.includes("<img src=x onerror=alert(1)>"));
-assert.equal(rows[0].children[5].children.length, 0);
-assert.equal(get("bus-status-count").textContent, "1 bus");
-run('renderBusStatus([], [], "2026-08-27T12:00:05Z")');
-assert.equal(get("bus-status-rows").children.length, 0);
-assert.equal(get("empty-bus-status").hidden, false);
-assert.equal(run("state.pingTimes.length"), 0);
-run("updatePingAges()");
-"""
+        assets = Path(__file__).parents[1] / "jtt808_server" / "dashboard_assets"
+        runner = Path(__file__).with_name("dashboard_controls.js")
         completed = subprocess.run(
-            ["node", "-e", script, str(javascript)],
+            ["node", str(runner), str(assets), "bus-status"],
             capture_output=True, text=True, encoding="utf-8",
         )
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)

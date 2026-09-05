@@ -218,3 +218,45 @@ docker compose --profile simulator run --rm --no-deps simulator
 Production setup, firewall guidance, health/metrics endpoints, TLS certificate
 rotation, database handling and pilot rollback are covered in the three guides
 under `docs/`.
+
+## From-scratch dashboard approval preview
+
+The uncommitted dashboard rewrite replaces the application HTML, CSS and
+JavaScript with a new operator console. It does not replace the read-only Python
+API or vendored Leaflet, and it is not a deployed release. Start the synthetic
+preview with the existing `python -m tools.preview_dashboard --port 9111`
+command above; external map tiles remain off by default.
+
+The left-hand bus list answers who has contacted the operational channel.
+Selecting a bus opens its own latest retained ping, accepted location report,
+device identity and safe vendor fields. A rejected ping can be recent without
+being authenticated; a latest invalid position never falls back to an older
+fix. OBU means onboard telematics unit. Its ACC/ignition and speed fields are
+reported values, not proof of the bus's current physical state.
+
+Live and Playback share the fitted history viewport. History controls select
+receive time, while replay uses corrected GPS/body time. The bounded history
+page, counts and replay stay fixed during automatic contact refreshes; use
+**Update history**, **Apply**, or the page controls to replace them. Cursor
+pages retain the same receive-time bounds. The map states how many reports
+the page contains, and counts cover the full selected window rather than just
+that page. Held replay positions across gaps are labelled; inspecting an
+interpolated marker opens its source observation, not fabricated report data.
+
+**Diagnostics** separates server/process totals, persisted activity and
+history-window message outcomes. Report and diagnostic dialogs freeze their
+opening snapshot so polling cannot close a disclosure during inspection.
+The separate sanitized event viewer applies bus/status filters and pagination,
+but explicitly does not apply the history time window. All display timestamps
+and custom inputs use IST; the event JSON retains the API's UTC-qualified
+timestamps. Voltage inference and vendor meanings remain marked unverified.
+
+The ten existing UI-coupled methods have been migrated to the new controls
+and controller without removing their behavioral cases. Their responsibilities,
+intentional presentation changes and the preserved range-crossing interaction
+are recorded in [the regression migration map](docs/dashboard-ui-test-migration.md).
+Additional coverage lives in `tests/test_dashboard_rewrite.py` and
+`tests/test_dashboard_rewrite_http.py`: the former exercises the new core and
+real Chromium/Leaflet, and the latter checks the real Python HTTP boundary.
+The historical deployed-dashboard contracts and release records elsewhere in
+these guides are not evidence that this frontend has been published.

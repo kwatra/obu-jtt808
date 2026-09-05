@@ -3,380 +3,99 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JT/T 808 Pilot Operations</title>
+  <meta name="color-scheme" content="light">
+  <title>Fieldnotes | JT/T 808 Operations</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/assets/leaflet.css">
   <link rel="stylesheet" href="/assets/dashboard.css">
-  <script src="/assets/leaflet.js" defer></script>
-  <script src="/assets/dashboard.js" defer></script>
+  <script defer src="/assets/leaflet.js"></script>
+  <script defer src="/assets/dashboard.js"></script>
 </head>
 <body>
-  <a class="skip-link" href="#main-content">Skip to dashboard</a>
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand-mark" aria-hidden="true">J8</span>
-      <div>
-        <p class="eyebrow">JT/T 808 PILOT</p>
-        <span class="brand-title">Operations</span>
-      </div>
-    </div>
-    <nav class="section-nav" aria-label="Dashboard sections">
-      <a href="#map-panel">Map</a>
-      <a href="#bus-status-panel">Bus status</a>
-      <a href="#telemetry-panel" id="details-link">Device details</a>
-    </nav>
-    <div class="topbar-actions">
-      <div class="topbar-status">
-        <span id="server-indicator" class="status-dot pending" aria-hidden="true"></span>
-        <span id="server-label">Connecting…</span>
-      </div>
-      <details class="advanced-menu" id="advanced-menu">
-        <summary aria-label="Advanced features" title="Advanced features">More <span aria-hidden="true">⋮</span></summary>
-        <div class="advanced-popover">
-          <span>Advanced</span>
-          <button id="open-log-viewer" type="button">Ingestion event logs</button>
-        </div>
-      </details>
-    </div>
+  <a class="skip" href="#workspace">Skip to operations</a>
+  <header class="masthead">
+    <a class="wordmark" href="/" aria-label="Fieldnotes operations home"><span class="brand-symbol" aria-hidden="true">f.</span><span>fieldnotes<span class="brand-caption">JT/T 808 / OPERATIONS</span></span></a>
+    <div class="masthead-right"><span class="read-only">READ ONLY</span><button id="diagnostics-open" class="quiet" type="button"><span id="service-state">Service: connecting</span><span aria-hidden="true"> / </span>Diagnostics</button></div>
   </header>
-
-  <main id="main-content" tabindex="-1">
-    <p id="preview-banner" class="preview-banner" hidden><strong>Synthetic preview</strong> · Local sample data only. Not connected to a physical bus or AWS.</p>
-    <div class="page-heading">
-      <div>
-        <p class="eyebrow">YOUR OPERATION AT A GLANCE</p>
-        <h1>Fleet overview</h1>
-        <p class="page-description">Follow your buses, review their last contact, and explore the journey.</p>
-      </div>
-      <div class="refresh-controls">
-        <label class="switch-label"><input id="auto-refresh-toggle" type="checkbox" checked>Auto-refresh · 30s</label>
-        <button id="refresh" class="secondary" type="button">Refresh now</button>
-        <span id="updated-label" class="updated-label">Not yet updated</span>
-      </div>
+  <main id="workspace" tabindex="-1">
+    <div id="preview-notice" class="preview-notice" hidden><strong>SYNTHETIC PREVIEW</strong><span>Sample terminals only. No physical bus, AWS connection, or external map tiles.</span></div>
+    <section class="intro" aria-labelledby="page-title">
+      <div><p class="overline">THE OPERATIONAL CHANNEL</p><h1 id="page-title">Every report, in context.</h1><p class="subtitle">See who has been heard from. Then inspect what was actually reported.</p></div>
+      <div class="sync-tools"><div class="sync-line"><label class="check-label"><input id="auto-sync" type="checkbox" checked>Auto-update / 30s</label><button id="sync-now" type="button" class="outline">Refresh contact</button></div><span id="sync-status" role="status">Waiting for the first snapshot</span><span id="snapshot-time" class="micro">All displayed times are IST (UTC+05:30)</span></div>
+    </section>
+    <div id="request-error" class="notice error" role="alert" hidden><span id="request-error-text"></span><button id="retry-request" type="button">Retry</button></div>
+    <section class="contact-summary" aria-label="Current selected terminal observations">
+      <div><span class="summary-value" id="known-count">--</span><span>observed terminals<small id="selected-summary">Loading selection</small></span></div>
+      <div><span class="summary-value accent" id="recent-count">--</span><span>recent contact<small>Retained ping within 60 seconds</small></span></div>
+      <div><span class="summary-value" id="no-fix-count">--</span><span>without a usable latest fix<small>Never replaced by an older position</small></span></div>
+      <p>Contact is not connection or GPS health.<br>Rejected arrivals count as contact too.</p>
+    </section>
+    <div class="operations-layout">
+      <aside class="fleet-panel" aria-labelledby="fleet-heading">
+        <div class="panel-heading"><div><p class="overline">CURRENT / ALL RETAINED TIME</p><h2 id="fleet-heading">Observed buses</h2></div><button id="selection-open" class="outline compact" type="button">Select buses</button></div>
+        <div class="sort-bar"><label>Sort<select id="fleet-sort"><option value="ping">Last contact</option><option value="bus">Bus number</option><option value="terminal">Terminal ID</option><option value="gps">GPS report time</option><option value="contact">Recent contact</option></select></label><label>Order<select id="fleet-order"><option value="desc">Descending</option><option value="asc">Ascending</option></select></label></div>
+        <div id="fleet-list" class="fleet-list" aria-label="Current reports by bus"><div class="empty">Loading retained terminal activity...</div></div>
+        <p class="panel-footnote">Bus numbers identify retained terminal IDs, including rejected-only identities. They are not an authorized fleet registry. Select a card to inspect its latest report.</p>
+      </aside>
+      <section class="location-workspace" aria-labelledby="map-heading">
+        <div class="map-topline"><div><p class="overline">LOCATION WORKSPACE</p><h2 id="map-heading">Latest reported positions</h2></div><div class="segmented" aria-label="Location mode"><button id="mode-live" aria-pressed="true" type="button">Live</button><button id="mode-playback" aria-pressed="false" type="button">Playback</button></div></div>
+        <form id="history-form" class="history-toolbar">
+          <label>History received<select id="history-window"><option value="0.25">Last 15 minutes</option><option value="1">Last hour</option><option value="6">Last 6 hours</option><option value="24" selected>Last 24 hours</option><option value="168">Last 7 days</option><option value="720">Last 30 days</option><option value="all">All retained / paginated</option><option value="custom">Custom IST range</option></select></label>
+          <div id="custom-window" class="custom-window" hidden><label>From / IST<input id="history-from" type="datetime-local" step="1"></label><label>To / IST<input id="history-to" type="datetime-local" step="1"></label></div>
+          <button id="apply-history" class="outline compact" type="submit">Apply</button>
+          <button id="fit-view" class="quiet compact" type="button">Fit selected range</button>
+        </form>
+        <p id="map-history-scope" class="map-history-scope">History is a bounded page. Live reports are independent of this window.</p>
+        <div class="map-stage">
+          <div class="map-label"><span class="mode-bullet" aria-hidden="true"></span><strong id="map-mode-label">LATEST ACCEPTED REPORTS</strong><span id="map-position-count">Waiting for positions</span></div>
+          <div id="map-canvas" role="region" aria-label="Interactive map of reported positions" tabindex="0"></div>
+          <div id="map-empty" class="map-empty" hidden></div>
+          <div class="map-bottom-label"><span id="basemap-note">Private geometry view / basemap off</span><span id="view-note">Shared playback-range view</span></div>
+          <a id="tile-credit" class="tile-credit" hidden target="_blank" rel="noopener noreferrer"></a>
+        </div>
+        <div class="map-caption"><p id="mode-explanation">Live markers use each bus's latest accepted report, not the history cursor. A usable fix may still be stale.</p><label class="check-label"><input id="quality-markers" type="checkbox">History warning dots</label></div>
+        <div class="replay-workspace">
+          <div class="replay-heading"><div><span class="overline">GPS-TIME REPLAY</span><p id="replay-summary">Preparing the bounded history page...</p></div><button id="replay-play" type="button" disabled>Play</button></div>
+          <label class="timeline-label" for="replay-cursor">Shared playback time <output id="replay-time">No fixes</output></label>
+          <input id="replay-cursor" class="timeline" type="range" min="0" max="0" value="0" step="1" disabled>
+          <div class="timeline-endpoints"><span id="range-first">No fixes</span><span id="range-last">No fixes</span></div>
+          <div class="replay-options"><details id="replay-range"><summary>Trim playback range</summary><div class="range-fields"><label>Start <output id="range-start-time"></output><input id="replay-start" type="range" min="0" max="0" value="0" disabled></label><label>End <output id="range-end-time"></output><input id="replay-end" type="range" min="0" max="0" value="0" disabled></label><button id="replay-reset" class="outline compact" type="button" disabled>Reset range</button></div></details><label class="speed-picker">Replay speed<select id="replay-rate"><option value="10">10x</option><option value="60" selected>60x</option><option value="300">300x</option></select></label></div>
+          <div id="replay-observations" class="replay-observations" hidden></div>
+          <p class="micro">One shared GPS clock. Interpolation stays inside a reported segment; gaps hold the last observation, never an invented journey.</p>
+        </div>
+      </section>
     </div>
-    <section class="filter-panel" aria-label="Dashboard filters">
-      <fieldset class="terminal-filter-group">
-        <legend>Buses <span id="selection-summary" class="selection-summary">Loading buses…</span></legend>
-        <div class="terminal-filter-actions">
-          <button id="select-all-terminals" class="secondary" type="button">Select all</button>
-          <button id="deselect-all-terminals" class="secondary" type="button">Deselect all</button>
-        </div>
-        <div id="terminal-filter" role="group" aria-label="Terminal checkboxes" aria-describedby="terminal-filter-help"></div>
-        <small id="terminal-filter-help">Bus selection updates immediately. No selection shows all buses.</small>
-      </fieldset>
-      <div class="history-filters">
-      <label for="range-filter">
-        <span>History window <span class="timezone-label">IST</span></span>
-        <select id="range-filter">
-          <option value="0.25">Last 15 minutes</option>
-          <option value="1">Last hour</option>
-          <option value="6">Last 6 hours</option>
-          <option value="24" selected>Last 24 hours</option>
-          <option value="168">Last 7 days</option>
-          <option value="720">Last 30 days</option>
-          <option value="all">All retained data</option>
-          <option value="custom">Custom</option>
-        </select>
-      </label>
-      <label class="custom-time hidden" id="from-wrap">
-        <span>From (IST)</span>
-        <input id="from-filter" type="datetime-local" step="1">
-      </label>
-      <label class="custom-time hidden" id="to-wrap">
-        <span>To (IST)</span>
-        <input id="to-filter" type="datetime-local" step="1">
-      </label>
-      <button id="apply-filter" type="button">Apply time range</button>
-      <p class="filter-help">The time window filters the map and location history. Bus status always shows the latest retained activity.</p>
-      </div>
+    <section class="history-section" aria-labelledby="history-heading">
+      <div class="section-heading"><div><p class="overline">HISTORICAL EVIDENCE / RECEIVE-TIME WINDOW</p><h2 id="history-heading">What arrived in this window</h2></div><button id="history-reload" class="outline" type="button">Update history</button></div>
+      <p id="history-scope" class="scope">Loading the last 24 hours...</p>
+      <div id="window-counts" class="window-counts"></div>
+      <details class="records-disclosure"><summary><span>Location reports</span><span id="history-page-note">Bounded page / not a complete trip</span></summary><div id="history-records" class="history-records"></div></details>
+      <div class="history-footer"><p id="history-frozen-note">History stays fixed while contact updates. Use Update history for new arrivals.</p><div class="page-controls"><button id="history-newer" class="outline compact" disabled type="button">Newer page</button><span id="page-number">Page 1</span><button id="history-older" class="outline compact" disabled type="button">Older page</button></div></div>
     </section>
-
-    <div class="view-context">
-      <span id="filter-context">Loading the last 24 hours…</span>
-      <span id="refresh-status" role="status" aria-live="polite">Connecting to dashboard</span>
-    </div>
-    <div id="error-banner" class="error-banner hidden" role="alert"></div>
-
-    <section class="summary-grid" aria-label="Pilot summary">
-      <article class="hero-card" id="freshness-card">
-        <details class="panel-disclosure">
-        <summary class="hero-heading">
-          <div>
-            <p class="eyebrow">LATEST VALID FIX</p>
-            <h2 id="freshness-value">—</h2>
-          </div>
-          <span id="freshness-badge" class="badge neutral">No data</span>
-        </summary>
-        <p id="freshness-detail" class="muted">Waiting for location telemetry.</p>
-        <dl class="location-facts">
-          <div><dt>GPS time</dt><dd id="latest-gps">—</dd></div>
-          <div><dt>Received</dt><dd id="latest-received">—</dd></div>
-          <div><dt>Coordinates</dt><dd id="latest-coordinates">—</dd></div>
-          <div><dt>Motion</dt><dd id="latest-motion">—</dd></div>
-          <div><dt>Alarm</dt><dd id="latest-alarm">—</dd></div>
-          <div><dt>Status</dt><dd id="latest-status">—</dd></div>
-        </dl>
-        <div id="latest-flags" class="flag-list" aria-label="Latest data warnings"></div>
-        </details>
-      </article>
-
-      <article class="activity-card">
-        <details class="panel-disclosure">
-        <summary class="section-heading">
-          <div>
-            <p class="eyebrow">DEVICE ACTIVITY</p>
-            <h2>Channel state</h2>
-          </div>
-          <span id="active-connections" class="connection-pill">— active</span>
-        </summary>
-        <dl class="activity-list">
-          <div><dt>Last frame</dt><dd id="last-frame">—</dd></div>
-          <div><dt>Last accepted</dt><dd id="last-accepted">—</dd></div>
-          <div><dt>Last authentication</dt><dd id="last-auth">—</dd></div>
-          <div><dt>Last heartbeat</dt><dd id="last-heartbeat">—</dd></div>
-          <div><dt>Last location</dt><dd id="last-location">—</dd></div>
-        </dl>
-        <p class="scope-note">Connection counts cover the current server process. Device activity is derived from persisted safe metadata.</p>
-        </details>
-      </article>
-    </section>
-
-    <section class="metric-grid" aria-label="Frame counts">
-      <article><span>Received</span><strong id="count-received">0</strong></article>
-      <article><span>Accepted</span><strong id="count-accepted">0</strong></article>
-      <article class="danger-metric"><span>Rejected</span><strong id="count-rejected">0</strong></article>
-      <article><span>Auth success</span><strong id="count-auth">0</strong></article>
-      <article><span>Heartbeats</span><strong id="count-heartbeats">0</strong></article>
-      <article><span>Duplicates</span><strong id="count-duplicates">0</strong></article>
-      <article><span>Time conflicts</span><strong id="count-conflicts">0</strong></article>
-      <article><span>Connections</span><strong id="count-connections">0</strong></article>
-    </section>
-
-    <section class="map-card">
-      <details class="panel-disclosure" id="map-panel" open>
-      <summary class="section-heading map-heading">
-        <div>
-          <p class="eyebrow">ROUTE VIEW</p>
-          <h2>Journey map</h2>
-          <span id="route-availability" class="route-state">Route unavailable from OBU</span>
-        </div>
-      </summary>
-      <div class="map-mode-bar" aria-label="Map mode">
-        <button id="live-mode" type="button" aria-pressed="true">Live</button>
-        <button id="playback-mode" class="secondary" type="button" aria-pressed="false">Playback</button>
-        <button id="fit-map" class="secondary" type="button">Fit selected range</button>
-        <span id="map-mode-status" role="status">Live mode · latest received positions · Playback-range view</span>
-      </div>
-      <p class="live-help">Both modes share the selected Playback range's map window. Pan or zoom to inspect; use Live, Playback or Fit selected range to restore it. Auto-refresh updates Bus status without moving the map or interrupting playback.</p>
-      <p id="live-position-note" class="live-help"></p>
-      <div class="map-actions">
-        <p>In Playback, lines stop at route changes and gaps in reporting. “Latest” labels mark each bus's last plottable location in this history page; replay markers follow the timeline.</p>
-      </div>
-      <div class="map-stage">
-        <div id="map" role="region" aria-label="Interactive map of received locations"></div>
-        <a id="map-attribution" class="map-attribution hidden" href="#" target="_blank" rel="noopener noreferrer"></a>
-      </div>
-      <p id="map-note" class="map-note hidden"></p>
-      <div class="map-legend" aria-label="Map legend">
-        <span><i class="bus-live-dot live"></i>Live ping: 0-60 seconds</span>
-        <span><i class="bus-live-dot not-live"></i>Not live / unknown</span>
-        <span><i class="legend-speed stopped"></i>Stopped &lt;1</span>
-        <span><i class="legend-speed slow"></i>Slow &lt;20</span>
-        <span><i class="legend-speed cruise"></i>Cruise &lt;40</span>
-        <span><i class="legend-speed fast"></i>Fast 40+ km/h</span>
-        <label class="map-toggle" for="warning-dots-toggle">
-          <input id="warning-dots-toggle" type="checkbox">
-          <i class="legend-dot warning"></i>
-          <span>Warning dots</span>
-        </label>
-      </div>
-      <div class="playback-panel" aria-label="Route playback">
-        <div class="playback-heading">
-          <div><h3>Replay the journey</h3><p id="playback-hint">Loading positioned fixes…</p></div>
-          <button id="reset-playback-range" class="secondary" type="button">Reset range</button>
-        </div>
-        <div class="playback-controls">
-          <button id="play-route" class="play-button" type="button" disabled>▶ Play</button>
-          <div class="playback-timeline">
-            <input id="route-progress" type="range" min="0" max="0" value="0" aria-label="Route playback position" disabled>
-            <div id="playback-timeline-labels" class="playback-timeline-labels" aria-hidden="true"></div>
-            <div class="playback-range-controls">
-              <label>
-                <span>Playback start <output id="playback-start-label" for="playback-range-start">—</output></span>
-                <input id="playback-range-start" type="range" min="0" max="0" value="0" aria-label="Playback start" disabled>
-              </label>
-              <label>
-                <span>Playback end <output id="playback-end-label" for="playback-range-end">—</output></span>
-                <input id="playback-range-end" type="range" min="0" max="0" value="0" aria-label="Playback end" disabled>
-              </label>
-            </div>
-          </div>
-        </div>
-        <dl class="playback-facts">
-          <div><dt>Terminal</dt><dd id="playback-terminal">—</dd></div>
-          <div><dt>GPS time</dt><dd id="playback-gps-time">—</dd></div>
-          <div><dt>Received</dt><dd id="playback-received-time">—</dd></div>
-          <div><dt>Speed</dt><dd id="playback-speed">—</dd></div>
-          <div><dt>Direction</dt><dd id="playback-direction">—</dd></div>
-          <div><dt>Route</dt><dd id="playback-route">—</dd></div>
-          <div><dt>Coordinates</dt><dd id="playback-coordinates">—</dd></div>
-        </dl>
-      </div>
-      </details>
-    </section>
-
-    <section class="table-card" aria-label="Bus status">
-      <details class="panel-disclosure" id="bus-status-panel" open>
-      <summary class="section-heading">
-        <div>
-          <p class="eyebrow">LATEST RECEIVED ACTIVITY</p>
-          <h2>Bus status</h2>
-        </div>
-        <span id="bus-status-count" class="muted">0 buses</span>
-      </summary>
-      <div class="bus-sort-controls">
-        <label for="bus-status-sort"><span>Sort buses by</span>
-          <select id="bus-status-sort">
-            <option value="ping" selected>Last ping</option>
-            <option value="bus">Bus ID</option>
-            <option value="terminal">Terminal ID</option>
-            <option value="gps">Location GPS time</option>
-            <option value="live">Live state</option>
-          </select>
-        </label>
-        <label for="bus-status-direction"><span>Order</span>
-          <select id="bus-status-direction">
-            <option value="descending" selected>Latest / highest / live first</option>
-            <option value="ascending">Earliest / lowest / not live first</option>
-          </select>
-        </label>
-      </div>
-      <div class="table-scroll">
-        <table class="bus-status-table" aria-label="Latest ping and location by bus" aria-describedby="bus-status-help">
-          <thead>
-            <tr>
-              <th scope="col">Bus ID</th>
-              <th scope="col">Terminal ID</th>
-              <th scope="col">Last ping (IST)</th>
-              <th scope="col">Last pinged location</th>
-              <th scope="col">Location GPS time (IST)</th>
-              <th scope="col">Details</th>
-            </tr>
-          </thead>
-          <tbody id="bus-status-rows"></tbody>
-        </table>
-      </div>
-      <div id="empty-bus-status" class="empty-state hidden">No bus activity has been received.</div>
-      <p id="bus-status-help" class="card-footnote"><strong>Ping is not a GPS fix.</strong> Last contact includes rejected frames; location and motion come from the latest accepted location report and can be older. This view is independent of history and playback filters. Ages tick locally; when enabled, auto-refresh fetches new activity every 30 seconds without interrupting playback.</p>
-      </details>
-    </section>
-
-    <section class="obu-data-card" aria-label="Decoded OBU data">
-      <details class="panel-disclosure" id="telemetry-panel">
-      <summary class="section-heading">
-        <div>
-          <p class="eyebrow">DECODED OBU DATA</p>
-          <h2>Telemetry and device details</h2>
-        </div>
-        <span class="badge neutral">Read-only</span>
-      </summary>
-      <div class="obu-data-grid">
-        <details class="detail-disclosure">
-          <summary><h3>Latest telemetry</h3></summary>
-          <dl id="telemetry-details" class="detail-list"></dl>
-        </details>
-        <details class="detail-disclosure">
-          <summary><h3>Device identity and vendor data</h3></summary>
-          <div id="device-details"></div>
-        </details>
-        <details class="detail-disclosure">
-          <summary><h3>Message inventory</h3></summary>
-          <div id="message-breakdown" class="message-list"></div>
-        </details>
-      </div>
-      <p class="scope-note">Only explicitly decoded operational fields are shown. Authentication codes, SIM ICCID, peer addresses, raw payloads, and undecoded extension values remain server-side.</p>
-      </details>
-    </section>
-
-    <section class="table-card">
-      <details class="panel-disclosure" id="reports-panel">
-      <summary class="section-heading">
-        <div>
-          <p class="eyebrow">RECENT TELEMETRY</p>
-          <h2>Location reports</h2>
-        </div>
-        <span id="row-count" class="muted">0 rows</span>
-      </summary>
-      <div class="table-scroll">
-        <table class="history-table" aria-label="Retained location reports">
-          <thead>
-            <tr>
-              <th>GPS time</th>
-              <th>Receive delay</th>
-              <th>Coordinates</th>
-              <th>Route</th>
-              <th>Speed</th>
-              <th>Direction</th>
-              <th>Altitude</th>
-              <th>OBU telemetry</th>
-              <th>Alarm / status</th>
-              <th>Quality</th>
-            </tr>
-          </thead>
-          <tbody id="location-rows"></tbody>
-        </table>
-      </div>
-      <div id="empty-table" class="empty-state hidden">No locations match this time window.</div>
-      <div class="pagination-bar">
-        <span id="page-detail" class="muted">Showing the latest page</span>
-        <div>
-          <button id="newer-page" class="secondary" type="button" disabled>Newer</button>
-          <button id="older-page" class="secondary" type="button" disabled>Older</button>
-        </div>
-      </div>
-      </details>
-    </section>
+    <footer class="page-footer"><span>Operational destination only. No regulatory / AIS 140 configuration controls.</span><button id="logs-open" type="button" class="quiet">Open sanitized ingestion events</button></footer>
   </main>
-
-  <dialog id="log-viewer" class="log-dialog" aria-labelledby="log-viewer-title">
-    <div class="log-dialog-heading">
-      <div>
-        <p class="eyebrow">ADVANCED</p>
-        <h2 id="log-viewer-title">Ingestion event logs</h2>
-      </div>
-      <button id="close-log-viewer" class="secondary icon-button" type="button" aria-label="Close ingestion event logs">×</button>
-    </div>
-    <p class="scope-note">Historical ingestion events are shown as sanitized JSON lines. Raw protocol bytes, message bodies, parsed payloads, authentication material, peer addresses, and detailed parser errors remain server-side.</p>
-    <div class="log-controls">
-      <label>
-        <span>Status</span>
-        <select id="log-status-filter">
-          <option value="all">All events</option>
-          <option value="accepted">Accepted only</option>
-          <option value="rejected">Rejected only</option>
-        </select>
-      </label>
-      <label>
-        <span>Page size</span>
-        <select id="log-limit-filter">
-          <option value="50">50</option>
-          <option value="100" selected>100</option>
-          <option value="250">250</option>
-          <option value="500">500</option>
-        </select>
-      </label>
-      <button id="refresh-logs" type="button">Refresh</button>
-    </div>
-    <div id="log-error" class="error-banner hidden" role="alert"></div>
-    <pre id="log-lines" class="log-lines" aria-live="polite">Open the viewer to load events.</pre>
-    <div class="log-footer">
-      <span id="log-detail" class="muted">The dashboard terminal filter is applied.</span>
-      <button id="older-logs" class="secondary" type="button" disabled>Load older</button>
-    </div>
+  <dialog id="selection-dialog" aria-labelledby="selection-title">
+    <div class="dialog-heading"><div><p class="overline">WORKSPACE SCOPE</p><h2 id="selection-title">Choose observed buses</h2></div><button class="close-button" type="button" data-close="selection-dialog" aria-label="Close bus selection">Close</button></div>
+    <p>Apply a subset to current reports, history and events. <strong>No specific selection means all observed terminals</strong>, including future arrivals.</p>
+    <button id="selection-all" type="button" class="outline">Use all observed terminals</button><div id="selection-options" class="selection-options"></div>
+    <div class="dialog-footer"><span id="selection-draft-note"></span><button id="selection-apply" type="button">Apply selection</button></div>
   </dialog>
-
-  <footer>
-    <span>Read-only management view</span>
-    <span>Raw frames and authentication material are never served</span>
-  </footer>
+  <dialog id="report-dialog" class="report-dialog" aria-labelledby="report-title">
+    <div class="dialog-heading"><div><p class="overline" id="report-context">LATEST ACCEPTED REPORT</p><h2 id="report-title">Bus report</h2></div><button class="close-button" type="button" data-close="report-dialog" aria-label="Close bus report">Close</button></div>
+    <div id="report-content"></div>
+  </dialog>
+  <dialog id="diagnostics-dialog" class="wide-dialog" aria-labelledby="diagnostics-title">
+    <div class="dialog-heading"><div><p class="overline">MANAGEMENT PLANE / READ ONLY</p><h2 id="diagnostics-title">Channel diagnostics</h2></div><button class="close-button" type="button" data-close="diagnostics-dialog" aria-label="Close diagnostics">Close</button></div>
+    <p>Service readiness and process connections do not establish any individual bus's health. Persisted activity is independent of the history window.</p><div id="diagnostics-content"></div>
+  </dialog>
+  <dialog id="events-dialog" class="wide-dialog" aria-labelledby="events-title">
+    <div class="dialog-heading"><div><p class="overline">SANITIZED ENVELOPES ONLY</p><h2 id="events-title">Ingestion events</h2></div><button class="close-button" type="button" data-close="events-dialog" aria-label="Close ingestion events">Close</button></div>
+    <p id="events-scope">Selected terminals / all retained time. The history time window does not filter this viewer.</p>
+    <div class="event-tools"><label>Outcome<select id="event-status"><option value="all">All events</option><option value="accepted">Accepted</option><option value="rejected">Rejected</option></select></label><label>Page size<select id="event-limit"><option value="50">50</option><option value="100" selected>100</option><option value="250">250</option><option value="500">500</option></select></label><button id="events-refresh" type="button">Load newest</button></div>
+    <p id="events-error" class="notice error" role="alert" hidden></p><pre id="events-lines" tabindex="0">Open the viewer to load events.</pre>
+    <div class="dialog-footer"><span id="events-page"></span><div><button id="events-newer" class="outline" disabled type="button">Newer</button><button id="events-older" class="outline" disabled type="button">Older</button></div></div>
+    <p id="events-redaction" class="micro">Raw bytes, bodies, parsed payloads, authentication material, peer addresses and detailed errors remain server-side. JSON timestamps keep their original UTC offsets.</p>
+  </dialog>
+  <noscript><p class="notice error">JavaScript is required to display the read-only dashboard. No bus data is shown until it is enabled.</p></noscript>
 </body>
 </html>

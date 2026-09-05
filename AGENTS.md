@@ -91,3 +91,24 @@ remain uncommitted.
 Preserve unrelated user changes. Use the existing `main` branch unless the user
 requests another workflow. Do not rewrite published history. Report exact test
 commands/results and distinguish local validation from a real AWS deployment.
+
+## Local dashboard preview map tiles
+
+Always render basemap tiles when presenting a local synthetic dashboard for UI
+review, unless the user explicitly requests an offline/no-external-request view.
+Start the preview with:
+
+```powershell
+python -m tools.preview_dashboard --port 9111 --map-tiles
+```
+
+Keep the synthetic-data banner and OpenStreetMap attribution visible. Confirm
+that tiles actually load in the browser, not merely that the API reports them
+enabled. If the provider is unavailable, report the missing basemap rather than
+presenting the grid-only view as a completed map preview.
+
+The operator approved this preference for local synthetic previews on
+5 September 2026. Tile requests disclose the browser IP and displayed map area
+to OpenStreetMap. This instruction does not authorize external disclosure of
+live/production locations, change the server's privacy-safe defaults, or permit
+cloud, deployment, or physical-OBU changes.

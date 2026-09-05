@@ -99,124 +99,24 @@ class DashboardUsabilityTests(unittest.TestCase):
         controls.feed(html.read_text(encoding="utf-8"))
         self.assertEqual(len(controls.ids), len(set(controls.ids)))
         self.assertTrue({
-            "live-mode", "playback-mode", "bus-status-sort", "bus-status-direction",
-            "auto-refresh-toggle", "fit-map", "reset-playback-range", "preview-banner",
-            "playback-start-label", "playback-end-label",
+            "mode-live", "mode-playback", "fleet-sort", "fleet-order",
+            "auto-sync", "fit-view", "replay-reset", "preview-notice",
+            "range-start-time", "range-end-time", "replay-cursor",
+            "selection-dialog", "report-dialog", "diagnostics-dialog", "events-dialog",
         }.issubset(controls.ids))
+        source = html.read_text(encoding="utf-8")
+        self.assertIn('class="skip" href="#workspace"', source)
+        self.assertIn('id="workspace" tabindex="-1"', source)
+        self.assertIn('id="auto-sync" type="checkbox" checked', source)
+        self.assertIn('id="preview-notice" class="preview-notice" hidden', source)
+        self.assertIn('role="region" aria-label="Interactive map', source)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js is required for dashboard JavaScript tests")
     def test_refresh_range_validation_and_playback_controls(self):
         assets = Path(__file__).parents[1] / "jtt808_server" / "dashboard_assets"
-        script = r"""
-const fs = require("fs");
-const vm = require("vm");
-const assert = require("assert/strict");
-class Element {
-  constructor() {
-    this.children = [];
-    this.listeners = {};
-    this.style = {};
-    this.value = "";
-    this.classList = {toggle() {}, add() {}, remove() {}};
-  }
-  appendChild(child) { this.children.push(child); }
-  replaceChildren() { this.children = []; }
-  addEventListener(type, listener) { this.listeners[type] = listener; }
-  querySelectorAll() { return []; }
-}
-const elements = new Map();
-const get = id => {
-  if (!elements.has(id)) elements.set(id, new Element());
-  return elements.get(id);
-};
-let initialize;
-const intervals = [];
-const context = {
-  Date, Intl, URLSearchParams, console,
-  document: {getElementById: get, createElement: () => new Element(),
-    addEventListener: (_name, callback) => { initialize = callback; }},
-  window: {setInterval: (callback, delay) => { intervals.push({callback, delay}); return intervals.length; },
-    clearInterval() {}, setTimeout},
-};
-vm.createContext(context);
-vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), context);
-const run = code => vm.runInContext(code, context);
-run("const requestDashboard = loadDashboard; let loads = 0; loadDashboard = () => { loads += 1; };");
-get("auto-refresh-toggle").checked = true;
-initialize();
-assert.equal(run("loads"), 1);
-assert.equal(intervals.filter(item => item.delay === 30000).length, 1);
-intervals.find(item => item.delay === 30000).callback();
-assert.equal(run("loads"), 2);
-get("auto-refresh-toggle").checked = false;
-get("auto-refresh-toggle").listeners.change();
-assert.equal(get("refresh-status").textContent, "Auto-refresh paused");
-run("autoRefreshDashboard()");
-assert.equal(run("loads"), 2);
-get("auto-refresh-toggle").checked = true;
-run("state.liveMode = false; state.playbackTimer = 7; updateRefreshStatus(); autoRefreshDashboard()");
-assert.match(get("refresh-status").textContent, /playback stays fixed/);
-assert.equal(run("loads"), 3);
-assert.equal(run("state.playbackTimer"), 7);
-run("stopPlayback(); autoRefreshDashboard()");
-assert.equal(run("loads"), 4);
-get("details-link").listeners.click();
-assert.equal(get("telemetry-panel").open, true);
-
-get("range-filter").value = "custom";
-get("from-filter").value = "";
-get("to-filter").value = "";
-assert.throws(() => run("queryParameters()"), /Choose both/);
-get("server-label").textContent = "Server ready";
-run("requestDashboard()");
-assert.equal(get("server-label").textContent, "Server ready");
-assert.match(get("error-banner").textContent, /Choose both/);
-get("from-filter").value = "2026-09-05T15:00";
-get("to-filter").value = "2026-09-05T14:00";
-assert.throws(() => run("queryParameters()"), /earlier/);
-get("to-filter").value = "2026-10-07T15:00";
-assert.throws(() => run("queryParameters()"), /31 days/);
-get("to-filter").value = "2026-09-05T16:00";
-assert.equal(run("queryParameters().get('from')"), "2026-09-05T09:30:00.000Z");
-get("range-filter").value = "all";
-assert.equal(run("queryParameters().has('from')"), false);
-
-run(`
-  renderPlaybackFrame = index => { state.playbackIndex = index; };
-  preparePlayback([{terminal_id: "000000000001", points: [
-    {gps_time:"2026-09-05T08:00:00Z", latitude:12, longitude:77},
-    {gps_time:"2026-09-05T08:01:00Z", latitude:12.01, longitude:77.01},
-    {gps_time:"2026-09-05T08:02:00Z", latitude:12.02, longitude:77.02},
-  ]}], []);
-`);
-assert.equal(get("fit-map").disabled, false);
-assert.match(get("playback-start-label").textContent, /IST/);
-assert.equal(get("playback-range-start").ariaValueText, get("playback-start-label").textContent);
-get("playback-range-start").value = "1";
-get("playback-range-start").listeners.input();
-assert.equal(run("state.playbackRangeStart"), 1);
-get("reset-playback-range").listeners.click();
-assert.equal(run("state.playbackRangeStart"), 0);
-assert.equal(run("state.playbackRangeEnd"), 2);
-const revision = run("state.viewportRevision");
-run("state.liveAutoFit = false");
-get("fit-map").listeners.click();
-assert.equal(run("state.viewportRevision"), revision + 1);
-assert.equal(run("state.liveAutoFit"), true);
-run("preparePlayback([], [])");
-assert.equal(get("play-route").disabled, true);
-assert.equal(get("reset-playback-range").disabled, true);
-assert.equal(get("fit-map").disabled, true);
-assert.match(get("playback-hint").textContent, /No positioned fixes/);
-assert.equal(get("playback-start-label").textContent, "No fixes");
-const html = fs.readFileSync(process.argv[2], "utf8");
-assert.ok(html.includes('class="skip-link"'));
-assert.ok(html.includes('id="auto-refresh-toggle" type="checkbox" checked'));
-assert.ok(html.includes('id="preview-banner" class="preview-banner" hidden'));
-assert.ok(html.includes('role="region" aria-label="Interactive map'));
-"""
+        runner = Path(__file__).with_name("dashboard_controls.js")
         result = subprocess.run(
-            ["node", "-e", script, str(assets / "dashboard.js"), str(assets / "index.html")],
+            ["node", str(runner), str(assets), "usability"],
             capture_output=True, text=True, encoding="utf-8",
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
