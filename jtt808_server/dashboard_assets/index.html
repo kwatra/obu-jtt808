@@ -164,7 +164,16 @@
           <span id="route-availability" class="route-state">Route unavailable from OBU</span>
         </div>
       </summary>
+      <div class="map-mode-bar" aria-label="Map mode">
+        <button id="live-mode" type="button" aria-pressed="true">Live</button>
+        <button id="playback-mode" class="secondary" type="button" aria-pressed="false">Playback</button>
+        <span id="map-mode-status" role="status">Live mode · latest received positions · auto-fit on</span>
+      </div>
+      <p class="live-help">Live refreshes every 30 seconds. Pan or zoom to pause auto-fit; click Live to recenter. Playback controls switch to clearly marked historical playback while Bus status keeps updating.</p>
+      <p id="live-position-note" class="live-help"></p>
       <div class="map-legend" aria-label="Map legend">
+        <span><i class="bus-live-dot live"></i>Live ping: 0-60 seconds</span>
+        <span><i class="bus-live-dot not-live"></i>Not live / unknown</span>
         <span><i class="legend-speed stopped"></i>Stopped &lt;1</span>
         <span><i class="legend-speed slow"></i>Slow &lt;20</span>
         <span><i class="legend-speed cruise"></i>Cruise &lt;40</span>
@@ -218,6 +227,23 @@
         </div>
         <span id="bus-status-count" class="muted">0 buses</span>
       </summary>
+      <div class="bus-sort-controls">
+        <label for="bus-status-sort"><span>Sort buses by</span>
+          <select id="bus-status-sort">
+            <option value="ping" selected>Last ping</option>
+            <option value="bus">Bus ID</option>
+            <option value="terminal">Terminal ID</option>
+            <option value="gps">Location GPS time</option>
+            <option value="live">Live state</option>
+          </select>
+        </label>
+        <label for="bus-status-direction"><span>Order</span>
+          <select id="bus-status-direction">
+            <option value="descending" selected>Latest / highest / live first</option>
+            <option value="ascending">Earliest / lowest / not live first</option>
+          </select>
+        </label>
+      </div>
       <div class="table-scroll">
         <table aria-label="Latest ping and location by bus" aria-describedby="bus-status-help">
           <thead>
@@ -228,6 +254,7 @@
               <th scope="col">Last pinged location</th>
               <th scope="col">Location GPS time (IST)</th>
               <th scope="col">Details</th>
+              <th scope="col">Live state</th>
             </tr>
           </thead>
           <tbody id="bus-status-rows"></tbody>

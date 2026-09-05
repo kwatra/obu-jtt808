@@ -196,3 +196,45 @@ hashes, production certificates, SQLite databases, raw captures, OBU
 authentication secrets, or live device registries. If any appears in Git,
 logs, chat, or a screenshot, stop, rotate/revoke it as appropriate, and record
 the incident before continuing.
+
+## Live dashboard source update: 5 September 2026
+
+The dashboard now starts in explicit **Live** mode and refreshes latest retained
+bus positions and Bus status every 30 seconds without overlapping dashboard
+requests. Green denotes a retained ping received 0-60 seconds ago (inclusive);
+gray denotes older, missing, invalid or future receive times. Ages, colors,
+status dots and Live-state sorting tick between requests. A rejected frame can
+make activity green without proving authentication or GPS freshness.
+
+Live renders only valid coordinates from the latest accepted location report
+for each selected terminal; a latest zero/unpositioned report has no marker,
+rather than reusing or inventing a location. Playback remains explicitly
+historical and concurrent; automatic refreshes do not reset its range, viewport
+or animation. Pan/zoom pauses Live auto-fit, not data updates, and the Live
+button resumes fitting. Sorting defaults to latest ping first with terminal-ID
+tie-breaking and preserves global Bus labels. The full interaction and timing
+contract is in [Live dashboard mode](server.md#live-dashboard-mode-5-september-2026).
+
+Local validation on this source update:
+
+```powershell
+node --check jtt808_server\dashboard_assets\dashboard.js
+python -m unittest tests.test_dashboard tests.test_bus_status tests.test_dashboard_live -v
+python -m unittest discover -s tests -v
+git diff --check
+```
+
+The focused run passed all 30 tests. The full suite ran 73 tests: 72 passed and
+the operator-supplied historical capture test skipped as expected. The new Node
+DOM/Leaflet harness exercises exact boundary milliseconds, rejected activity,
+polling races, ticking colors/order, invalid fixes, stable labels, selection,
+viewport behavior and switching between Live and playback. HTTP coverage checks
+successive read-only snapshots, clock correction and safe response fields.
+No existing test assertions were relaxed.
+
+Only `dashboard.js`, `dashboard.css` and `index.html` are runtime changes.
+No ingest, database, registry, server configuration or Caddy change is required.
+This source record does not prove an AWS activation: read the deployed commit,
+immutable release manifest, served asset hashes and operational evidence before
+assuming which release is live. Existing historical deployment statements above
+remain historical, not a substitute for a fresh VM read-back.

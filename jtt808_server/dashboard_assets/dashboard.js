@@ -7,6 +7,8 @@ const state = {
   markerLayer: null,
   warningMarkerLayer: null,
   busMarkers: new Map(),
+  busMarkerElements: new Map(),
+  historyLabels: [],
   busLabels: new Map(),
   playbackTracks: new Map(),
   playbackTimes: [],
@@ -26,10 +28,23 @@ const state = {
   logEntries: [],
   pingTimes: [],
   pingClock: null,
+  statusRows: new Map(),
+  statusOrder: "",
+  statusSort: "ping",
+  statusDescending: true,
+  liveMode: true,
+  liveMarkers: new Map(),
+  liveAutoFit: true,
+  liveFitSignature: "",
+  fittingMap: false,
+  mapData: null,
+  mapQueryKey: null,
 };
 
 const byId = (id) => document.getElementById(id);
 const DISPLAY_TIME_ZONE = "Asia/Kolkata";
+const LIVE_WINDOW_MS = 60000;
+const REFRESH_INTERVAL_MS = 30000;
 
 function selectedTerminalIds() {
   return [...byId("terminal-filter").querySelectorAll('input[type="checkbox"]:checked')]
@@ -117,6 +132,7 @@ async function loadDashboard(options = {}) {
   if (options.reset) {
     state.currentBeforeId = null;
     state.newerCursors = [];
+    state.mapQueryKey = null;
   }
   state.loading = true;
   const button = byId("refresh");
@@ -126,6 +142,7 @@ async function loadDashboard(options = {}) {
     const response = await fetch(`/api/dashboard?${queryParameters(state.currentBeforeId)}`, {
       credentials: "same-origin",
       headers: { Accept: "application/json" },
+      signal: globalThis.AbortSignal?.timeout?.(15000),
     });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || `Dashboard request failed (${response.status})`);
@@ -195,9 +212,92 @@ function render(data) {
   renderActivity(data.device_activity, data.connections);
   renderCounts(data.counts, data.connections);
   renderDecodedObuData(data.latest_valid_location, data.device_details, data.message_breakdown);
-  renderMap(data.locations, data.trails, data.map, selectedTerminals, data.terminals);
   renderBusStatus(data.bus_status, data.terminals, data.generated_at);
+  const mapKey = JSON.stringify([
+    selectedTerminals, byId("range-filter").value, state.currentBeforeId,
+    byId("range-filter").value === "custom"
+      ? [byId("from-filter").value, byId("to-filter").value] : null,
+  ]);
+  if (state.mapQueryKey !== mapKey) state.liveFitSignature = "";
+  state.mapData = [data.locations, data.trails, data.map, selectedTerminals, data.terminals];
+  if (state.liveMode || state.mapQueryKey !== mapKey) renderMap(...state.mapData);
+  state.mapQueryKey = mapKey;
   renderTable(data.locations, data.counts.locations, data.pagination);
+}
+
+function pingNowMs() {
+  return state.pingClock
+    ? state.pingClock.serverMs + performance.now() - state.pingClock.loadedAt : NaN;
+}
+
+function isLivePing(ping, nowMs) {
+  const receivedMs = ping?.received_at ? Date.parse(ping.received_at) : NaN;
+  const age = nowMs - receivedMs;
+  return Number.isFinite(age) && age >= 0 && age <= LIVE_WINDOW_MS;
+}
+
+function hasValidPosition(location) {
+  return Boolean(location?.positioned && !location.flags?.zero_coordinate
+    && Number.isFinite(location.latitude) && Math.abs(location.latitude) <= 90
+    && Number.isFinite(location.longitude) && Math.abs(location.longitude) <= 180
+    && !(location.latitude === 0 && location.longitude === 0));
+}
+
+function compareBusStatuses(first, second, nowMs, labels) {
+  const timestamp = (value) => value ? Date.parse(value) : NaN;
+  const key = (status) => {
+    if (state.statusSort === "bus") return Number(labels.get(status.terminal_id)?.slice(4));
+    if (state.statusSort === "terminal") return status.terminal_id;
+    if (state.statusSort === "gps") return timestamp(status.latest_location?.gps_time);
+    if (state.statusSort === "live") return Number(isLivePing(status.last_ping, nowMs));
+    return timestamp(status.last_ping?.received_at);
+  };
+  const a = key(first);
+  const b = key(second);
+  const missingA = typeof a === "number" && !Number.isFinite(a);
+  const missingB = typeof b === "number" && !Number.isFinite(b);
+  if (missingA !== missingB) return missingA ? 1 : -1;
+  const comparison = a < b ? -1 : a > b ? 1 : 0;
+  return comparison * (state.statusDescending ? -1 : 1)
+    || first.terminal_id.localeCompare(second.terminal_id);
+}
+
+function updateBusStates(nowMs) {
+  const labels = state.busLabels;
+  const entries = [...state.statusRows.values()];
+  entries.forEach(({ status, dot, liveText }) => {
+    const live = isLivePing(status.last_ping, nowMs);
+    dot.className = `bus-live-dot ${live ? "live" : "not-live"}`;
+    liveText.textContent = live ? "Live" : "Not live";
+  });
+  entries.sort((a, b) => compareBusStatuses(a.status, b.status, nowMs, labels));
+  const order = entries.map(({ status }) => status.terminal_id).join("|");
+  if (order !== state.statusOrder) {
+    entries.forEach(({ row }) => byId("bus-status-rows").appendChild(row));
+    state.statusOrder = order;
+  }
+  state.liveMarkers.forEach(({ element, status }) => {
+    const live = isLivePing(status.last_ping, nowMs);
+    element.className = `bus-location-label ${live ? "live" : "not-live"}`;
+    element.textContent = `${labels.get(status.terminal_id) || "Bus"} · ${live ? "Live" : "Not live"}`;
+    element.title = `Retained ping ${formatPingAge(status.last_ping?.received_at, nowMs)}; `
+      + `location GPS ${formatDate(status.latest_location.gps_time)}; `
+      + `location received ${formatDate(status.latest_location.received_at)}. `
+      + `GPS warnings: ${qualityLabels(status.latest_location.flags || {}).join(", ") || "none"}. `
+      + "Ping activity is not proof of authentication or a fresh fix.";
+  });
+  const historicalLabels = [
+    ...state.historyLabels,
+    ...[...state.busMarkerElements].map(([terminalId, element]) =>
+      ({ terminalId, element, baseClass: "bus-marker" })),
+  ];
+  historicalLabels.forEach(({ terminalId, element, baseClass }) => {
+    const status = state.statusRows.get(terminalId)?.status;
+    const live = isLivePing(status?.last_ping, nowMs);
+    element.className = `${baseClass} ${live ? "live" : "not-live"}`;
+    element.title = `Historical playback position; current retained ping is ${live ? "Live" : "Not live"}. `
+      + "Not proof of authentication or a fresh fix.";
+  });
 }
 
 function formatPingAge(value, nowMs) {
@@ -214,18 +314,22 @@ function formatPingAge(value, nowMs) {
 
 function updatePingAges() {
   if (!state.pingClock) return;
-  const nowMs = state.pingClock.serverMs + performance.now() - state.pingClock.loadedAt;
+  const nowMs = pingNowMs();
   state.pingTimes.forEach((element) => {
     element.textContent = `${formatDate(element.dateTime)} (${formatPingAge(element.dateTime, nowMs)})`;
   });
+  updateBusStates(nowMs);
 }
 
 function renderBusStatus(statuses, terminals, generatedAt) {
   const body = byId("bus-status-rows");
   body.replaceChildren();
   state.pingTimes = [];
+  state.statusRows.clear();
+  state.statusOrder = "";
   state.pingClock = { serverMs: Date.parse(generatedAt), loadedAt: performance.now() };
   const labels = assignBusLabels(terminals);
+  state.busLabels = labels;
   const byTerminal = new Map(statuses.map((status) => [status.terminal_id, status]));
   labels.forEach((label, terminalId) => {
     const status = byTerminal.get(terminalId);
@@ -244,7 +348,7 @@ function renderBusStatus(statuses, terminals, generatedAt) {
       pingCell.textContent = "No ping received";
     }
     const location = status.latest_location;
-    const positioned = location?.positioned && !location.flags.zero_coordinate;
+    const positioned = hasValidPosition(location);
     appendCell(row, positioned
       ? `${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`
       : location ? "No valid fix in latest report" : "No location received");
@@ -264,8 +368,16 @@ function renderBusStatus(statuses, terminals, generatedAt) {
       if (location.alarm) details.push(`Alarm ${location.alarm_hex}`);
     }
     appendCell(row, details.join(" · ") || "No activity details").className = "bus-status-details";
+    const liveCell = appendCell(row, "");
+    const dot = document.createElement("span");
+    dot.ariaHidden = "true";
+    const liveText = document.createElement("span");
+    liveCell.appendChild(dot);
+    liveCell.appendChild(liveText);
+    state.statusRows.set(terminalId, { row, status, dot, liveText });
     body.appendChild(row);
   });
+  state.statusOrder = [...state.statusRows.keys()].join("|");
   setText("bus-status-count", `${body.children.length} bus${body.children.length === 1 ? "" : "es"}`);
   byId("empty-bus-status").classList.toggle("hidden", body.children.length > 0);
   updatePingAges();
@@ -460,6 +572,85 @@ function ensureMap() {
   state.map = L.map("map", { preferCanvas: true, zoomControl: true, attributionControl: false }).setView([20.5937, 78.9629], 4);
   state.markerLayer = L.layerGroup().addTo(state.map);
   state.warningMarkerLayer = L.layerGroup().addTo(state.map);
+  const pauseFit = () => {
+    if (!state.liveMode || state.fittingMap) return;
+    state.liveAutoFit = false;
+    updateMapMode();
+  };
+  state.map.on("dragstart zoomstart", pauseFit);
+}
+
+function updateMapMode() {
+  byId("live-mode").ariaPressed = String(state.liveMode);
+  byId("playback-mode").ariaPressed = String(!state.liveMode);
+  byId("live-mode").classList.toggle("secondary", !state.liveMode);
+  byId("playback-mode").classList.toggle("secondary", state.liveMode);
+  setText("map-mode-status", state.liveMode
+    ? `Live mode · latest received positions · ${state.liveAutoFit ? "auto-fit on" : "auto-fit paused; click Live to recenter"}`
+    : "Playback mode · historical positions frozen for playback; click Live to return");
+}
+
+function setMapMode(live) {
+  const changed = state.liveMode !== live;
+  state.liveMode = live;
+  stopPlayback();
+  if (live) {
+    state.liveAutoFit = true;
+    state.liveFitSignature = "";
+  }
+  updateMapMode();
+  if (state.mapData && (changed || live)) renderMap(...state.mapData);
+}
+
+function renderLivePositions() {
+  const statuses = [...state.statusRows.values()].map(({ status }) => status);
+  const usable = statuses.filter((status) => hasValidPosition(status.latest_location));
+  const terminalIds = new Set(usable.map((status) => status.terminal_id));
+  state.liveMarkers.forEach(({ marker }, terminalId) => {
+    if (!terminalIds.has(terminalId)) {
+      state.map.removeLayer(marker);
+      state.liveMarkers.delete(terminalId);
+    }
+  });
+  usable.forEach((status) => {
+    const location = status.latest_location;
+    const position = [location.latitude, location.longitude];
+    const existing = state.liveMarkers.get(status.terminal_id);
+    if (existing) {
+      const previous = existing.status.latest_location;
+      if (previous.latitude !== location.latitude || previous.longitude !== location.longitude) {
+        existing.marker.setLatLng(position);
+      }
+      existing.status = status;
+      return;
+    }
+    const element = document.createElement("span");
+    const marker = L.marker(position, {
+      zIndexOffset: 1000,
+      icon: L.divIcon({
+        className: "bus-location-label-wrap", html: element,
+        iconSize: [110, 26], iconAnchor: [55, 13],
+      }),
+    }).addTo(state.map);
+    state.liveMarkers.set(status.terminal_id, { marker, element, status });
+  });
+  updateBusStates(pingNowMs());
+  setText("live-position-note", `${usable.length} of ${statuses.length} buses have a valid latest reported position. `
+    + "Missing, zero or unpositioned latest reports have no marker. Green means retained activity within 60 seconds, not a fresh GPS fix.");
+  const points = usable.map(({ latest_location: location }) => [location.latitude, location.longitude]);
+  const signature = JSON.stringify(points);
+  if (state.liveAutoFit && points.length && state.liveFitSignature !== signature) {
+    const bounds = state.map.getBounds().pad(-0.1);
+    if (!state.liveFitSignature || points.some((point) => !bounds.contains(point))) {
+      state.fittingMap = true;
+      try {
+        state.map.fitBounds(L.latLngBounds(points).pad(0.05), { maxZoom: 16, animate: false });
+      } finally {
+        state.fittingMap = false;
+      }
+    }
+    state.liveFitSignature = signature;
+  }
 }
 
 function toggleWarningDots() {
@@ -475,6 +666,8 @@ function renderMap(locations, trails, mapConfig, selectedTerminals, terminals) {
   stopPlayback();
   state.busMarkers.forEach((marker) => state.map.removeLayer(marker));
   state.busMarkers.clear();
+  state.busMarkerElements.clear();
+  state.historyLabels = [];
   state.markerLayer.clearLayers();
   state.warningMarkerLayer.clearLayers();
   if (state.routeLayer) state.map.removeLayer(state.routeLayer);
@@ -514,6 +707,18 @@ function renderMap(locations, trails, mapConfig, selectedTerminals, terminals) {
 
   const usable = locations.filter((item) => !(item.latitude === 0 && item.longitude === 0));
   state.busLabels = assignBusLabels(terminals);
+  updateMapMode();
+  byId("live-position-note").classList.toggle("hidden", !state.liveMode);
+  if (state.liveMode) {
+    setText("route-availability", "Latest accepted location report per selected bus; no inferred positions");
+    preparePlayback(trails, selectedTerminals);
+    clearPlaybackFacts();
+    renderLivePositions();
+    window.setTimeout(() => state.map.invalidateSize(), 0);
+    return;
+  }
+  state.liveMarkers.forEach(({ marker }) => state.map.removeLayer(marker));
+  state.liveMarkers.clear();
   state.routeLayer = L.layerGroup().addTo(state.map);
   const routeNumbers = [...new Set(trails.map((trail) => trail.route_number).filter(Boolean))];
   setText("route-availability", routeNumbers.length ? `Routes from OBU: ${routeNumbers.join(", ")}` : "Route unavailable from OBU");
@@ -564,6 +769,7 @@ function renderMap(locations, trails, mapConfig, selectedTerminals, terminals) {
     const label = document.createElement("span");
     label.className = "bus-location-label";
     label.textContent = state.busLabels.get(terminalId) || "Bus";
+    state.historyLabels.push({ terminalId, element: label, baseClass: "bus-location-label" });
     L.marker([item.latitude, item.longitude], {
       zIndexOffset: 900,
       icon: L.divIcon({
@@ -575,6 +781,7 @@ function renderMap(locations, trails, mapConfig, selectedTerminals, terminals) {
     }).addTo(state.markerLayer);
   });
   toggleWarningDots();
+  updateBusStates(pingNowMs());
   fitPlaybackRange();
   window.setTimeout(() => state.map.invalidateSize(), 0);
 }
@@ -753,7 +960,7 @@ function preparePlayback(trails, selectedTerminals) {
   rangeEnd.disabled = disabled;
   byId("play-route").disabled = disabled;
   renderTimelineLabels();
-  if (state.playbackTimes.length) renderPlaybackFrame(0);
+  if (state.playbackTimes.length && !state.liveMode) renderPlaybackFrame(0);
   else clearPlaybackFacts();
 }
 
@@ -767,6 +974,7 @@ function renderPlaybackFrame(index) {
     if (!positions.has(terminalId)) {
       state.map.removeLayer(marker);
       state.busMarkers.delete(terminalId);
+      state.busMarkerElements.delete(terminalId);
     }
   });
   positions.forEach((point, terminalId) => {
@@ -784,7 +992,9 @@ function renderPlaybackFrame(index) {
       icon: L.divIcon({ className: "bus-marker-wrap", html: bus, iconSize: [38, 30], iconAnchor: [19, 15] }),
     }).addTo(state.map);
     state.busMarkers.set(terminalId, marker);
+    state.busMarkerElements.set(terminalId, bus);
   });
+  updateBusStates(pingNowMs());
   renderPlaybackFacts(positions, timeMs);
 }
 
@@ -839,11 +1049,14 @@ function renderTimelineLabels() {
 }
 
 function updatePlaybackRange(changed) {
+  const startValue = Number(byId("playback-range-start").value);
+  const endValue = Number(byId("playback-range-end").value);
+  if (state.liveMode) setMapMode(false);
   stopPlayback();
   const maximumIndex = Math.max(0, state.playbackTimes.length - 1);
   const range = clampPlaybackRange(
-    Number(byId("playback-range-start").value),
-    Number(byId("playback-range-end").value),
+    startValue,
+    endValue,
     changed,
     maximumIndex,
   );
@@ -875,6 +1088,7 @@ function stopPlayback() {
 }
 
 function togglePlayback() {
+  if (state.liveMode) setMapMode(false);
   if (state.playbackTimer) {
     stopPlayback();
     return;
@@ -968,9 +1182,24 @@ document.addEventListener("DOMContentLoaded", () => {
   byId("range-filter").addEventListener("change", toggleCustomRange);
   byId("warning-dots-toggle").addEventListener("change", toggleWarningDots);
   byId("play-route").addEventListener("click", togglePlayback);
+  byId("live-mode").addEventListener("click", () => {
+    setMapMode(true);
+    loadDashboard();
+  });
+  byId("playback-mode").addEventListener("click", () => setMapMode(false));
+  byId("bus-status-sort").addEventListener("change", () => {
+    state.statusSort = byId("bus-status-sort").value;
+    updatePingAges();
+  });
+  byId("bus-status-direction").addEventListener("change", () => {
+    state.statusDescending = byId("bus-status-direction").value === "descending";
+    updatePingAges();
+  });
   byId("route-progress").addEventListener("input", (event) => {
+    const index = Number(event.currentTarget.value);
+    if (state.liveMode) setMapMode(false);
     stopPlayback();
-    renderPlaybackFrame(Number(event.currentTarget.value));
+    renderPlaybackFrame(index);
   });
   byId("playback-range-start").addEventListener("input", () => updatePlaybackRange("start"));
   byId("playback-range-end").addEventListener("input", () => updatePlaybackRange("end"));
@@ -1006,6 +1235,6 @@ document.addEventListener("DOMContentLoaded", () => {
     loadDashboard();
   });
   loadDashboard();
-  state.autoRefresh = window.setInterval(loadDashboard, 30000);
+  state.autoRefresh = window.setInterval(loadDashboard, REFRESH_INTERVAL_MS);
   window.setInterval(updatePingAges, 1000);
 });

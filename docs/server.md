@@ -434,6 +434,67 @@ enablement unless it already resolves to the static IP. When the IP is used
 directly, Caddy requests Let's Encrypt's six-day `shortlived` certificate
 profile and renews it automatically.
 
+## Live dashboard mode (5 September 2026)
+
+The map now defaults to **Live**. The adjacent **Playback** button and persistent
+mode text distinguish current retained reports from historical playback. Live
+uses the existing read-only `bus_status` response, independently of the history
+window, pagination cursor and playback handles. It places one marker at each
+selected bus's latest accepted location report only when that report is
+positioned, non-zero, finite and in coordinate range. A newer invalid report
+removes that bus's marker; it never substitutes an older fix or interpolates a
+Live position. The Bus status row still explains the missing/invalid fix.
+
+**Live activity is not GPS freshness:** a bus is green when its latest retained
+frame was received from zero through **60.000 seconds** ago, inclusive. At
+60.001 seconds it is non-live (gray). Missing, invalid or future receive times
+are also non-live, not assumed current. Rejected frames count as retained pings;
+green establishes neither authentication, a connected socket nor a fresh accepted
+GPS position. GPS-age/skew/fix warnings and IST/corrected body timestamps retain
+their separate meanings. Current ping state also colors bus labels during
+Playback, but those positions remain explicitly historical.
+
+The existing 30-second polling cadence is retained: it bounds database/network
+load while automatically updating map positions and status rows. Only one
+dashboard request can be in flight; intervening automatic refreshes are skipped.
+Pending terminal/filter changes supersede the stale response and run once after
+it finishes. Browsers supporting `AbortSignal.timeout` abort a request after
+15 seconds and surface an error; the next poll retries. Older browsers retain
+single-flight behavior but use their native network timeout.
+Between responses, a one-second timer recomputes ping ages, green/gray labels,
+status dots and Live-state sort order from server response time plus monotonic
+browser elapsed time. Background-tab timer throttling can delay repainting;
+the next tick uses elapsed time, not a count of timer callbacks. Polling means
+new arrivals can take up to the polling interval plus request latency to appear;
+this is not a push stream or proof of real-time delivery.
+
+Live fits actual marker positions on first load and on return to Live. Later
+refreshes reuse marker objects and only refit when changed coordinates leave
+the viewport's inner margin. Panning or zooming pauses auto-fit without pausing
+Live updates, with an explicit status message; clicking **Live** resumes fitting
+and requests fresh data. Empty position sets leave an empty map, not an invented
+location. Changing playback position or either range handle, or pressing Play
+or Playback, visibly leaves Live. Background refreshes continue updating Bus
+status but do not reset the historical tracks, range, viewport or running
+animation. Applying filters/paging reloads that historical view. Return to Live
+uses the newest retained reports, not the playback cursor. Existing concurrent
+playback, within-segment interpolation and route-gap separation are unchanged.
+
+Bus status defaults to **Last ping, descending**, with ascending terminal ID as
+the deterministic tie-breaker. The sort and order selectors also support numeric
+Bus ID, terminal ID, corrected location GPS time and Live state. Unknown time
+values sort last in either direction. Sorting does not renumber the globally
+assigned Bus labels or change terminal filters. Rows/labels use DOM text rather
+than interpreting received fields as HTML. Map and Bus status remain the only
+expanded panels by default; the browser's history default remains 24 hours.
+
+Implementation: `jtt808_server/dashboard_assets/dashboard.js`
+(`isLivePing`, `updatePingAges`, `renderLivePositions`, `compareBusStatuses`,
+`setMapMode`, `loadDashboard`). Regression coverage:
+`tests/test_dashboard_live.py` and `tests/dashboard_live.js`, alongside the
+existing dashboard and bus-status tests. This release changes only dashboard
+assets: no protocol, persistence, configuration, schema or API-contract changes.
+
 ## TLS modes and rotation
 
 With `JTT808_TLS_CLIENT_AUTH=none`, the OBU validates the server certificate if
