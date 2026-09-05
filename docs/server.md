@@ -508,6 +508,52 @@ accessible Live/Not live label and a tooltip, rather than occupying a separate
 column. It is a status indicator, not a clickable control; Live-state sorting
 and the exact 60-second activity rule are unchanged.
 
+## Exact Live/Playback zoom correction (5 September 2026)
+
+This supersedes the earlier Live zoom follow-up's transition behavior. Switching
+Live -> Playback -> Live now preserves the effective Leaflet `map.getZoom()`
+at each transition, including manually selected zooms above the range-fit cap.
+Only the center may move. Explicit playback-range edits still fit actual
+selected track points in the inclusive range, with the existing margin and
+maximum zoom of 16; subsequent mode switches carry that resulting zoom unchanged.
+Mode switches and same-query Live refreshes preserve the playback range by GPS
+timestamp instead of resetting the handles to the whole history page. If those
+timestamps leave the refreshed bounded page, the handles clamp to available
+points. Explicit filter/page changes still initialize the new history range.
+
+Initial Live rendering uses the selected playback extent, or valid latest
+marker positions when history is empty. If neither has a usable latest marker,
+the initial map zoom remains 4. Live polling never changes that zoom, including
+when the first valid fix arrives later. It may recenter while auto-fit is enabled.
+Pan/zoom still pauses automatic recentering; the Live button resumes it without
+changing zoom. An outstanding filter response cannot overwrite a zoom selected
+after its request began.
+
+Observed root cause in the prior
+[`6221557` source](https://github.com/kwatra/obu-jtt808/blob/6221557fce52754ff7ffae0c991a9237b24182e0/jtt808_server/dashboard_assets/dashboard.js#L592-L603):
+only entry to Live captured the existing zoom; Playback rendered through
+[`fitPlaybackRange`](https://github.com/kwatra/obu-jtt808/blob/6221557fce52754ff7ffae0c991a9237b24182e0/jtt808_server/dashboard_assets/dashboard.js#L873-L885),
+which recalculated it and allowed Leaflet's default animation. The new synthetic
+DOM/Leaflet regression reproduced manual Live zoom 9 changing to 11 after entry
+to Playback. Equal fitting options did not establish equal transition zoom.
+The correction uses explicit transition preservation and synchronous map zoom
+operations, so deferred zoom animation cannot apply a stale fitted value.
+
+`tests/dashboard_zoom.js` exercises actual registered mode/range/poll handlers
+and records effective zoom immediately, after deferred callbacks, and for every
+intervening map mutation. It covers initial rendering, both transition directions,
+manual zoom, range edits, selected terminals, pending responses, empty history,
+no-fix startup and Live polling. Run it against a directory containing served
+`index.html` and `dashboard.js` to exercise deployed bytes with synthetic data:
+
+```powershell
+node tests\dashboard_zoom.js <served-assets-directory>
+```
+
+This harness is not a physical-browser rendering or live vehicle-payload test.
+No server, protocol, configuration, registry, schema, auth or regulatory
+destination changes accompany this frontend correction.
+
 ## TLS modes and rotation
 
 With `JTT808_TLS_CLIENT_AUTH=none`, the OBU validates the server certificate if

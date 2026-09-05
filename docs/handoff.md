@@ -246,3 +246,16 @@ Bus status places its accessible green/gray activity dot directly beside Bus ID
 and no longer has a separate Live-state column. The focused DOM coverage also
 checks matching initial zoom, mode-return/manual-zoom retention, no-history
 fallback, and inline-dot placement/ticking.
+
+Exact transition correction (5 September 2026): a subsequent reproduction
+showed that the preceding follow-up still refitted on entry to Playback (manual
+Live zoom 9 became 11 in the synthetic transition harness). Mode changes now
+preserve the effective map zoom in both directions; explicit range edits alone
+may choose a new fitted zoom, and Live polling cannot change zoom. Same-query
+refreshes/transitions retain the playback handle timestamps. Synchronous zoom
+operations and request/viewport ordering prevent stale fits from overwriting a
+newer manual selection. The detailed behavior and limits are recorded in
+`server.md` under **Exact Live/Playback zoom correction**; the new
+`tests/dashboard_zoom.js` harness can also run against downloaded served static
+assets without requesting or exporting live API payloads. Existing regression
+tests and assertions are unchanged. Only `dashboard.js` changes at runtime.

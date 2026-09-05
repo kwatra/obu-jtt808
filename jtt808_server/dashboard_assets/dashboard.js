@@ -36,8 +36,9 @@ const state = {
   liveMarkers: new Map(),
   liveAutoFit: true,
   liveFitSignature: "",
-  liveZoom: null,
+  liveZoom: null, // Shared effective zoom, including the last Playback range fit.
   fittingMap: false,
+  viewportRevision: 0,
   mapData: null,
   mapQueryKey: null,
 };
@@ -139,6 +140,7 @@ async function loadDashboard(options = {}) {
   const button = byId("refresh");
   button.disabled = true;
   byId("error-banner").classList.add("hidden");
+  const viewportRevision = state.viewportRevision;
   try {
     const response = await fetch(`/api/dashboard?${queryParameters(state.currentBeforeId)}`, {
       credentials: "same-origin",
@@ -147,7 +149,7 @@ async function loadDashboard(options = {}) {
     });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || `Dashboard request failed (${response.status})`);
-    if (!state.pendingFilterReset) render(payload);
+    if (!state.pendingFilterReset) render(payload, viewportRevision !== state.viewportRevision);
   } catch (error) {
     const banner = byId("error-banner");
     banner.textContent = error instanceof Error ? error.message : "Dashboard request failed";
@@ -203,7 +205,7 @@ function openLogViewer() {
   loadLogs({ reset: true });
 }
 
-function render(data) {
+function render(data, preserveZoom = false) {
   setServerState(data.server.ready, data.server.ready ? "Server ready" : "Server not ready");
   setText("updated-label", `Updated ${formatDate(data.generated_at)}`);
   const selectedTerminals = data.filters.terminal_ids
@@ -221,7 +223,9 @@ function render(data) {
   ]);
   if (state.mapQueryKey !== mapKey) state.liveFitSignature = "";
   state.mapData = [data.locations, data.trails, data.map, selectedTerminals, data.terminals];
-  if (state.liveMode || state.mapQueryKey !== mapKey) renderMap(...state.mapData);
+  if (state.liveMode || state.mapQueryKey !== mapKey) {
+    renderMap(...state.mapData, preserveZoom || state.mapQueryKey === mapKey, state.mapQueryKey === mapKey);
+  }
   state.mapQueryKey = mapKey;
   renderTable(data.locations, data.counts.locations, data.pagination);
 }
@@ -568,11 +572,15 @@ function renderDecodedObuData(location, devices, messages) {
 function ensureMap() {
   if (state.map) return;
   if (!window.L) throw new Error("The local Leaflet asset did not load");
-  state.map = L.map("map", { preferCanvas: true, zoomControl: true, attributionControl: false }).setView([20.5937, 78.9629], 4);
+  state.map = L.map("map", {
+    preferCanvas: true, zoomControl: true, attributionControl: false, zoomAnimation: false,
+  }).setView([20.5937, 78.9629], 4);
   state.markerLayer = L.layerGroup().addTo(state.map);
   state.warningMarkerLayer = L.layerGroup().addTo(state.map);
   const pauseFit = () => {
-    if (!state.liveMode || state.fittingMap) return;
+    if (state.fittingMap) return;
+    state.viewportRevision += 1;
+    if (!state.liveMode) return;
     state.liveAutoFit = false;
     updateMapMode();
   };
@@ -591,15 +599,16 @@ function updateMapMode() {
 
 function setMapMode(live) {
   const changed = state.liveMode !== live;
+  state.viewportRevision += 1;
+  state.liveZoom = state.map ? state.map.getZoom() : null;
   state.liveMode = live;
   stopPlayback();
   if (live) {
-    state.liveZoom = state.map ? state.map.getZoom() : null;
     state.liveAutoFit = true;
     state.liveFitSignature = "";
   }
   updateMapMode();
-  if (state.mapData && (changed || live)) renderMap(...state.mapData);
+  if (state.mapData && (changed || live)) renderMap(...state.mapData, true, true);
 }
 
 function renderLivePositions() {
@@ -638,6 +647,7 @@ function renderLivePositions() {
   setText("live-position-note", `${usable.length} of ${statuses.length} buses have a valid latest reported position. `
     + "Missing, zero or unpositioned latest reports have no marker. Green means retained activity within 60 seconds, not a fresh GPS fix.");
   const points = usable.map(({ latest_location: location }) => [location.latitude, location.longitude]);
+  if (!points.length && state.liveZoom === null) state.liveZoom = state.map.getZoom();
   const signature = JSON.stringify(points);
   if (state.liveAutoFit && points.length && state.liveFitSignature !== signature) {
     const bounds = state.map.getBounds().pad(-0.1);
@@ -653,6 +663,7 @@ function renderLivePositions() {
           state.liveZoom = Math.min(16, state.map.getBoundsZoom(zoomBounds));
         }
         state.map.setView(L.latLngBounds(points).getCenter(), state.liveZoom, { animate: false });
+        state.liveZoom = state.map.getZoom();
       } finally {
         state.fittingMap = false;
       }
@@ -669,7 +680,7 @@ function toggleWarningDots() {
   if (!state.showWarningDots && visible) state.map.removeLayer(state.warningMarkerLayer);
 }
 
-function renderMap(locations, trails, mapConfig, selectedTerminals, terminals) {
+function renderMap(locations, trails, mapConfig, selectedTerminals, terminals, preserveZoom = false, preserveRange = false) {
   ensureMap();
   stopPlayback();
   state.busMarkers.forEach((marker) => state.map.removeLayer(marker));
@@ -719,7 +730,7 @@ function renderMap(locations, trails, mapConfig, selectedTerminals, terminals) {
   byId("live-position-note").classList.toggle("hidden", !state.liveMode);
   if (state.liveMode) {
     setText("route-availability", "Latest accepted location report per selected bus; no inferred positions");
-    preparePlayback(trails, selectedTerminals);
+    preparePlayback(trails, selectedTerminals, preserveRange);
     clearPlaybackFacts();
     renderLivePositions();
     window.setTimeout(() => state.map.invalidateSize(), 0);
@@ -751,7 +762,7 @@ function renderMap(locations, trails, mapConfig, selectedTerminals, terminals) {
       }
     }
   });
-  preparePlayback(trails, selectedTerminals);
+  preparePlayback(trails, selectedTerminals, preserveRange);
   usable.forEach((item, index) => {
     const warning = Object.values(item.flags).some(Boolean);
     const marker = L.circleMarker([item.latitude, item.longitude], {
@@ -790,7 +801,7 @@ function renderMap(locations, trails, mapConfig, selectedTerminals, terminals) {
   });
   toggleWarningDots();
   updateBusStates(pingNowMs());
-  fitPlaybackRange();
+  fitPlaybackRange(preserveZoom);
   window.setTimeout(() => state.map.invalidateSize(), 0);
 }
 
@@ -870,7 +881,7 @@ function playbackPointsInRange(tracks, times, startIndex, endIndex) {
     })));
 }
 
-function fitPlaybackRange() {
+function fitPlaybackRange(preserveZoom = false) {
   if (!state.map) return;
   const points = playbackPointsInRange(
     state.playbackTracks,
@@ -878,11 +889,20 @@ function fitPlaybackRange() {
     state.playbackRangeStart,
     state.playbackRangeEnd,
   ).map((point) => [point.latitude, point.longitude]);
-  if (!points.length) {
-    state.map.setView([20.5937, 78.9629], 4);
+  if (preserveZoom) {
+    // Switching mode may recenter, but must not refit or cap a manual zoom.
+    if (points.length) {
+      state.map.setView(L.latLngBounds(points).getCenter(), state.map.getZoom(), { animate: false });
+    }
     return;
   }
-  state.map.fitBounds(L.latLngBounds(points).pad(0.05), { maxZoom: 16 });
+  if (!points.length) {
+    state.map.setView([20.5937, 78.9629], 4, { animate: false });
+    state.liveZoom = state.map.getZoom();
+    return;
+  }
+  state.map.fitBounds(L.latLngBounds(points).pad(0.05), { maxZoom: 16, animate: false });
+  state.liveZoom = state.map.getZoom();
 }
 
 function positionWithinSegment(points, timeMs) {
@@ -946,29 +966,49 @@ function clampPlaybackRange(startIndex, endIndex, changed, maximumIndex) {
   return { start, end };
 }
 
-function preparePlayback(trails, selectedTerminals) {
+function preparePlayback(trails, selectedTerminals, preserveRange = false) {
+  const previousTimes = preserveRange ? [
+    state.playbackTimes[state.playbackRangeStart],
+    state.playbackTimes[state.playbackRangeEnd],
+    state.playbackTimes[state.playbackIndex],
+  ] : [];
   state.playbackTracks = buildPlaybackTracks(trails, selectedTerminals);
   state.playbackTimes = buildPlaybackTimes(state.playbackTracks);
   state.playbackIndex = 0;
   state.playbackRangeStart = 0;
   state.playbackRangeEnd = Math.max(0, state.playbackTimes.length - 1);
+  if (previousTimes.every(Number.isFinite) && previousTimes.length && state.playbackTimes.length) {
+    const atOrAfter = (time) => {
+      const index = state.playbackTimes.findIndex((value) => value >= time);
+      return index < 0 ? state.playbackTimes.length - 1 : index;
+    };
+    state.playbackRangeStart = atOrAfter(previousTimes[0]);
+    const afterEnd = state.playbackTimes.findIndex((value) => value > previousTimes[1]);
+    state.playbackRangeEnd = Math.max(
+      state.playbackRangeStart, afterEnd < 0 ? state.playbackTimes.length - 1 : afterEnd - 1,
+    );
+    state.playbackIndex = Math.max(state.playbackRangeStart,
+      Math.min(state.playbackRangeEnd, atOrAfter(previousTimes[2])));
+  }
   const progress = byId("route-progress");
   const rangeStart = byId("playback-range-start");
   const rangeEnd = byId("playback-range-end");
   [progress, rangeStart, rangeEnd].forEach((control) => {
     control.min = "0";
-    control.max = String(state.playbackRangeEnd);
+    control.max = String(Math.max(0, state.playbackTimes.length - 1));
   });
-  progress.value = "0";
-  rangeStart.value = "0";
+  progress.min = String(state.playbackRangeStart);
+  progress.max = String(state.playbackRangeEnd);
+  progress.value = String(state.playbackIndex);
+  rangeStart.value = String(state.playbackRangeStart);
   rangeEnd.value = String(state.playbackRangeEnd);
   const disabled = state.playbackTimes.length < 2;
   progress.disabled = disabled;
   rangeStart.disabled = disabled;
   rangeEnd.disabled = disabled;
-  byId("play-route").disabled = disabled;
+  byId("play-route").disabled = disabled || state.playbackRangeStart >= state.playbackRangeEnd;
   renderTimelineLabels();
-  if (state.playbackTimes.length && !state.liveMode) renderPlaybackFrame(0);
+  if (state.playbackTimes.length && !state.liveMode) renderPlaybackFrame(state.playbackIndex);
   else clearPlaybackFacts();
 }
 
