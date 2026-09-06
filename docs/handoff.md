@@ -1,5 +1,40 @@
 # Project handoff and resume guide
 
+## Latest checkpoint: shared bus visibility, 6 September 2026
+
+This checkpoint supersedes the earlier deployment identities below. Dashboard
+asset commit
+[`3e57e9f8d7a14ccb10d9a51f86d30f9fdfd1d08f`](https://github.com/kwatra/obu-jtt808/commit/3e57e9f8d7a14ccb10d9a51f86d30f9fdfd1d08f)
+was published to `main` (all eight changed files read back byte-for-byte), and
+its three frontend assets were deployed to the existing AWS pilot.
+Finalization was observed at `2026-09-06T02:57:14Z` (08:27 IST).
+
+The introductory banner is removed. Bus selection now filters the observed-bus
+list and both map modes immediately, including pending/failed refreshes.
+Playback adds explicitly labelled reference-only positions for selected buses
+without an observation at the replay clock; missing coordinates remain
+**unplaced**, not invented. References do not create routes or claim a position
+at the replay time. The shared fitted viewport includes their coordinates.
+
+| Item | Observed value |
+|---|---|
+| Active release | `/opt/obu-jtt808/releases/live-3e57e9f8d7a14ccb10d9a51f86d30f9fdfd1d08f-20260906T025407Z` |
+| Manifest SHA-256 | `1e26f6d155e8b0b9a8e1024aadc167d52cd9794d075aa970d4fb5e63cdb37324` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-a9927bee71c35e61467680533145c642ed28c4d3-20260905T173413Z` |
+| Encrypted backup / rollback directory | `/var/backups/obu-jtt808/live-dashboard-3e57e9f8d7a1-20260906T025407Z` |
+| Served HTML SHA-256 | `7ba03d5d0e85304054582b9dc40c5679fb4fff93b7b0a32bf4d68833f60f6144` |
+| Served CSS SHA-256 | `d33f430a20825294f606c17d7fcd92c3cf17979ced5c495dfd8a6d1f6f79ab8e` |
+| Served JavaScript SHA-256 | `d9e6e113491e630e6c6de6c24409409362f48c58972525667c59abb42181ac9a` |
+
+The first attempt rolled back after an interrupted SSH readback; the retry
+completed. The API was ready, `preview=false`, map tiles enabled, and seven
+retained identities were reported. Backend/vendor code, protected configuration,
+schema and old database rows were unchanged. Temporary SSH access was removed,
+the original firewall restored, and the restoration watchdog retired.
+No new traffic arrived during the 120-second post-restart observation, so ingest
+continuity remains unverified under the operator's pilot/quiet-fleet approval.
+No physical OBU or regulatory destination was changed.
+
 > **Latest deployed state: the dashboard rewrite checkpoint immediately below.**
 > It supersedes the earlier resume/deployment identities retained later in this file.
 > Always perform a fresh live readback before another deployment.
