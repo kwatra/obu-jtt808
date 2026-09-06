@@ -350,6 +350,10 @@ times freeze until Custom is reopened, including during contact polling and
 native dragging. Live cards continue updating independently. A broad domain is
 not evidence that GPS history exists, and never bypasses the 31-day API limit.
 
+Source:
+[`contactLandmarks:30-40`](https://github.com/kwatra/obu-jtt808/blob/580a41ed98264692254385c9705ae5e0196df43c/jtt808_server/dashboard_assets/dashboard.js#L30-L40)
+and [`CustomReportWindow:240-383`](https://github.com/kwatra/obu-jtt808/blob/580a41ed98264692254385c9705ae5e0196df43c/jtt808_server/dashboard_assets/dashboard.js#L240-L383).
+
 Focused verification uses only new synthetic tests:
 `python -m unittest tests.test_dashboard_report_window -v`.
 The real Chromium case reuses installed Edge/Chrome and the existing CDP helper

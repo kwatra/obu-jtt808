@@ -9,21 +9,25 @@ They are not current instructions. The canonical repository is
 <https://github.com/kwatra/obu-jtt808>; read `AGENTS.md` and its mandatory
 document sequence before changing or deploying anything.
 
-The operator accepted period-aligned playback and requested documentation,
-cleanup, full testing and redeployment on 6 September 2026. The current
+The operator requested a custom report-window slider with bus last-seen
+landmarks and deployment on 6 September 2026. The current
 [operator guide](../README.md#dashboard-operator-guide) and
 [server reference](server.md#operator-dashboard) describe the implemented
 behavior without the sequence of obsolete defaults.
 
-That maintenance is now published and redeployed. Source
-[`ade5c6d746effff1ac421b5df2c4fa913b3e1fb3`](https://github.com/kwatra/obu-jtt808/commit/ade5c6d746effff1ac421b5df2c4fa913b3e1fb3)
-consolidates eight documentation files and removes dead branches from two
-browser test helpers. All ten changed files were read back byte-for-byte from
-`main`. The new release manifest records
-`dashboard_documentation_maintenance_redeployment` with
-`runtime_changed_files: []`: the approved runtime remains byte-identical to
-the preceding `5e7fb9f` deployment. No backend, frontend, vendor, configuration
-or deployment-source changes were introduced by this cleanup.
+The slider is now published and deployed from
+[`580a41ed98264692254385c9705ae5e0196df43c`](https://github.com/kwatra/obu-jtt808/commit/580a41ed98264692254385c9705ae5e0196df43c).
+Choose Custom IST range for one track with independent start/end handles and
+received-contact landmarks for all observed buses. Exact IST inputs and
+landmark Start/End buttons share the draft; Apply/Fit submits it. Unchecked
+buses remain muted landmarks only, and contact polling does not move the
+draft bounds or rescale the track. See the
+[custom-window contract](server.md#custom-receive-time-track).
+
+All nine source/doc/test files were read back byte-for-byte from `main`.
+The release manifest records `dashboard_custom_report_window_slider_overlay`;
+only dashboard HTML, CSS and JavaScript changed in the runtime. Backend,
+protocol, vendor files, configuration and deployment source remain unchanged.
 
 ### Last finalized deployment
 
@@ -34,15 +38,15 @@ an authorized update.
 
 | Item | Last confirmed value |
 |---|---|
-| Source commit | `ade5c6d746effff1ac421b5df2c4fa913b3e1fb3` |
-| Finalized UTC / IST | `2026-09-06T11:27:20Z` / 16:57:20 IST |
-| Active release | `/opt/obu-jtt808/releases/live-ade5c6d746effff1ac421b5df2c4fa913b3e1fb3-20260906T112415Z` |
-| Manifest SHA-256 | `babd90b192d4ff9a1ae56ca0b6dab2561d7a7d0ba79ee51e69afb25f23cc840e` |
-| Previous release / rollback target | `/opt/obu-jtt808/releases/live-5e7fb9f17f959bd3bbe22cff272794b61b51e853-20260906T105431Z` |
-| Encrypted backup / rollback directory | `/var/backups/obu-jtt808/live-dashboard-ade5c6d746ef-20260906T112415Z` |
-| Served JavaScript SHA-256 | `cda2c204a4f3bf49f2ec9ae52e8a53d9f48cffab32823d19bce2316596b67a9c` |
-| Served HTML SHA-256 | `77ef2a218946c80556ace199280a5825bd059ea982993868453e93e59fa17394` |
-| Served CSS SHA-256 | `9795a4ca8021b1f26e3feccf6fdd3f644b01465cb35e094addf639d3c8edb364` |
+| Source commit | `580a41ed98264692254385c9705ae5e0196df43c` |
+| Finalized UTC / IST | `2026-09-06T11:55:02Z` / 17:25:02 IST |
+| Active release | `/opt/obu-jtt808/releases/live-580a41ed98264692254385c9705ae5e0196df43c-20260906T115156Z` |
+| Manifest SHA-256 | `4d23b2d36d02b13eff4dc3ef8f537e96c370704a3c48025b34be9edfccbdf7fc` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-ade5c6d746effff1ac421b5df2c4fa913b3e1fb3-20260906T112415Z` |
+| Encrypted backup / rollback directory | `/var/backups/obu-jtt808/live-dashboard-580a41ed9826-20260906T115156Z` |
+| Served JavaScript SHA-256 | `3754facd234c88df1a31e9dfb8d009197d8d86b538485b89a0f23e3e38d3cadc` |
+| Served HTML SHA-256 | `36a6cfe765c915dc63d10fcba76fae227a7c2c9de5fd99d88e42e439abb7217a` |
+| Served CSS SHA-256 | `b22b02c2a6b1a7886ccd6e8883792b11e17d545f449fcdedb9f7c6ff6dada759` |
 
 The inherited `/etc/obu-jtt808/deployed-commit` is an annotated overlay marker,
 not the current dashboard source SHA. Its preserved SHA-256 is
@@ -73,7 +77,7 @@ the AWS identity and the complete firewall before any authorized change.
 
 The last deployment's default 24-hour playback query returned no reports or
 eligible GPS observations, for the inclusive receive bounds
-`2026-09-05T11:27:18.447Z` through `2026-09-06T11:27:18.447Z`.
+`2026-09-05T11:55:00.684Z` through `2026-09-06T11:55:00.684Z`.
 No traffic arrived during its 120-second
 post-restart observation: **physical ingest continuity remains unverified**,
 not failed or proven healthy. No cause for bus silence was inferred.
@@ -92,15 +96,16 @@ Leaflet cases, controller stubs and historical CDP uncertainty. The optional
 807-frame capture test requires the operator's sanitized dataset; absence is
 a skip, not evidence of capture coverage.
 
-The documentation/test cleanup was validated with
-`python -m unittest discover -s tests -v`: **104 tests run, 103 passed, one
-expected capture skip**, in 42.937 seconds. Both real Chromium suites ran.
-The cleanup removes unused latest-position/neutral-fit oracle branches and
-keeps all 27 broad and 23 focused viewport scenarios and exact tolerances.
-The approved runtime files were not changed.
+The slider change was validated with
+`python -m unittest discover -s tests -v`: **112 tests run, 111 passed, one
+expected capture skip**, in 45.781 seconds. All three real Chromium harnesses ran.
+The eight new slider cases cover contact semantics, exact dates, ordered
+handles, preset initialization, polling, the 31-day bound and Apply behavior.
+Existing test cases and the 27 broad/23 focused geometry assertions were unchanged.
 
-The maintenance rollout also exercised the downloaded served static assets
-against the committed synthetic real-Leaflet harness: 27 viewport cases,
+The rollout also exercised downloaded served static assets against both the
+committed broad real-Leaflet harness and the new native slider harness:
+27 viewport cases plus eight desktop/mobile mouse/touch/keyboard checks,
 zero browser errors and at most one concurrent dashboard request. This was
 not a browser test against live vehicle payloads. VM readiness and authenticated
 HTTPS were confirmed; the rollback timer was disarmed on finalization, the
@@ -144,6 +149,29 @@ Statements such as "current", "latest" and "now" below apply only to the date
 and source recorded in that entry. For the current release and behavior use
 [Current state](#current-state) above. Original observations, hashes, failed
 attempts and limitations are retained rather than rewritten as later evidence.
+
+## Documentation maintenance checkpoint, 6 September 2026
+
+Source `ade5c6d746effff1ac421b5df2c4fa913b3e1fb3` consolidated eight
+documentation files and removed dead branches from two browser test helpers.
+All ten changed files were read back from `main`; checkpoint
+`491e90c707d7296f186311779062ddf9ab55c85f` recorded the completed rollout.
+It finalized at `2026-09-06T11:27:20Z` (16:57:20 IST) as
+`/opt/obu-jtt808/releases/live-ade5c6d746effff1ac421b5df2c4fa913b3e1fb3-20260906T112415Z`,
+manifest SHA-256
+`babd90b192d4ff9a1ae56ca0b6dab2561d7a7d0ba79ee51e69afb25f23cc840e`.
+Its manifest type was `dashboard_documentation_maintenance_redeployment` with
+`runtime_changed_files: []`: every runtime byte matched the preceding
+`/opt/obu-jtt808/releases/live-5e7fb9f17f959bd3bbe22cff272794b61b51e853-20260906T105431Z`,
+which remained its rollback target. Encrypted backups were under
+`/var/backups/obu-jtt808/live-dashboard-ade5c6d746ef-20260906T112415Z`.
+
+The full suite ran 104 tests in 42.937 seconds: 103 passed and the optional
+807-frame capture skipped. Both then-existing real Chromium harnesses ran;
+downloaded served assets passed all 27 broad viewport cases. The original
+firewall was restored, temporary SSH closed and both rollback/restoration
+timers retired. No traffic arrived during the 120-second observation, so
+physical ingest continuity remained unverified.
 
 ## Latest checkpoint: playback follows the period, 6 September 2026
 

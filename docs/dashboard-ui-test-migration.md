@@ -156,6 +156,21 @@ The existing 15-second CDP deadline and behavioral assertions remain unchanged.
 
 ## Reproduction
 
+The custom report-window track adds eight independent cases in
+`tests/test_dashboard_report_window.py`; existing methods remain unchanged.
+Seven controlled cases cover last-contact timestamp validity, unchecked-bus
+landmarks, millisecond IST synchronization, crossing, initialization, frozen
+drafts during polls, the 31-day limit and exact Apply bounds. The eighth runs
+`dashboard_report_window_browser.js` with real Chromium: desktop mouse and
+mobile-emulated touch, coincident native handles, keyboard tab/step behavior,
+polling during dragging, no draft requests and exact inclusive application.
+Its fixtures are synthetic and make no external requests. This is not evidence
+of Safari/Firefox or physical-phone behavior.
+
+```powershell
+python -m unittest tests.test_dashboard_report_window -v
+```
+
 Run the migrated contracts and additional independent checks together:
 
 ```powershell
