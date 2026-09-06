@@ -79,9 +79,12 @@ const referenceText = kind => ({
 })[kind];
 
 class HistoryTrack {
-  constructor(snapshot) {
+  constructor(snapshot, period = null) {
     this.segments = [];
     this.byBus = new Map();
+    const from = stamp(period?.from), to = stamp(period?.to);
+    const inPeriod = point => (!Number.isFinite(from) || stamp(point.gps_time) >= from)
+      && (!Number.isFinite(to) || stamp(point.gps_time) <= to);
     const knownTimes = new Map();
     const observations = new Map();
     for (const point of snapshot.locations || []) {
@@ -89,7 +92,7 @@ class HistoryTrack {
       if (!observations.has(key)) observations.set(key, point);
     }
     for (const trail of snapshot.trails || []) {
-      const points = (trail.points || []).filter(point => Number.isFinite(stamp(point.gps_time))
+      const points = (trail.points || []).filter(point => inPeriod(point) && Number.isFinite(stamp(point.gps_time))
         && Number.isFinite(point.latitude) && Math.abs(point.latitude) <= 90
         && Number.isFinite(point.longitude) && Math.abs(point.longitude) <= 180
         && (point.latitude !== 0 || point.longitude !== 0))
@@ -104,7 +107,7 @@ class HistoryTrack {
       points.forEach(point => knownTimes.get(trail.terminal_id).add(stamp(point.gps_time)));
     }
     // The API omits singleton segments. Keep their observations, never manufacture a connecting line.
-    const singles = [...(snapshot.locations || [])].filter(usableFix)
+    const singles = [...(snapshot.locations || [])].filter(point => usableFix(point) && inPeriod(point))
       .sort((a, b) => stamp(a.received_at) - stamp(b.received_at));
     for (const point of singles) {
       const ms = stamp(point.gps_time);
@@ -392,7 +395,7 @@ class OperatorConsole {
     this.labels = new Map();
     this.selection = new Set();
     this.noneSelected = false;
-    this.replayScope = "all";
+    this.replayScope = "window";
     this.mode = "live";
     this.query = {window: "24", from: "", to: ""};
     this.cursors = [null];
@@ -579,6 +582,8 @@ class OperatorConsole {
     this.query = {window: el("history-window").value, from: el("history-from").value, to: el("history-to").value};
     try { this.parameters(); }
     catch (error) { this.query = previous; this.pageWindow = previousPageWindow; this.showError(error.message); return; }
+    this.replayScope = "window";
+    el("replay-window").value = "window";
     this.cursors = [null]; this.page = 0;
     this.request({history: true});
   }
@@ -662,7 +667,7 @@ class OperatorConsole {
       this.history = snapshot;
       this.replayData = snapshot.playback || snapshot;
       this.displayPage = this.page;
-      this.replay = new HistoryTrack(this.replayData);
+      this.replay = new HistoryTrack(this.replayData, this.replayData.scope === "window" ? snapshot.filters : null);
       put("replay-gap-note", "");
       this.renderHistory();
       this.renderTimeline();
@@ -879,7 +884,7 @@ class OperatorConsole {
     const rows = (data.locations || []).filter(point => this.isSelected(point.terminal_id));
     const replay = data.playback;
     put("map-history-scope", this.noneSelected ? "No buses selected."
-      : replay ? `Replay: ${replay.scope === "all" ? "all retained time" : "report time window"} / ${replay.locations.filter(point => this.isSelected(point.terminal_id)).length} reports loaded separately per bus / newest ${replay.per_bus_limit} maximum per bus${replay.buses.some(bus => this.isSelected(bus.terminal_id) && bus.has_more) ? " / partial history" : ""}. Report-table pagination does not restrict replay.`
+      : replay ? `Replay: ${replay.scope === "all" ? "all retained time / explicit override" : "report time window"} / ${replay.locations.filter(point => this.isSelected(point.terminal_id)).length} reports loaded separately per bus / newest ${replay.per_bus_limit} maximum per bus${replay.buses.some(bus => this.isSelected(bus.terminal_id) && bus.has_more) ? " / partial history" : ""}. ${replay.scope === "window" && filter.scope !== "all" ? "Playback GPS time stays inside the selected period. " : ""}Report-table pagination does not restrict replay.`
         : `Replay / viewport: ${rows.length} of ${number(counts.locations, "", 0)} retained reports in this window${data.pagination?.has_more || this.page ? " / partial history" : ""}. Live reports are independent.`);
     put("history-page-note", `${rows.length} of ${number(counts.locations, "", 0)} reports / ${data.pagination?.has_more ? "more pages available" : "end of this result"} / not a complete trip`);
     put("history-frozen-note", `Snapshot ${formatIST(data.generated_at)}. Report rows use this bounded page; replay uses separate per-bus history. Contact updates do not replace either.`);

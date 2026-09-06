@@ -351,10 +351,14 @@ async function selectBus(id) {
   assert.equal(await evaluate('Boolean(document.querySelector(\'a[href="#workspace"]\'))'), true);
   assert.equal(Date.parse(requests[0].searchParams.get("to")) - Date.parse(requests[0].searchParams.get("from")), 86400000);
   assert.deepEqual(requests[0].searchParams.getAll("terminal_id"), []);
+  assert.equal(requests[0].searchParams.get("playback"), "window", "playback starts inside the report period");
+  assert.equal(await evaluate('document.getElementById("replay-window").value'), "window");
   const baseline = await fitMatches("desktop initial live / full 24-hour history");
   assert.equal(baseline.points.length, 8, "seven segment observations plus one singleton; invalid report excluded");
   oldReplayOutlier = true;
   await applyWindow("24");
+  await change("replay-window", "all");
+  await settled();
   assert.ok(await evaluate(`operatorConsole.replay.times[0] < ${fixtureNow - 86400000}`),
     "all-retained replay still contains the older bus");
   const periodFit = await fitMatches("24h zoom excludes a distant 48h replay bus", "window");
@@ -374,6 +378,10 @@ async function selectBus(id) {
   await settled();
   const presetFit = await fitMatches("24h preset fits only its tracks without an Apply click", "window");
   sameView(presetFit.actual, baseline.actual, "new preset immediately replaces the old all-time fit");
+  assert.equal(await evaluate('document.getElementById("replay-window").value'), "window");
+  assert.equal(await evaluate(`operatorConsole.replay.times.every(time =>
+    time >= Date.parse(operatorConsole.history.filters.from) && time <= Date.parse(operatorConsole.history.filters.to))`), true,
+  "selecting 24h also bounds the playback clock despite an older report in the fixture payload");
   await click("mode-live");
   oldReplayOutlier = false;
   await applyWindow("24");

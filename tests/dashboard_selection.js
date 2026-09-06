@@ -115,7 +115,7 @@ const list = values => Array.from(values).sort();
     buses: ids.map(terminal_id => ({terminal_id, has_more: false}))};
   h.respond(perBus);
   await h.app.request({history: true});
-  assert.equal(h.requests.at(-1).url.searchParams.get("playback"), "all");
+  assert.equal(h.requests.at(-1).url.searchParams.get("playback"), "window");
   assert.equal(h.app.history.locations.length, 1, "report page remains independent");
   assert.equal(h.app.replay.byBus.size, 2, "both bus histories load despite a one-bus report page");
   h.app.replay.cursor = now - 60000;

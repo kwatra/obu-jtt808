@@ -347,3 +347,15 @@ latest/replay markers remain available for inspection but do not set the zoom.
 On a fresh page without any eligible tracks, the initial map view remains;
 this is not a fitted extent. Selecting a period with usable tracks restores
 normal fitting and hides the notice.
+
+### Playback follows the period (supersedes the all-time default above)
+
+Playback defaults to **Use report window**. Applying a Report window also
+returns playback to that period, including after an explicit all-time override.
+Each selected bus still loads its own bounded history independently of the
+report table page. Windowed playback admits only GPS timestamps inside the
+selected bounds, inclusively: a buffered report received recently cannot move
+the playback start back several days. Such reports remain available in the
+receive-time report table. An empty period has no playback fixes and disables
+Play rather than falling back to older data. **All retained / overrides period**
+is still available explicitly; alternatively choose the all-time Report window.

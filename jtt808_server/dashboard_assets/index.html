@@ -41,7 +41,7 @@
         <div class="map-topline"><div><p class="overline">LOCATION WORKSPACE</p><h2 id="map-heading">Latest reported positions</h2></div><div class="segmented" aria-label="Location mode"><button id="mode-live" aria-pressed="true" type="button">Live</button><button id="mode-playback" aria-pressed="false" type="button">Playback</button></div></div>
         <form id="history-form" class="history-toolbar">
           <label>Report window<select id="history-window"><option value="0.25">Last 15 minutes</option><option value="1">Last hour</option><option value="6">Last 6 hours</option><option value="24" selected>Last 24 hours</option><option value="168">Last 7 days</option><option value="720">Last 30 days</option><option value="all">All retained / paginated</option><option value="custom">Custom IST range</option></select></label>
-          <label>Replay history<select id="replay-window"><option value="all" selected>All retained / per bus</option><option value="window">Use report window</option></select></label>
+          <label>Replay history<select id="replay-window"><option value="window" selected>Use report window</option><option value="all">All retained / overrides period</option></select></label>
           <div id="custom-window" class="custom-window" hidden><label>From / IST<input id="history-from" type="datetime-local" step="1"></label><label>To / IST<input id="history-to" type="datetime-local" step="1"></label></div>
           <button id="apply-history" class="outline compact" type="submit">Apply</button>
           <button id="fit-view" class="quiet compact" type="button">Fit selected range</button>
