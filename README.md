@@ -260,3 +260,21 @@ Additional coverage lives in `tests/test_dashboard_rewrite.py` and
 real Chromium/Leaflet, and the latter checks the real Python HTTP boundary.
 The historical deployed-dashboard contracts and release records elsewhere in
 these guides are not evidence that this frontend has been published.
+
+### Shared bus selection and playback visibility
+
+**Select buses** applies uniformly to the observed-bus list, Live map and
+Playback map, including while a selection refresh is pending or fails.
+An empty selection means all observed terminals. The introductory marketing
+banner has been removed; the refresh controls remain.
+
+Playback keeps selected buses visible where reported coordinates exist.
+Before a bus's first replay observation, outside the trimmed range, or when its
+reports are absent from the bounded page, a blue-grey dashed **reference-only**
+marker identifies the actual source and timestamp. A latest-report reference
+comes from the frozen history snapshot, not subsequent contact polls. It is
+not a claim about the bus's position at the replay clock and creates no route
+line. Buses without usable coordinates remain explicitly listed as **unplaced**.
+The shared fitted viewport includes these reference positions so selected buses
+do not disappear off-screen. History is still paginated, not a complete trip.
+See [the handoff](docs/handoff.md) for the actual deployed revision.

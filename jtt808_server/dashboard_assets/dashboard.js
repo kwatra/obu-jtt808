@@ -71,6 +71,12 @@ const routeText = point => point?.route_number != null ? `Route ${point.route_nu
 const speedText = point => `${number(point?.speed_kph, "km/h")} / ${point?.speed_source === "inferred" ? "inferred from fixes" : Number.isFinite(point?.speed_kph) ? "OBU reported" : "not reported"}`;
 const truth = value => value == null ? UNKNOWN : value ? "Yes" : "No";
 const speedInk = speed => !Number.isFinite(speed) || speed < 1 ? "#6c7782" : speed < 20 ? "#467aab" : speed < 40 ? "#087f77" : "#bb6233";
+const referenceKinds = new Set(["upcoming", "outside-range", "latest-only"]);
+const referenceText = kind => ({
+  upcoming: "First report is after the replay clock",
+  "outside-range": "Report is outside the selected replay range",
+  "latest-only": "Latest report only / no usable fix in this history page",
+})[kind];
 
 class HistoryTrack {
   constructor(snapshot) {
@@ -125,6 +131,14 @@ class HistoryTrack {
       const ms = stamp(point.gps_time);
       return ms >= this.times[this.start] && ms <= this.times[this.end];
     });
+  }
+  referencePosition(terminal_id) {
+    const points = (this.byBus.get(terminal_id) || []).flatMap(segment => segment.points)
+      .sort((a, b) => stamp(a.gps_time) - stamp(b.gps_time));
+    const lower = this.times[this.start], upper = this.times[this.end];
+    const upcoming = points.find(point => stamp(point.gps_time) >= lower && stamp(point.gps_time) <= upper);
+    const point = upcoming || points.filter(point => stamp(point.gps_time) < lower).at(-1) || points[0];
+    return point ? {terminal_id, point, observation: point, kind: upcoming ? "upcoming" : "outside-range"} : null;
   }
   positions(at) {
     if (!this.times.length) return [];
@@ -273,6 +287,7 @@ class MapScene {
     const {replay, mode, history} = this.owner;
     if (!replay || mode !== "playback") return;
     for (const segment of replay.segments) {
+      if (!this.owner.isSelected(segment.terminal_id)) continue;
       const points = segment.points.filter(point => stamp(point.gps_time) >= replay.times[replay.start] && stamp(point.gps_time) <= replay.times[replay.end]);
       for (let index = 1; index < points.length; index += 1) {
         L.polyline([[points[index - 1].latitude, points[index - 1].longitude], [points[index].latitude, points[index].longitude]],
@@ -281,6 +296,7 @@ class MapScene {
     }
     if (el("quality-markers").checked) {
       for (const point of history.locations || []) {
+        if (!this.owner.isSelected(point.terminal_id)) continue;
         if (!usableFix(point) || stamp(point.gps_time) < replay.times[replay.start] || stamp(point.gps_time) > replay.times[replay.end]) continue;
         const warnings = quality(point, stamp(history.generated_at), history.thresholds);
         if (!warnings.length) continue;
@@ -295,10 +311,10 @@ class MapScene {
   }
   renderPositions() {
     const owner = this.owner;
-    const statuses = owner.data?.bus_status || [];
+    const statuses = owner.selectedBuses();
     const positions = owner.mode === "live"
       ? statuses.filter(bus => usableFix(bus.latest_location)).map(bus => ({terminal_id: bus.terminal_id, point: bus.latest_location, kind: "latest"}))
-      : owner.replay?.positions(owner.replay.cursor) || [];
+      : owner.playbackPositions();
     const visible = new Set(positions.map(position => position.terminal_id));
     for (const [id, entry] of this.markers) {
       if (!visible.has(id)) { this.map.removeLayer(entry.marker); this.markers.delete(id); }
@@ -311,30 +327,39 @@ class MapScene {
         const dot = element("i", "contact-dot"), name = element("span"), mode = element("small");
         label.append(dot, name, mode);
         const marker = L.marker([point.latitude, point.longitude], {icon: L.divIcon({html: label, className: "map-bus-icon", iconSize: [100, 32], iconAnchor: [50, 16]})}).addTo(this.map);
-        marker.on("click", () => owner.mode === "live" ? owner.openBus(terminal_id) : owner.openLocation(this.markers.get(terminal_id).observation, "HISTORICAL REPLAY / SOURCE OBSERVATION, NOT INTERPOLATED POSITION"));
+        marker.on("click", () => {
+          const current = this.markers.get(terminal_id);
+          if (owner.mode === "live") owner.openBus(terminal_id);
+          else owner.openLocation(current.observation, referenceKinds.has(current.kind)
+            ? `REFERENCE ONLY / ${referenceText(current.kind)} / NOT A POSITION AT THE REPLAY CLOCK`
+            : "HISTORICAL REPLAY / SOURCE OBSERVATION, NOT INTERPOLATED POSITION");
+        });
         entry = {marker, label, dot, name, mode};
         this.markers.set(terminal_id, entry);
       }
       entry.point = point;
+      entry.kind = kind;
       entry.observation = position.observation || point;
       const previous = entry.marker.getLatLng();
       if (previous.lat !== point.latitude || previous.lng !== point.longitude) entry.marker.setLatLng([point.latitude, point.longitude]);
       entry.label.classList.toggle("held", kind === "held");
+      entry.label.classList.toggle("reference", referenceKinds.has(kind));
       entry.dot.classList.toggle("recent", recentContact(statuses.find(bus => bus.terminal_id === terminal_id)?.last_ping, owner.now()));
       entry.name.textContent = owner.label(terminal_id);
-      entry.mode.textContent = kind === "latest" ? "" : kind === "held" ? "held" : "replay";
-      const title = `${owner.label(terminal_id)}: ${kind === "latest" ? "latest reported fix" : kind}; ${formatIST(point.gps_time)}. ${coordinates(point)}`;
+      entry.mode.textContent = kind === "latest" ? "" : kind === "held" ? "held"
+        : kind === "upcoming" ? "not yet" : kind === "outside-range" ? "outside range" : kind === "latest-only" ? "latest only" : "replay";
+      const title = `${owner.label(terminal_id)}: ${kind === "latest" ? "latest reported fix" : referenceText(kind) || kind}; ${formatIST(point.gps_time)}. ${coordinates(point)}`;
       entry.label.title = title;
       entry.marker.getElement()?.setAttribute("aria-label", title);
     }
     const absent = statuses.length - positions.length;
     put("map-position-count", owner.mode === "live"
       ? `${positions.length} shown${absent ? ` / ${absent} without a usable latest fix` : ""}`
-      : `${positions.length} historical positions / ${positions.filter(position => position.kind === "held").length} held`);
+      : `${positions.length} of ${statuses.length} selected buses placed / ${positions.filter(position => referenceKinds.has(position.kind)).length} reference only${absent ? ` / ${absent} without a usable fix` : ""}`);
     el("map-empty").hidden = positions.length > 0;
     put("map-empty", owner.mode === "live"
       ? "No usable latest positions. Inspect a bus for missing or invalid report details; history may still contain fixes."
-      : "No observation at this playback time in the selected range.");
+      : "No usable reported positions for the selected buses. Unplaced buses are listed below.");
     owner.renderReplayObservations(positions);
   }
 }
@@ -371,6 +396,27 @@ class OperatorConsole {
     return node;
   }
   now() { return this.clock ? this.clock.server + performance.now() - this.clock.monotonic : NaN; }
+  isSelected(id) { return !this.selection.size || this.selection.has(id); }
+  selectedBuses() { return (this.data?.bus_status || []).filter(bus => this.isSelected(bus.terminal_id)); }
+  playbackPositions() {
+    const observed = new Map((this.replay?.positions(this.replay.cursor) || []).map(position => [position.terminal_id, position]));
+    return this.selectedBuses().map(bus => {
+      if (observed.has(bus.terminal_id)) return observed.get(bus.terminal_id);
+      const reference = this.replay?.referencePosition(bus.terminal_id);
+      if (reference) return reference;
+      // Reference-only positions belong to the frozen history snapshot, not a later contact poll.
+      const point = this.history?.bus_status?.find(item => item.terminal_id === bus.terminal_id)?.latest_location;
+      return usableFix(point) ? {terminal_id: bus.terminal_id, point, observation: point, kind: "latest-only"} : null;
+    }).filter(Boolean);
+  }
+  rangePoints() {
+    const points = (this.replay?.pointsInRange() || []).filter(point => this.isSelected(point.terminal_id));
+    const represented = new Set(points.map(point => point.terminal_id));
+    for (const position of this.playbackPositions()) {
+      if (!represented.has(position.terminal_id)) points.push(position.point);
+    }
+    return points.length ? points : this.selectedBuses().map(bus => bus.latest_location).filter(usableFix);
+  }
   start() {
     this.scene = new MapScene(this);
     const today = Date.now();
@@ -546,10 +592,10 @@ class OperatorConsole {
     this.scene.renderPositions();
   }
   renderFleet() {
-    const buses = this.data.bus_status || [], now = this.now();
+    const buses = this.selectedBuses(), now = this.now();
     const order = [...buses].sort((a, b) => busOrder(a, b, el("fleet-sort").value, el("fleet-order").value, this.labels, now));
     put("known-count", number(this.data.terminals?.length, "", 0));
-    put("selected-summary", this.data.filters?.terminal_ids?.length ? `${buses.length} in this workspace` : "All observed identities");
+    put("selected-summary", this.selection.size ? `${buses.length} in this workspace` : "All observed identities");
     put("recent-count", number(buses.filter(bus => recentContact(bus.last_ping, now)).length, "", 0));
     put("no-fix-count", number(buses.filter(bus => !usableFix(bus.latest_location)).length, "", 0));
     const ids = new Set(order.map(bus => bus.terminal_id));
@@ -594,8 +640,7 @@ class OperatorConsole {
   }
   fitRange(preserveView = false) {
     if (!this.scene) return;
-    const historical = this.replay?.pointsInRange() || [];
-    this.scene.fit(historical.length ? historical : (this.data?.bus_status || []).map(bus => bus.latest_location).filter(usableFix), preserveView);
+    this.scene.fit(this.rangePoints(), preserveView);
   }
   chooseMode(mode) {
     if (mode === "live") this.pause();
@@ -606,8 +651,8 @@ class OperatorConsole {
     put("map-mode-label", mode === "live" ? "LATEST ACCEPTED REPORTS" : "HISTORICAL PLAYBACK");
     put("mode-explanation", mode === "live"
       ? "Live markers use each bus's latest accepted report, not the history cursor. A usable fix may still be stale."
-      : "Dashed labels hold the last observation across gaps. Lines: grey <1, blue <20, teal <40, orange 40+ km/h; speeds are not a current motion claim.");
-    if (!this.scene.referencePoints.length && (this.data?.bus_status || []).some(bus => usableFix(bus.latest_location))) this.fitRange();
+      : "All selected buses stay in view when coordinates exist. Blue-grey dashed labels are reference only, not positions at the replay clock; brown labels hold observations across gaps. Lines: grey <1, blue <20, teal <40, orange 40+ km/h (reported/inferred speed, not current motion).");
+    if (!this.scene.referencePoints.length && this.selectedBuses().some(bus => usableFix(bus.latest_location))) this.fitRange();
     else this.scene.restore();
     this.scene.drawHistory();
     this.scene.renderPositions();
@@ -641,19 +686,29 @@ class OperatorConsole {
     put("replay-time", track.times.length ? formatIST(track.cursor) : "No fixes");
     put("replay-summary", !track.times.length ? "No positioned fixes in this history page."
       : track.times.length === 1 ? "One GPS instant / observation only, no animation."
-        : `${track.byBus.size} buses / ${track.pointsInRange().length} actual fixes in the selected range / page only`);
+        : `${this.selectedBuses().length} selected buses / ${[...track.byBus.keys()].filter(id => this.isSelected(id)).length} with loaded history / ${track.pointsInRange().filter(point => this.isSelected(point.terminal_id)).length} actual fixes in the selected range / page only`);
   }
   renderReplayObservations(positions) {
     el("replay-observations").hidden = this.mode !== "playback";
     if (this.mode !== "playback") return;
     const cards = positions.map(position => {
       const item = element("div", "replay-observation");
-      item.append(element("strong", "", `${this.label(position.terminal_id)} / ${position.kind === "held" ? "HELD - reporting gap or end of track" : position.kind}`),
+      item.dataset.bus = position.terminal_id;
+      item.append(element("strong", "", `${this.label(position.terminal_id)} / ${referenceKinds.has(position.kind) ? `REFERENCE ONLY - ${referenceText(position.kind)}` : position.kind === "held" ? "HELD - reporting gap or end of track" : position.kind}`),
         element("p", "", `${coordinates(position.point)} / ${speedText(position.point)}`),
         element("p", "", `Observation ${formatIST(position.point.gps_time)} / received ${formatIST(position.point.received_at)}`),
         element("p", "", `${routeText(position.point)} / direction ${number(position.point.direction_degrees, "deg", 0)}`));
       return item;
     });
+    const placed = new Set(positions.map(position => position.terminal_id));
+    for (const bus of this.selectedBuses()) {
+      if (placed.has(bus.terminal_id)) continue;
+      const item = element("div", "replay-observation");
+      item.dataset.bus = bus.terminal_id;
+      item.append(element("strong", "", `${this.label(bus.terminal_id)} / UNPLACED`),
+        element("p", "", "No usable reported coordinates in this snapshot. No map position has been invented."));
+      cards.push(item);
+    }
     el("replay-observations").replaceChildren(...cards);
   }
   pause() {
@@ -730,6 +785,13 @@ class OperatorConsole {
     this.selection = new Set([...el("selection-options").querySelectorAll("input:checked")].map(input => input.value));
     this.cursors = [null]; this.page = 0; this.pageWindow = null;
     el("selection-dialog").close();
+    if (this.data) {
+      this.renderFleet();
+      this.renderTimeline();
+      this.scene.drawHistory();
+      this.scene.renderPositions();
+      this.fitRange();
+    }
     if (el("events-dialog").open) this.loadEvents(true);
     this.request({history: true});
   }

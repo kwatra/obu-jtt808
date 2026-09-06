@@ -19,8 +19,7 @@
   </header>
   <main id="workspace" tabindex="-1">
     <div id="preview-notice" class="preview-notice" hidden><strong>SYNTHETIC PREVIEW</strong><span>Sample terminals only. No physical bus, AWS connection, or external map tiles.</span></div>
-    <section class="intro" aria-labelledby="page-title">
-      <div><p class="overline">THE OPERATIONAL CHANNEL</p><h1 id="page-title">Every report, in context.</h1><p class="subtitle">See who has been heard from. Then inspect what was actually reported.</p></div>
+    <section class="sync-toolbar" aria-label="Dashboard updates">
       <div class="sync-tools"><div class="sync-line"><label class="check-label"><input id="auto-sync" type="checkbox" checked>Auto-update / 30s</label><button id="sync-now" type="button" class="outline">Refresh contact</button></div><span id="sync-status" role="status">Waiting for the first snapshot</span><span id="snapshot-time" class="micro">All displayed times are IST (UTC+05:30)</span></div>
     </section>
     <div id="request-error" class="notice error" role="alert" hidden><span id="request-error-text"></span><button id="retry-request" type="button">Retry</button></div>

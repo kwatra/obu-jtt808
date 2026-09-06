@@ -173,6 +173,8 @@ async function fitMatches(label, source = "history") {
     const map=operatorConsole.scene.map,replay=operatorConsole.replay;
     const points=${source === "history"
       ? "replay.pointsInRange()"
+      : source === "references"
+        ? "[...operatorConsole.history.locations, ...operatorConsole.history.bus_status.slice(0, 2).map(bus => bus.latest_location)]"
       : source === "latest"
         ? "(operatorConsole.data.bus_status||[]).map(bus=>bus.latest_location).filter(usableFix)"
         : "[]"};
@@ -323,9 +325,10 @@ async function selectBus(id) {
   await click("history-reload");
   await settled();
   await click("mode-playback");
-  const singleton = await fitMatches("singleton history is an observation, not an invented route");
-  assert.equal(singleton.points.length, 1);
-  assert.equal(singleton.actual.zoom, 16);
+  const singleton = await fitMatches("one historical bus plus reference-only selected buses", "references");
+  assert.equal(singleton.points.length, 3);
+  assert.equal(await evaluate("operatorConsole.replay.pointsInRange().length"), 1);
+  assert.equal(await evaluate("operatorConsole.scene.markers.size"), 3);
 
   historyShape = "empty";
   holdNext = true;

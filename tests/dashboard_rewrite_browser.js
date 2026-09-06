@@ -212,7 +212,9 @@ async function fitMatches(label, source = "history") {
   await settled();
   const result = await evaluate(`(() => {
     const map=operatorConsole.scene.map, replay=operatorConsole.replay;
-    const points=${source === "history" ? "replay.pointsInRange()" : source === "latest" ? "(operatorConsole.data.bus_status || []).map(bus=>bus.latest_location).filter(usableFix)" : "[]"};
+    const points=${source === "history" ? "replay.pointsInRange()" : source === "references"
+      ? "[...operatorConsole.history.locations, ...operatorConsole.history.bus_status.slice(0, 2).map(bus => bus.latest_location)]"
+      : source === "latest" ? "(operatorConsole.data.bus_status || []).map(bus=>bus.latest_location).filter(usableFix)" : "[]"};
     const box=document.createElement("div"), size=map.getSize();
     Object.assign(box.style,{position:"fixed",left:"-5000px",width:size.x+"px",height:size.y+"px"});
     document.body.appendChild(box);
@@ -690,11 +692,15 @@ async function selectBus(id) {
   await click("history-reload");
   await settled();
   await click("mode-playback");
-  const singleton = await fitMatches("singleton history is an observation, not an invented route");
-  assert.equal(singleton.points.length, 1);
-  assert.equal(singleton.actual.zoom, 16);
+  const singleton = await fitMatches("one historical bus plus reference-only selected buses", "references");
+  assert.equal(singleton.points.length, 3);
+  assert.equal(await evaluate("operatorConsole.replay.pointsInRange().length"), 1);
   assert.equal(await evaluate('document.getElementById("replay-play").disabled'), true);
-  assert.equal((await markers()).length, 1);
+  assert.equal((await markers()).length, 3);
+  assert.deepEqual(await evaluate("Array.from(operatorConsole.scene.markers.values()).map(entry => entry.kind).sort()"),
+    ["latest-only", "latest-only", "observed"]);
+  assert.equal(await evaluate('document.querySelectorAll("#replay-observations [data-bus]").length'), 4);
+  assert.match(await evaluate('document.getElementById("replay-observations").textContent'), /UNPLACED/);
   assert.equal(await evaluate(`(() => {let lines=0;operatorConsole.scene.map.eachLayer(layer=>{
     if(layer instanceof L.Polyline) lines++;});return lines;})()`), 0);
   await evaluate(`window.__labelHistory=operatorConsole.history;window.__labelReplay=operatorConsole.replay;
@@ -714,7 +720,7 @@ async function selectBus(id) {
   assert.match(await evaluate('document.getElementById("report-title").textContent'), /Bus 5/);
   assert.equal(await evaluate('document.getElementById("report-content").textContent'), frozenReportText,
     "new identity updates labels, never the frozen historical evidence");
-  assert.match((await markers())[0].text, /Bus 5/);
+  assert.equal(await evaluate(`operatorConsole.scene.markers.get("${ids[3]}").name.textContent`), "Bus 5");
   await escapeDialog("report-dialog");
   historyShape = "empty";
   holdNext = true;
