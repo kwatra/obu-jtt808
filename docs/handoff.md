@@ -1,5 +1,39 @@
 # Project handoff and resume guide
 
+## Latest checkpoint: selected-period zoom, 6 September 2026
+
+Source
+[`bb130cf667a16e7c625d50d58426599bea450db0`](https://github.com/kwatra/obu-jtt808/commit/bb130cf667a16e7c625d50d58426599bea450db0)
+was published to `main`, with all seven changed files read back byte-for-byte.
+Only `jtt808_server/dashboard_assets/dashboard.js` changed in the live runtime.
+Finalization was observed at `2026-09-06T07:35:35Z` (13:05 IST).
+
+Fitting now uses selected buses' loaded track observations inside the applied
+report receive-time window, including its endpoints. Old all-retained replay
+tracks and latest-only references no longer widen the map. Eligible report-page
+points also contribute, playback trimming remains effective, and a period
+without usable tracks gets the neutral viewport. Older histories remain
+available for replay; they may be outside the fitted view.
+
+| Item | Observed value |
+|---|---|
+| Active release | `/opt/obu-jtt808/releases/live-bb130cf667a16e7c625d50d58426599bea450db0-20260906T073234Z` |
+| Manifest SHA-256 | `016ed9d4f845a1660a129268fbc32f8986519a349d76313e5dcd844c18a8d167` |
+| Served JavaScript SHA-256 | `1b32f76dc44af7e3c39f81cdf26a3e2c290745788c1877ca8e8fa8d1250009c5` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-9e4b58d07358bdb1726717630f7696f5a305bb31-20260906T062608Z` |
+| Encrypted backup / rollback directory | `/var/backups/obu-jtt808/live-dashboard-bb130cf667a1-20260906T073234Z` |
+
+The nine targeted dashboard test modules ran 40 methods in 31.573 seconds,
+all passing without skips. The committed and served browser harness includes
+24 exact Leaflet viewport scenarios, including a distant 48-hour replay bus
+that must not affect a 24-hour fit. Backend, vendor assets, HTML/CSS, protected
+configuration, schema and old rows were preserved. The API remained ready with
+tiles enabled and per-bus replay intact. No traffic arrived during the
+120-second observation, so physical ingest continuity remains unverified.
+The exact original firewall was restored, temporary SSH access closed, and the
+independent restoration watchdog retired successfully. This supersedes the
+earlier viewport/deployment checkpoints below.
+
 ## Latest checkpoint: per-bus replay, 6 September 2026
 
 This checkpoint supersedes the deployment identities and empty-selection
