@@ -1,5 +1,57 @@
 # Project handoff and resume guide
 
+## Latest checkpoint: inline bus selection, 6 September 2026
+
+Source
+[`b19de807e0ed41ded1947b32b47cbde3ca69a862`](https://github.com/kwatra/obu-jtt808/commit/b19de807e0ed41ded1947b32b47cbde3ca69a862)
+was published to `main`; all 16 changed files were read back byte-for-byte.
+The dashboard API and three frontend assets were deployed together.
+Finalization was observed at `2026-09-06T09:57:55Z` (15:27 IST).
+
+Every observed-bus card now has a checkbox separate from its report button.
+Unchecked cards remain visible below selected cards; the chosen sort key and
+direction apply within both groups. Card movement is animated over 320 ms,
+including interruption/reversal, with persistent controls, retained focus and
+scroll position, and reduced-motion support. Select all and Deselect all sit
+above the list and apply immediately. Selection still scopes maps, playback,
+reports and events; the previous selected-period fitting behavior is retained.
+The optional `fleet=all` response supplies a full sanitized `observed_buses`
+inventory while existing selected response fields keep their selected scope.
+
+| Item | Observed value |
+|---|---|
+| AWS target | Account `048364544825`, `ap-south-1`, `obu-jtt808-pilot`, `13.234.212.151` |
+| Active release | `/opt/obu-jtt808/releases/live-b19de807e0ed41ded1947b32b47cbde3ca69a862-20260906T095454Z` |
+| Manifest SHA-256 | `57d322b980654f2edec1ca9de72d8f472c3175d298b032dc26fdbeae06557890` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-bb130cf667a16e7c625d50d58426599bea450db0-20260906T073234Z` |
+| Encrypted backup / rollback directory | `/var/backups/obu-jtt808/live-dashboard-b19de807e0ed-20260906T095454Z` |
+| Deployed dashboard API SHA-256 | `17045197b9240cf6c179f87d58e3c1fec4282128232be21c5c62373c44361d59` |
+| Served HTML SHA-256 | `66cfde0708b316cd4e3e051123f442d921a677c571c4686fbd63c69d79d21269` |
+| Served CSS SHA-256 | `d11d87f4d360edf0a00541749b01d0b14897d0c3521064793d92f231cc5ad31a` |
+| Served JavaScript SHA-256 | `173d4abf33522b421cc95e8955ce81c569fd70f225665dece034d064296cc3f8` |
+
+`python -m unittest discover -s tests -q` ran 95 tests, `OK (skipped=1)`;
+the skip remains the optional operator-supplied reference capture. Committed
+and served assets passed the real Chromium/Leaflet harness with 24 exact
+viewport cases, zero browser/CSP errors, and real card-animation, reversal,
+focus, scroll, keyboard and reduced-motion coverage. Animation measurements
+used deterministic Web Animations timeline seeking, not an FPS benchmark.
+Live API readback showed seven observed buses while a one-bus selection
+returned one selected status; per-bus replay remained available.
+
+Two earlier attempts did not finalize: one failed a watchdog-heartbeat check,
+and the next exhausted the controller validation budget. Both were subsequently
+confirmed rolled back to the previous release before retrying. The operator
+reported possible laptop sleep; the precise cause was not independently proven.
+The final retry reused the same published source and safety windows, finalized
+successfully, and disarmed its rollback timer. Other backend/vendor files,
+protected configuration, schema and old database rows remained unchanged.
+No traffic arrived during the 120-second observation, so physical ingest
+continuity remains unverified. The exact original firewall was restored,
+temporary SSH closed, and watchdog retirement acknowledged. No physical OBU
+or regulatory destination was changed. This supersedes the deployment and
+observed-list selection behavior in earlier checkpoints below.
+
 ## Latest checkpoint: selected-period zoom, 6 September 2026
 
 Source
