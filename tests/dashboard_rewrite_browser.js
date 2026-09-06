@@ -18,6 +18,7 @@ const untrusted = "<img src=x onerror=\"globalThis.injectionExecuted=true\"><scr
 let version = 0;
 let invalidLatest = false;
 let historyShape = "normal";
+let oldReplayOutlier = false;
 let earlierIdentity = false;
 let failDashboard = false;
 let failEvents = false;
@@ -95,7 +96,8 @@ function snapshot(url) {
     filters: {terminal_ids: selected, scope: url.searchParams.get("scope") || "window", from, to},
     terminals: inventory.map(terminal_id => ({terminal_id, accepted_frames: 8, rejected_frames: 1, last_received_at: iso(0)})),
     bus_status, locations, trails,
-    playback: {scope: url.searchParams.get("playback") || "all", per_bus_limit: 200, locations, trails,
+    playback: {scope: url.searchParams.get("playback") || "all", per_bus_limit: 200,
+      locations: oldReplayOutlier ? [...locations, point(ids[2], -48 * 3600000, -45, -120)] : locations, trails,
       buses: bus_status.map(bus => ({terminal_id: bus.terminal_id, has_more: false}))},
     latest_valid_location: point(ids[0], -3600000, 11, 76),
     latest_observed_location: locations[locations.length - 1] || null,
@@ -214,7 +216,7 @@ async function fitMatches(label, source = "history") {
   await settled();
   const result = await evaluate(`(() => {
     const map=operatorConsole.scene.map, replay=operatorConsole.replay;
-    const points=${source === "history" ? "replay.pointsInRange()" : source === "references"
+    const points=${source === "window" ? "operatorConsole.history.locations.filter(usableFix)" : source === "history" ? "replay.pointsInRange()" : source === "references"
       ? "[...operatorConsole.history.locations, ...operatorConsole.history.bus_status.slice(0, 2).map(bus => bus.latest_location)]"
       : source === "latest" ? "(operatorConsole.data.bus_status || []).map(bus=>bus.latest_location).filter(usableFix)" : "[]"};
     const box=document.createElement("div"), size=map.getSize();
@@ -339,6 +341,14 @@ async function selectBus(id) {
   assert.deepEqual(requests[0].searchParams.getAll("terminal_id"), []);
   const baseline = await fitMatches("desktop initial live / full 24-hour history");
   assert.equal(baseline.points.length, 8, "seven segment observations plus one singleton; invalid report excluded");
+  oldReplayOutlier = true;
+  await applyWindow("24");
+  assert.ok(await evaluate(`operatorConsole.replay.times[0] < ${fixtureNow - 86400000}`),
+    "all-retained replay still contains the older bus");
+  const periodFit = await fitMatches("24h zoom excludes a distant 48h replay bus", "window");
+  sameView(periodFit.actual, baseline.actual, "out-of-period replay cannot widen the fitted viewport");
+  oldReplayOutlier = false;
+  await applyWindow("24");
   assert.equal((await markers()).length, 2);
   const cards = await evaluate('[...document.querySelectorAll("#fleet-list [data-bus]")].map(node=>({id:node.dataset.bus,text:node.textContent,aria:node.getAttribute("aria-label")}))');
   assert.deepEqual(cards.map(card => card.id), [ids[0], ids[2], ids[1], ids[3]]);
@@ -684,7 +694,7 @@ async function selectBus(id) {
   await click("history-reload");
   await settled();
   assert.equal(await evaluate("operatorConsole.replay.times.length"), 0);
-  await fitMatches("no history falls back to valid latest fixes", "latest");
+  await fitMatches("no period tracks ignore valid latest-only positions", "neutral");
   historyShape = "neutral";
   await click("history-reload");
   await settled();
@@ -694,8 +704,8 @@ async function selectBus(id) {
   await click("history-reload");
   await settled();
   await click("mode-playback");
-  const singleton = await fitMatches("one historical bus plus reference-only selected buses", "references");
-  assert.equal(singleton.points.length, 3);
+  const singleton = await fitMatches("one historical bus determines fit despite reference-only selected buses");
+  assert.equal(singleton.points.length, 1, "only the loaded track determines the fit");
   assert.equal(await evaluate("operatorConsole.replay.pointsInRange().length"), 1);
   assert.equal(await evaluate('document.getElementById("replay-play").disabled'), true);
   assert.equal((await markers()).length, 3);

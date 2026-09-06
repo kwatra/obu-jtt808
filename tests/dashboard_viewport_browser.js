@@ -318,7 +318,7 @@ async function selectBus(id) {
   invalidLatest = false;
   await click("history-reload");
   await settled();
-  await fitMatches("no history falls back to valid latest fixes", "latest");
+  await fitMatches("no period tracks ignore valid latest-only positions", "neutral");
   historyShape = "neutral";
   await click("history-reload");
   await settled();
@@ -327,8 +327,8 @@ async function selectBus(id) {
   await click("history-reload");
   await settled();
   await click("mode-playback");
-  const singleton = await fitMatches("one historical bus plus reference-only selected buses", "references");
-  assert.equal(singleton.points.length, 3);
+  const singleton = await fitMatches("one historical bus determines fit despite reference-only selected buses");
+  assert.equal(singleton.points.length, 1, "only the loaded track determines the fit");
   assert.equal(await evaluate("operatorConsole.replay.pointsInRange().length"), 1);
   assert.equal(await evaluate("operatorConsole.scene.markers.size"), 3);
 

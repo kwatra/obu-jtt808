@@ -49,7 +49,7 @@ const list = values => Array.from(values).sort();
   assert.deepEqual(list(h.get("replay-observations").children.map(node => node.dataset.bus)), ids);
   assert.match(h.get("replay-observations").textContent, /UNPLACED/);
   assert.match(h.get("map-position-count").textContent, /4 of 5 selected buses placed/);
-  assert.deepEqual(list(new Set(h.app.scene.referencePoints.map(item => item.terminal_id))), ids.slice(0, 4));
+  assert.deepEqual(list(new Set(h.app.scene.referencePoints.map(item => item.terminal_id))), ids.slice(0, 3));
   h.app.scene.markers.get(ids[3]).marker.fire("click");
   assert.match(h.get("report-context").textContent, /REFERENCE ONLY.*NOT A POSITION AT THE REPLAY CLOCK/);
   h.get("report-dialog").close();

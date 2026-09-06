@@ -300,3 +300,15 @@ clears all checkboxes. Applying an empty selection now means **no buses** across
 the list, maps, reports and events, superseding the earlier empty-means-all
 behavior. The read-only API contract is described in
 [`docs/server.md`](docs/server.md#per-bus-replay-history-6-september-2026).
+
+### Fit the selected period
+
+Automatic fitting and **Fit selected range** use only selected buses' loaded
+track observations received inside the applied **Report window** (for example,
+24 hours), including its endpoints. All-retained playback can still contain
+older buses, but those old positions do not widen the fitted viewport.
+The report page supplies eligible track points too, independently of the
+per-bus replay cap. Playback trimming remains effective within this period.
+Latest-only markers are not fit anchors; if the selected period contains no
+usable tracks, the map uses its neutral view instead of fitting old positions.
+Live and Playback share this reference, and contact polls do not replace it.

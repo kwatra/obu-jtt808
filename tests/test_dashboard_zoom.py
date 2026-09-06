@@ -17,6 +17,6 @@ class DashboardZoomTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         evidence = json.loads(result.stdout.strip())
-        self.assertEqual(evidence["no_history_fallback_zoom"], 16)
+        self.assertEqual(evidence["no_history_fallback_zoom"], 4)
         self.assertEqual(evidence["no_fix_neutral_zoom"], 4)
         self.assertEqual(evidence["pending_filter_manual_zoom"], 6)

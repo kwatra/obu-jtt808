@@ -98,11 +98,11 @@ const narrow = [point(-120000, 12), point(-60000, 12.002)];
   fallback.respond(snapshot([], point(-1000, 13), 3));
   fallback.initialize();
   await fallback.app.flight;
-  assert.equal(fallback.app.scene.referencePoints.length, 1);
-  assert.equal(fallback.map.getZoom(), 16, "no history falls back to valid current fixes at max 16");
+  assert.equal(fallback.app.scene.referencePoints.length, 0);
+  assert.equal(fallback.map.getZoom(), 4, "a latest-only position cannot determine the track viewport");
   fallback.userView([30, 86], 8);
   fallback.app.chooseMode("playback");
-  assert.equal(fallback.map.getZoom(), 16);
+  assert.equal(fallback.map.getZoom(), 4);
 
   const neutral = dashboardHarness(assets, now);
   neutral.respond(snapshot([], null, 4));
@@ -114,12 +114,46 @@ const narrow = [point(-120000, 12), point(-60000, 12.002)];
   neutral.app.chooseMode("playback");
   assert.equal(neutral.map.getZoom(), 4, "mode action restores neutral reference");
 
+  const windowed = dashboardHarness(assets, now);
+  const oldTerminal = "000000000002";
+  const old = {...point(-2 * 86400000, -45, -120), terminal_id: oldTerminal};
+  const edge = point(-86400000, 12);
+  const recent = point(-1800000, 12.002);
+  const receivedRecently = {...point(-3 * 86400000, 12.003), received_at: iso(-60000)};
+  const receivedOld = {...point(-1000, 50, 120), received_at: iso(-2 * 86400000)};
+  const afterWindow = point(1, 55, 125);
+  const missingReceiveTime = {...point(-900, 60, 130), received_at: null};
+  const reportOnly = point(-120000, 12.004);
+  const payloadWithWindow = snapshot([edge, recent, receivedRecently, reportOnly]);
+  payloadWithWindow.terminals.push({terminal_id: oldTerminal});
+  payloadWithWindow.bus_status.push({terminal_id: oldTerminal, latest_location: old});
+  payloadWithWindow.playback = {locations: [old, edge, recent, receivedRecently, receivedOld, afterWindow, missingReceiveTime],
+    trails: [], buses: [], per_bus_limit: 200, scope: "all"};
+  windowed.respond(payloadWithWindow); windowed.initialize(); await windowed.app.flight;
+  const receivedTimes = () => Array.from(windowed.app.scene.referencePoints, item => item.received_at).sort();
+  assert.deepEqual(receivedTimes(), [edge, recent, receivedRecently, reportOnly].map(item => item.received_at).sort(),
+    "24h fit uses receive time inclusively, excludes old/future/unknown times, and includes report-page tracks");
+  assert.ok(windowed.app.replay.byBus.has(oldTerminal), "old bus remains replayable without widening the map");
+  const onlyRecent = structuredClone(payloadWithWindow);
+  onlyRecent.filters.from = iso(-3600000);
+  windowed.app.accept(onlyRecent, true);
+  assert.deepEqual(receivedTimes(), [recent, receivedRecently, reportOnly].map(item => item.received_at).sort());
+  windowed.app.selection = new Set([oldTerminal]); windowed.app.fitRange();
+  assert.equal(windowed.app.scene.referencePoints.length, 0, "an old-only selection has no tracks in this period");
+  assert.equal(windowed.map.getZoom(), 4);
+  windowed.app.selection.clear();
+  const allTime = structuredClone(payloadWithWindow); allTime.filters.scope = "all";
+  windowed.app.accept(allTime, true);
+  assert.ok(windowed.app.scene.referencePoints.some(item => item.terminal_id === oldTerminal), "all-time fit admits old tracks");
+  windowed.app.noneSelected = true; windowed.app.fitRange();
+  assert.equal(windowed.app.scene.referencePoints.length, 0);
+
   console.log(JSON.stringify({
     effective_zoom_transitions: transitions,
     inclusive_trim_points: 1,
     pending_poll_zoom: pollingView.zoom,
     pending_filter_manual_zoom: manual.zoom,
-    no_history_fallback_zoom: 16,
+    no_history_fallback_zoom: 4,
     no_fix_neutral_zoom: 4,
   }));
 })().catch(error => {

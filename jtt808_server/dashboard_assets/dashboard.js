@@ -289,14 +289,14 @@ class MapScene {
     const center = this.map.getCenter();
     this.reference = {center: [center.lat, center.lng], zoom: this.map.getZoom()};
     this.internalMove = false;
-    put("view-note", points.length ? "Shared playback-range view" : "No fixes / neutral view");
+    put("view-note", points.length ? "Selected report-window tracks" : "No tracks in selected period / neutral view");
   }
   restore() {
     if (!this.reference) return;
     this.internalMove = true;
     this.map.setView(this.reference.center, this.reference.zoom, {animate: false, reset: true});
     this.internalMove = false;
-    put("view-note", this.referencePoints.length ? "Shared playback-range view" : "No fixes / neutral view");
+    put("view-note", this.referencePoints.length ? "Selected report-window tracks" : "No tracks in selected period / neutral view");
   }
   drawHistory() {
     this.lines.clearLayers();
@@ -441,12 +441,27 @@ class OperatorConsole {
     }).filter(Boolean);
   }
   rangePoints() {
-    const points = (this.replay?.pointsInRange() || []).filter(point => this.isSelected(point.terminal_id));
+    const points = [...(this.replay?.pointsInRange() || [])];
+    const trimmed = this.replay && (this.replay.start > 0 || this.replay.end < this.replay.times.length - 1);
+    for (const point of this.history?.locations || []) {
+      const gps = stamp(point.gps_time);
+      if (!trimmed || (gps >= this.replay.times[this.replay.start] && gps <= this.replay.times[this.replay.end])) points.push(point);
+    }
     const represented = new Set(points.map(point => point.terminal_id));
     for (const position of this.playbackPositions()) {
-      if (!represented.has(position.terminal_id)) points.push(position.point);
+      if (position.kind !== "latest-only" && !represented.has(position.terminal_id)) points.push(position.observation);
     }
-    return points.length ? points : this.selectedBuses().map(bus => bus.latest_location).filter(usableFix);
+    const filter = this.history?.filters || {};
+    const from = stamp(filter.from), to = stamp(filter.to);
+    const unique = new Map();
+    for (const point of points) {
+      if (!this.isSelected(point.terminal_id) || !usableFix(point) || !Number.isFinite(stamp(point.gps_time))) continue;
+      const received = stamp(point.received_at);
+      if (filter.scope !== "all" && ((Number.isFinite(from) && !(received >= from))
+        || (Number.isFinite(to) && !(received <= to)))) continue;
+      unique.set(JSON.stringify([point.terminal_id, point.gps_time, point.received_at, point.latitude, point.longitude]), point);
+    }
+    return [...unique.values()];
   }
   start() {
     this.scene = new MapScene(this);
@@ -707,9 +722,8 @@ class OperatorConsole {
     put("map-mode-label", mode === "live" ? "LATEST ACCEPTED REPORTS" : "HISTORICAL PLAYBACK");
     put("mode-explanation", mode === "live"
       ? "Live markers use each bus's latest accepted report, not the history cursor. A usable fix may still be stale."
-      : "All selected buses stay in view when coordinates exist. Blue-grey dashed labels are reference only, not positions at the replay clock; brown labels hold observations across gaps. Lines: grey <1, blue <20, teal <40, orange 40+ km/h (reported/inferred speed, not current motion).");
-    if (!this.scene.referencePoints.length && this.selectedBuses().some(bus => usableFix(bus.latest_location))) this.fitRange();
-    else this.scene.restore();
+      : "Zoom fits tracks received in the selected report window; older replay positions may be off-screen. Blue-grey dashed labels are reference only, not positions at the replay clock; brown labels hold observations across gaps. Lines: grey <1, blue <20, teal <40, orange 40+ km/h (reported/inferred speed, not current motion).");
+    this.scene.restore();
     this.scene.drawHistory();
     this.scene.renderPositions();
     this.syncStatus();
