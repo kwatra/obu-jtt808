@@ -1,4 +1,5 @@
 "use strict";
+const {withActivity} = require("./dashboard_activity_fixture");
 
 const now = Date.parse("2026-09-06T10:00:00.690Z");
 const hour = 3600000, day = 24 * hour;
@@ -21,7 +22,7 @@ function snapshot(url, version = 0) {
   const locations = ids.slice(0, 4).map(point).filter(item => visible(item.terminal_id)
     && (url.searchParams.get("scope") === "all"
       || (Date.parse(item.received_at) >= Date.parse(from) && Date.parse(item.received_at) <= Date.parse(to))));
-  return {
+  return withActivity({
     generated_at: iso(version * 1000), server: {ready: true},
     filters: {scope: url.searchParams.get("scope") || "window", from, to, terminal_ids: selected},
     terminals: ids.map(terminal_id => ({terminal_id})), observed_buses,
@@ -29,6 +30,6 @@ function snapshot(url, version = 0) {
     locations, trails: [], counts: {locations: locations.length}, pagination: {has_more: false},
     playback: {scope: url.searchParams.get("playback") || "window", per_bus_limit: 200, locations, trails: [], buses: []},
     map: {external_tiles_enabled: false},
-  };
+  }, url);
 }
 module.exports = {now, hour, day, ids, contacts, iso, snapshot};

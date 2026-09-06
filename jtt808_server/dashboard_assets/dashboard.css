@@ -114,8 +114,22 @@ main { max-width: 1600px; margin: auto; padding: 18px 28px 0; }
 .report-range { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
 .report-range legend { font-size: 12px; font-weight: 600; padding: 0 5px; }
 .report-range-track { height: 88px; position: relative; margin-top: 6px; }
-.report-range-rail { position: absolute; top: 42px; left: 20px; right: 20px; height: 4px; border-radius: 2px; background: #c7d1d6; }
-#report-range-fill { position: absolute; height: 100%; background: var(--teal); }
+.report-range-rail { position: absolute; z-index: 1; top: 42px; left: 20px; right: 20px; height: 4px; border-radius: 2px; background: #c7d1d6; }
+#report-range-fill { position: absolute; top: -3px; height: 10px; border: 1px solid var(--navy); border-radius: 2px; pointer-events: none; }
+.activity-strip { width: 100%; height: 10px; border: 1px solid #65747f; border-radius: 2px; background: repeating-linear-gradient(135deg,#fff 0px 4px,#d5dce1 4px 6px); cursor: crosshair; }
+.report-range-rail .activity-strip { position: absolute; top: -3px; }
+.replay-activity-rail { margin: -4px 8px 6px; }
+.timeline { margin: 0; }
+.activity-strip:focus-visible { outline: 3px solid #c75b37; outline-offset: 3px; }
+.activity-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 0 18px; font-size: 10px; }
+.activity-legend span::before { content: ""; display: inline-block; width: 15px; height: 9px; margin-right: 5px; border: 1px solid #65747f; }
+.activity-zero::before { background: #a4adb5; }
+.activity-one::before { background: #467aab; }
+.activity-two::before { background: #26834a; }
+.activity-three::before { background: #8a60af; }
+.activity-many::before { background: #bc632c; }
+.activity-unknown::before { background: repeating-linear-gradient(135deg,#fff 0px 4px,#d5dce1 4px 6px); }
+.activity-help { padding: 0 18px; }
 .report-range-track input[type="range"] { appearance: none; -webkit-appearance: none; position: absolute; top: 4px; left: 0; width: 100%; height: 40px; margin: 0; padding: 0; background: transparent; pointer-events: none; border: 0; }
 .report-range-track input.report-range-end { top: 44px; }
 .report-range-track input::-webkit-slider-runnable-track { height: 4px; background: transparent; }

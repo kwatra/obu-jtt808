@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
 const {ChromiumSession, delay} = require("./dashboard_cdp_support");
+const {preset24} = require("./dashboard_activity_fixture");
 const {now, day, contacts, snapshot} = require("./dashboard_report_window_fixture");
 const assets = path.resolve(process.argv[2]);
 const browser = new ChromiumSession(process.argv[3], ".report-window-browser-");
@@ -163,7 +164,7 @@ async function exercise(name) {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   await browser.launch(`http://127.0.0.1:${server.address().port}/`, {
     timezone: "America/Los_Angeles",
-    preload: `Date.now=()=>${now};window.addEventListener("securitypolicyviolation",event=>{throw new Error(event.violatedDirective)});`,
+    preload: `${preset24}Date.now=()=>${now};window.addEventListener("securitypolicyviolation",event=>{throw new Error(event.violatedDirective)});`,
   });
   await settled();
   for (const name of ["desktop", "mobile"]) await exercise(name);

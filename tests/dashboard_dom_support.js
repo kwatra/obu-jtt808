@@ -4,6 +4,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const {withActivity} = require("./dashboard_activity_fixture");
 
 class Element {
   constructor(tag = "div") {
@@ -127,12 +128,13 @@ function harness(assets, now = Date.parse("2026-08-27T12:00:00Z")) {
     requestAnimationFrame: () => 100, cancelAnimationFrame() {},
     fetch: async (url, options) => {
       requests.push({url: new URL(url, "http://localhost"), options});
-      const payload = await responder(url);
+      let payload = await responder(url);
       if (!Object.hasOwn(payload, "observed_buses")) payload.observed_buses = payload.bus_status || [];
       if (new URL(url, "http://localhost").searchParams.has("playback") && !Object.hasOwn(payload, "playback")) {
         payload.playback = {scope: "all", per_bus_limit: 200, locations: payload.locations || [],
           trails: payload.trails || [], buses: []};
       }
+      payload = withActivity(payload, new URL(url, "http://localhost"));
       return {ok: true, json: async () => payload};
     },
   };
@@ -145,6 +147,7 @@ function harness(assets, now = Date.parse("2026-08-27T12:00:00Z")) {
     restore() {} drawHistory() {} renderPositions() {} configure() {}
   }`);
   const app = run("operatorConsole");
+  app.query.window = "24"; get("history-window").value = "24";
   return {html, get, run, app, timers, requests, renders, root, initialize: () => initialize(),
     advance: ms => { elapsed = ms; }, respond: callback => { responder = callback; },
     stubSnapshots: () => { app.accept = (data, replaceHistory) => { renders.push({data, replaceHistory}); }; }};

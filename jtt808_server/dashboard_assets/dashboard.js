@@ -2,6 +2,9 @@
 
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
+const ACTIVITY_BIN = 600000;
+const activityInk = count => count == null ? "transparent" : ["#a4adb5", "#467aab", "#26834a", "#8a60af", "#bc632c"][Math.min(count, 4)];
+const activeMinimum = window => /^active[123]$/.test(window) ? Number(window.at(-1)) : null;
 const UNKNOWN = "Unknown";
 const stamp = value => typeof value === "string" && value.trim() ? Date.parse(value) : NaN;
 const number = (value, unit = "", digits = 1) =>
@@ -237,11 +240,84 @@ function disclosure(title, content) {
   return details;
 }
 
+class ActivityStrip {
+  constructor(id, clock) {
+    this.node = el(id);
+    this.output = el(`${id}-detail`);
+    this.clock = clock;
+    const pointer = event => {
+      const rect = this.node.getBoundingClientRect();
+      if (rect.width) this.inspect(this.min + (event.clientX - rect.left) / rect.width * (this.max - this.min));
+    };
+    this.node.addEventListener("pointermove", pointer);
+    this.node.addEventListener("pointerdown", pointer);
+    this.node.addEventListener("keydown", event => {
+      const delta = {ArrowLeft: -ACTIVITY_BIN, ArrowDown: -ACTIVITY_BIN,
+        ArrowRight: ACTIVITY_BIN, ArrowUp: ACTIVITY_BIN, PageDown: -HOUR, PageUp: HOUR}[event.key];
+      if (!delta && event.key !== "Home" && event.key !== "End") return;
+      event.preventDefault();
+      this.inspect(event.key === "Home" ? this.min : event.key === "End" ? this.max : this.time + delta);
+    });
+  }
+  set(series, min, max) {
+    if (this.series === series && this.min === min && this.max === max) return;
+    this.series = series; this.min = min; this.max = max;
+    this.bins = new Map((series?.bins || []).map(([time, count]) => [stamp(time), count]));
+    const valid = Number.isFinite(min) && Number.isFinite(max) && min <= max;
+    this.node.setAttribute("aria-disabled", String(!valid));
+    this.node.setAttribute("aria-valuemin", String(min || 0));
+    this.node.setAttribute("aria-valuemax", String(max || 0));
+    const span = max - min || 1, pct = value => `${Math.max(0, Math.min(100, (value - min) / span * 100))}%`;
+    const lower = stamp(series?.coverage_from), upper = stamp(series?.coverage_to);
+    const stops = [];
+    const region = (start, end, color) => {
+      if (end > min && start < max && end > start) stops.push(`${color} ${pct(start)} ${pct(end)}`);
+    };
+    if (valid && series) {
+      const start = Math.max(min, Number.isFinite(lower) ? lower : min), end = Math.min(max, upper);
+      region(min, start, activityInk(null));
+      let cursor = start;
+      for (const [time, count] of this.bins) {
+        if (time + ACTIVITY_BIN <= start || time >= end) continue;
+        region(cursor, time, activityInk(0));
+        region(Math.max(start, time), Math.min(end, time + ACTIVITY_BIN), activityInk(count));
+        cursor = Math.min(end, time + ACTIVITY_BIN);
+      }
+      region(cursor, end, activityInk(0)); region(end, max, activityInk(null));
+    }
+    if (valid && min === max && this.countAt(min) != null) stops.push(`${activityInk(this.countAt(min))} 0% 100%`);
+    const unknown = "repeating-linear-gradient(135deg,#fff 0px 4px,#d5dce1 4px 6px)";
+    this.node.style.backgroundImage = stops.length ? `linear-gradient(to right, ${stops.join(",")}), ${unknown}` : unknown;
+    this.inspect(valid ? min : NaN);
+  }
+  countAt(time) {
+    const lower = stamp(this.series?.coverage_from), upper = stamp(this.series?.coverage_to);
+    const available = this.series && Number.isFinite(time) && time <= upper && (!Number.isFinite(lower) || time >= lower);
+    return available ? this.bins.get(Math.floor(time / ACTIVITY_BIN) * ACTIVITY_BIN) || 0 : null;
+  }
+  describe(time) {
+    const bucket = Math.floor(time / ACTIVITY_BIN) * ACTIVITY_BIN;
+    const count = this.countAt(time), upper = stamp(this.series?.coverage_to);
+    return `${this.clock}: ${formatIST(bucket)} – ${formatIST(bucket + ACTIVITY_BIN)} [start, end) / ${
+      count == null ? "activity unavailable (not zero)" : `${count} distinct selected ${count === 1 ? "bus" : "buses"} with moving reports`
+    }${count != null && bucket + ACTIVITY_BIN > upper ? " / partial bucket at snapshot" : ""}`;
+  }
+  inspect(time) {
+    this.time = Math.max(this.min, Math.min(this.max, time));
+    const text = this.describe(this.time);
+    this.node.title = text;
+    this.node.setAttribute("aria-valuenow", String(Number.isFinite(this.time) ? this.time : 0));
+    this.node.setAttribute("aria-valuetext", text);
+    this.output.textContent = text;
+  }
+}
+
 class CustomReportWindow {
   constructor(owner) {
     this.owner = owner;
     this.domain = null;
     this.contacts = [];
+    this.activity = new ActivityStrip("report-activity", "Received");
     for (const id of ["history-from", "history-to"]) {
       el(id).addEventListener("input", () => this.syncDates());
       el(id).addEventListener("change", () => this.syncDates());
@@ -271,16 +347,18 @@ class CustomReportWindow {
       from = parseIST(owner.query.from); to = parseIST(owner.query.to);
     } else if (owner.query.window !== "all") {
       const filters = !owner.wantHistory && owner.history?.filters;
-      from = filters && Number.isFinite(stamp(filters.from)) ? stamp(filters.from) : end - Number(owner.query.window) * HOUR;
+      from = filters && Number.isFinite(stamp(filters.from)) ? stamp(filters.from)
+        : end - (activeMinimum(owner.query.window) ? 24 : Number(owner.query.window)) * HOUR;
       to = filters && Number.isFinite(stamp(filters.to)) ? stamp(filters.to) : end;
     }
     const contactSnapshot = stamp(owner.data?.generated_at);
     this.contacts = contactLandmarks(owner.observedBuses(), contactSnapshot);
-    const times = [from, to, end, ...this.contacts.map(contact => contact.time)].filter(Number.isFinite);
+    this.activityData = owner.currentActivity()?.receive || null;
+    const times = [from, to, end, stamp(this.activityData?.from), ...this.contacts.map(contact => contact.time)].filter(Number.isFinite);
     this.domain = {min: Math.min(...times), max: Math.max(...times)};
     el("history-from").value = inputIST(from);
     el("history-to").value = inputIST(to);
-    put("report-range-asof", `Last contact received, not GPS / landmarks frozen at ${formatIST(contactSnapshot)}. Reopen Custom to refresh. Unchecked buses are landmarks only.`);
+    put("report-range-asof", `Last contact received, not GPS / landmarks frozen at ${formatIST(contactSnapshot)}. Activity from history snapshot ${formatIST(owner.currentActivity()?.as_of || owner.history?.generated_at)}. Update history then reopen Custom to refresh activity. Unchecked buses are landmarks only.`);
     this.syncDates();
     this.renderLandmarks();
   }
@@ -309,6 +387,7 @@ class CustomReportWindow {
     const error = reportWindowError(from, to);
     put("report-range-status", error || "Draft range / Apply or Fit to load. Landmark Start/End buttons copy the exact contact time.");
     el("report-range-status").classList.toggle("invalid", Boolean(error));
+    this.activity.set(this.activityData, min, max);
     if (expanded) this.renderLandmarks();
   }
   move(side, value) {
@@ -561,7 +640,10 @@ class OperatorConsole {
     this.noneSelected = false;
     this.replayScope = "window";
     this.mode = "live";
-    this.query = {window: "24", from: "", to: ""};
+    this.query = {window: "active3", from: "", to: ""};
+    this.activity = null;
+    this.activitySelection = "";
+    this.wantActivity = true;
     this.cursors = [null];
     this.page = 0;
     this.displayPage = 0;
@@ -589,6 +671,8 @@ class OperatorConsole {
   now() { return this.clock ? this.clock.server + performance.now() - this.clock.monotonic : NaN; }
   isSelected(id) { return !this.noneSelected && (!this.selection.size || this.selection.has(id)); }
   selectionText() { return this.noneSelected ? "No buses selected" : this.selection.size ? `${this.selection.size} selected terminals` : "All observed terminals"; }
+  selectionKey() { return this.noneSelected ? "none" : [...this.selection].sort().join(","); }
+  currentActivity() { return this.activitySelection === this.selectionKey() ? this.activity : null; }
   emptySnapshot(snapshot) {
     return {...snapshot, bus_status: [], locations: [], trails: [], device_details: [], message_breakdown: [],
       latest_observed_location: null, latest_valid_location: null,
@@ -596,6 +680,9 @@ class OperatorConsole {
         [key, Array.isArray(value) ? [] : typeof value === "number" ? 0 : null])),
       device_activity: Object.fromEntries(Object.keys(snapshot.device_activity || {}).map(key => [key, null])),
       pagination: {has_more: false, next_before_id: null, page_count: 0},
+      ...(snapshot.activity ? {activity: {...snapshot.activity,
+        receive: {...snapshot.activity.receive, bins: []}, playback: {...snapshot.activity.playback, bins: []},
+        resolved: activeMinimum(this.query.window) ? {minimum_buses: activeMinimum(this.query.window), matched: false} : null}} : {}),
       playback: {scope: this.replayScope, locations: [], trails: [], buses: []}};
   }
   observedBuses() { return this.data?.observed_buses || this.data?.bus_status || []; }
@@ -633,6 +720,7 @@ class OperatorConsole {
   start() {
     this.scene = new MapScene(this);
     this.customWindow = new CustomReportWindow(this);
+    this.playbackActivity = new ActivityStrip("replay-activity", "Corrected GPS");
     window.matchMedia?.("(prefers-reduced-motion: reduce)").addEventListener("change", event => {
       if (event.matches) this.stopCardMotion();
     });
@@ -659,9 +747,9 @@ class OperatorConsole {
       if (!this.history?.pagination.has_more || this.busy) return;
       this.pageWindow = this.history.filters;
       this.cursors = [...this.cursors.slice(0, this.page + 1), this.history.pagination.next_before_id];
-      this.page += 1; this.request({history: true});
+      this.page += 1; this.request({history: true, activity: false});
     });
-    click("history-newer", () => { if (this.page && !this.busy) { this.page -= 1; this.request({history: true}); } });
+    click("history-newer", () => { if (this.page && !this.busy) { this.page -= 1; this.request({history: true, activity: false}); } });
     click("mode-live", () => this.chooseMode("live"));
     click("mode-playback", () => this.chooseMode("playback"));
     click("fit-view", () => {
@@ -728,7 +816,11 @@ class OperatorConsole {
   parameters() {
     const params = new URLSearchParams();
     [...this.selection].sort().forEach(id => params.append("terminal_id", id));
-    if (this.query.window === "all") params.set("scope", "all");
+    if (this.noneSelected) params.set("selection", "none");
+    if (this.pageWindow?.scope === "empty") params.set("scope", "empty");
+    else if (activeMinimum(this.query.window) && !this.pageWindow) {
+      params.set("active_min", String(activeMinimum(this.query.window))); params.set("activity", "1");
+    } else if (this.query.window === "all") params.set("scope", "all");
     else {
       const end = this.pageWindow ? stamp(this.pageWindow.to) : this.query.window === "custom" ? parseIST(this.query.to) : Number.isFinite(this.now()) ? this.now() : Date.now();
       const start = this.pageWindow ? stamp(this.pageWindow.from) : this.query.window === "custom" ? parseIST(this.query.from) : end - Number(this.query.window) * HOUR;
@@ -752,9 +844,10 @@ class OperatorConsole {
     this.cursors = [null]; this.page = 0;
     this.request({history: true});
   }
-  request({history = false} = {}) {
+  request({history = false, activity = history} = {}) {
     if (history) {
       this.revision += 1; this.wantHistory = true; this.pending = true; this.pause();
+      this.wantActivity = this.wantActivity || activity;
       this.historyInspectionRevision = this.scene.inspectionRevision;
     }
     if (this.busy) return this.flight;
@@ -771,6 +864,8 @@ class OperatorConsole {
       try {
         const params = this.parameters();
         params.set("fleet", "all");
+        const includeActivity = this.wantActivity || !this.history;
+        if (includeActivity) params.set("activity", "1");
         const includePlayback = (this.wantHistory || !this.history) && !this.noneSelected;
         if (includePlayback) params.set("playback", this.replayScope);
         if (this.noneSelected) params.set("limit", "1");
@@ -781,12 +876,18 @@ class OperatorConsole {
         if (revision !== this.revision) continue;
         if (!response.ok) throw new Error(snapshot.error || `Dashboard unavailable (HTTP ${response.status}).`);
         if (!Array.isArray(snapshot.observed_buses)) throw new Error("Complete observed-bus inventory is missing from the server response.");
+        if (includeActivity && (snapshot.activity?.bucket_seconds !== 600
+          || !Array.isArray(snapshot.activity.receive?.bins) || !Array.isArray(snapshot.activity.playback?.bins)
+          || (params.has("active_min") && !snapshot.activity.resolved))) {
+          throw new Error("Ten-minute activity is missing from the server response. No fallback period was loaded.");
+        }
         if (includePlayback && (!Array.isArray(snapshot.playback?.locations)
           || !Array.isArray(snapshot.playback?.trails) || !Array.isArray(snapshot.playback?.buses))) {
           throw new Error("Per-bus playback history is missing from the server response.");
         }
         this.accept(snapshot, this.wantHistory || !this.history, inspectionRevision !== this.scene.inspectionRevision);
         this.wantHistory = false;
+        this.wantActivity = false;
         this.failed = false;
         el("request-error").hidden = true;
       } catch (error) {
@@ -829,6 +930,12 @@ class OperatorConsole {
     put("snapshot-time", `Snapshot ${formatIST(snapshot.generated_at)}`);
     this.scene.configure(snapshot.map);
     if (replaceHistory) {
+      if (snapshot.activity) {
+        this.activity = {...snapshot.activity,
+          resolved: snapshot.activity.resolved || (activeMinimum(this.query.window) ? this.currentActivity()?.resolved : null)};
+        this.activitySelection = this.selectionKey();
+      }
+      if (activeMinimum(this.query.window)) this.pageWindow = snapshot.filters;
       this.history = snapshot;
       this.replayData = snapshot.playback || snapshot;
       this.displayPage = this.page;
@@ -979,6 +1086,10 @@ class OperatorConsole {
     const cursor = el("replay-cursor");
     cursor.min = String(start ?? 0); cursor.max = String(end ?? 0); cursor.value = String(track.cursor); cursor.disabled = !enabled;
     cursor.setAttribute("aria-valuetext", formatIST(track.cursor || NaN));
+    this.playbackActivity?.set(this.currentActivity()?.playback || null, start, end);
+    if (this.playbackActivity && track.times.length) {
+      cursor.setAttribute("aria-valuetext", `${formatIST(track.cursor)} / ${this.playbackActivity.describe(track.cursor)}`);
+    }
     el("replay-play").disabled = !enabled;
     el("replay-reset").disabled = track.times.length < 2;
     put("range-first", Number.isFinite(start) ? formatIST(start) : "No fixes");
@@ -1041,7 +1152,16 @@ class OperatorConsole {
     const data = this.history, filter = data.filters || {};
     const sameSelection = this.noneSelected || JSON.stringify([...this.selection].sort()) === JSON.stringify([...(filter.terminal_ids || [])].sort());
     const counts = sameSelection ? data.counts || {} : {};
-    put("history-scope", `${this.selectionText()} / ${filter.scope === "all" ? "All retained receive time"
+    const resolved = this.currentActivity()?.resolved;
+    put("activity-period-note", resolved ? !resolved.matched
+      ? `No matching active period: at least ${resolved.minimum_buses} selected buses with moving reports per ten-minute receive bucket. Live remains independent.`
+      : `Latest consecutive receive-time buckets with at least ${resolved.minimum_buses} selected buses. ${resolved.clamped ? "Run exceeds 31 days: showing only the final 31-day segment. " : ""}${resolved.partial_last_bucket ? "Final bucket is still partial at the snapshot. " : ""}Inclusive report end excludes the next bucket.`
+      : "Activity counts selected buses with actual moving reports, not contact or inferred travel.");
+    if (this.currentActivity()?.receive.truncated || this.currentActivity()?.playback.truncated) {
+      el("activity-period-note").textContent += " Activity output truncated: older uncovered time is unavailable, not zero. Latest-period search still inspected all retained movement.";
+    }
+    put("history-scope", `${this.selectionText()} / ${filter.scope === "empty" ? "No matching active period"
+      : filter.scope === "all" ? "All retained receive time"
       : `${formatIST(filter.from)} to ${formatIST(filter.to)}`} / ${sameSelection ? "counts cover the full window, not just this page" : "selection changed / counts awaiting refresh"}.`);
     el("window-counts").replaceChildren(...[["received", "Frames received"], ["accepted", "Frames accepted"], ["rejected", "Frames rejected"],
       ["locations", "Distinct location reports"], ["duplicates", "Duplicate arrivals"], ["timestamp_conflicts", "Timestamp conflicts"]].map(([key, label]) => {
@@ -1085,6 +1205,10 @@ class OperatorConsole {
     this.selection = all || (checked.size && checked.size === this.data?.terminals?.length)
       ? new Set() : checked;
     this.cursors = [null]; this.page = 0; this.pageWindow = null;
+    if (this.customWindow?.domain) {
+      this.customWindow.activityData = null;
+      this.customWindow.syncDates();
+    }
     if (this.data) {
       if (this.noneSelected) this.accept(this.emptySnapshot(this.data), true);
       this.renderFleet();

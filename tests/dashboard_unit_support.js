@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const {Element, createDocument} = require("./dashboard_dom_support");
+const {withActivity} = require("./dashboard_activity_fixture");
 
 class Point {
   constructor(x, y) { this.x = x; this.y = y; }
@@ -140,7 +141,7 @@ class FakeMap {
   eachLayer(callback) { this.layers.forEach(callback); }
 }
 
-function dashboardHarness(assets, now = Date.parse("2026-09-05T12:00:00Z")) {
+function dashboardHarness(assets, now = Date.parse("2026-09-05T12:00:00Z"), {actualDefault = false} = {}) {
   const {get, root} = createDocument(assets);
   const source = fs.readFileSync(path.join(assets, "dashboard.js"), "utf8");
   const timers = [], requests = [], mutations = [], resizeObservers = [], timeouts = [];
@@ -202,13 +203,14 @@ function dashboardHarness(assets, now = Date.parse("2026-09-05T12:00:00Z")) {
       try {
         const result = await responder(request);
         const response = result && Object.hasOwn(result, "payload") ? result : {payload: result};
-        const payload = structuredClone(response.payload);
+        let payload = structuredClone(response.payload);
         if (!Object.hasOwn(payload, "observed_buses") && response.ok !== false) payload.observed_buses = payload.bus_status || [];
         if (request.url.searchParams.has("playback") && !Object.hasOwn(payload, "playback") && response.ok !== false) {
           payload.playback = {scope: request.url.searchParams.get("playback"), per_bus_limit: 200,
             locations: payload.locations || [], trails: payload.trails || [],
             buses: (payload.bus_status || []).map(bus => ({terminal_id: bus.terminal_id, has_more: false}))};
         }
+        if (!actualDefault && response.ok !== false) payload = withActivity(payload, request.url);
         return {
           ok: response.ok ?? true,
           status: response.status ?? (response.ok === false ? 503 : 200),
@@ -223,6 +225,7 @@ function dashboardHarness(assets, now = Date.parse("2026-09-05T12:00:00Z")) {
   vm.runInContext(source, context);
   const run = code => vm.runInContext(code, context);
   const app = run("operatorConsole");
+  if (!actualDefault) { app.query.window = "24"; get("history-window").value = "24"; }
   return {
     app, context, get, run, timers, requests, mutations, resizeObservers, timeouts,
     get map() { return map; },

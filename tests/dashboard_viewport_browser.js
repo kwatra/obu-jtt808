@@ -1,4 +1,5 @@
 "use strict";
+const {preset24, withActivity} = require("./dashboard_activity_fixture");
 
 // Focused real-Chromium viewport regression: production Leaflet, synthetic loopback data.
 const assert = require("node:assert/strict");
@@ -101,7 +102,7 @@ function serve(request, response) {
     active += 1;
     maximumActive = Math.max(maximumActive, active);
     response.once("finish", () => { active -= 1; });
-    const payload = snapshot(url);
+    const payload = withActivity(snapshot(url), url);
     const finish = () => {
       response.writeHead(200, {"Content-Type": "application/json", "Cache-Control": "no-store"});
       response.end(JSON.stringify(payload));
@@ -223,7 +224,7 @@ async function selectBus(id) {
 (async () => {
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   await browser.launch(`http://127.0.0.1:${server.address().port}/`, {
-    preload: `Date.now=()=>${fixtureNow};`,
+    preload: `${preset24}Date.now=()=>${fixtureNow};`,
   });
   const baseline = await fitMatches("desktop initial live / full 24-hour history");
   assert.equal(baseline.points.length, 8);

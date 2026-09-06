@@ -1,5 +1,17 @@
 # JT/T 808 pilot server and OBU simulator
 
+> **Activity-aware dashboard update:** the browser now starts in Live with
+> **Last active >3bus**, not the earlier Last 24 hours default described below.
+> The three new presets mean **at least** 1, 2 or 3 selected buses with moving
+> reports in each consecutive ten-minute receive-time bucket. Custom and
+> playback tracks have count-colored activity strips: gray 0, blue 1, green 2,
+> purple 3, orange 4+. Exact counts/times are available by pointer, touch or
+> keyboard inspection. These are moving-report counts, not continuous or
+> simultaneous movement and not proof of parking when gray.
+> See [the activity contract](docs/server.md#ten-minute-movement-activity-and-last-active-presets)
+> for clock bases, no-match behavior, coverage and frozen windows. This source
+> update is not evidence of deployment; the handoff remains the release record.
+
 This is a self-contained, deployable JT/T 808 ingest service and OBU client
 simulator, built for the observed Chemito-style bus traffic. The server exposes
 independently configurable plain TCP and TLS-wrapped listeners, validates and

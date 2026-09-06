@@ -1,4 +1,5 @@
 "use strict";
+const {preset24, withActivity} = require("./dashboard_activity_fixture");
 
 // No DOM/Leaflet mocks: same-origin synthetic HTTP, real Chromium, real vendored Leaflet.
 const assert = require("node:assert/strict");
@@ -119,7 +120,7 @@ const server = http.createServer((request, response) => {
     active += 1;
     maximumActive = Math.max(maximumActive, active);
     response.once("finish", () => { active -= 1; });
-    const payload = snapshot(url);
+    const payload = withActivity(snapshot(url), url);
     const failure = failDashboard;
     failDashboard = false;
     const finish = () => {
@@ -318,6 +319,7 @@ async function selectBus(id) {
   await send("Network.enable");
   await send("Emulation.setTimezoneOverride", {timezoneId: "America/Los_Angeles"});
   await send("Page.addScriptToEvaluateOnNewDocument", {source: `
+    ${preset24}
     Date.now=()=>${fixtureNow};
     window.__dashboardIntervals=[]; window.__cspViolations=[];
     const originalInterval=window.setInterval.bind(window);

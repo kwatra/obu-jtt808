@@ -1,5 +1,70 @@
 # Dashboard UI regression migration
 
+## Activity-default migration
+
+The requested **Last active >3bus** default intentionally supersedes the
+24-hour *initialization* assertions in the historical coverage description
+below. Existing time-window, fitting and race cases still test their original
+24-hour scenarios by selecting that preset explicitly before startup.
+No scenario, method, geometric tolerance or non-default assertion was removed
+or relaxed. The API's omitted-bound default remains configured/unchanged.
+
+Exact migrated bootstrap/fixture paths:
+
+- `tests/dashboard_dom_support.js`: explicitly sets the old temporal/control
+  fixtures to 24h before initialization; existing per-case overrides remain.
+- `tests/dashboard_unit_support.js`: same explicit 24h fixture bootstrap,
+  with `actualDefault: true` reserved for the new real-default controller tests.
+- `tests/dashboard_activity_fixture.js` (new): shared synthetic activity fields
+  from each existing fixture's own reports, plus `preset24` preloading.
+  This is test-only data, never a frontend fallback.
+- `tests/dashboard_rewrite_browser.js`, `tests/dashboard_viewport_browser.js`,
+  and `tests/dashboard_report_window_browser.js`: explicit 24h preloads;
+  the first two include activity in their synthetic HTTP fixtures.
+- `tests/dashboard_report_window_fixture.js`: includes the synthetic activity
+  contract for both its native-browser and controlled-handle tests.
+- `tests/test_dashboard.py`: its existing HTTP asset/default assertion now
+  requires the exact selected **Last active >3bus** option. All other assertions
+  in that method are retained.
+
+The broad 27 and focused 23 real-Leaflet viewport cases, `1e-8`-degree
+tolerances, and eight existing custom-window cases remain intact. Their fixture
+activity is not a test of SQLite aggregation.
+
+New coverage in `tests/test_dashboard_activity.py` is deliberately separate:
+seven backend methods cover distinct 0/1/2/3/4 counts, duplicates, invalid
+fixes/speeds/times, rejected contact, exact boundaries, selection/none, quiet
+gaps, latest runs, no match, >200/45-day-old history, pagination independence,
+31-day clamping, offset/buffered clocks, output truncation, safe fields and
+query-only access. One controller method runs `tests/dashboard_activity.js`
+without the migrated 24h default or an automatic activity fixture: genuine
+active3 bootstrap, missing-activity errors, frozen polling/paging/custom drafts,
+Update history, trim/reset/cache behavior, empty selection/no match, and rapid
+latest-intent filter changes under the existing single-flight 15-second deadline.
+
+The ninth method starts the **actual `DashboardServer` over synthetic SQLite**
+and runs `tests/dashboard_activity_browser.js` through installed Chromium/CDP.
+It verifies actual HTML/startup/default/API integration, exact labels/counts,
+receive-versus-buffered-GPS differences, real CSS colors, transparent selected
+fill, strip/handle time-domain alignment within one pixel, desktop pointer and
+mobile-emulated touch inspection, keyboard counts, trim/reset, no-match Live
+independence, no page overflow, no browser/CSP errors and no external requests.
+This is stronger than a fixture-only HTTP test, but remains synthetic and is
+not physical-phone, Safari/Firefox, live-ingest or deployment evidence.
+
+```powershell
+python -m unittest tests.test_dashboard_activity -v
+node tests\dashboard_activity.js jtt808_server\dashboard_assets
+python -m unittest discover -s tests -v
+```
+
+The actual-server browser runner is normally launched by that Python wrapper,
+which seeds and closes the synthetic server/database. Its CLI is
+`node tests\dashboard_activity_browser.js "<CHROMIUM_EXECUTABLE>" "<SYNTHETIC_LOOPBACK_URL>/"`;
+do not point it at a live dashboard or the approval preview. All four browser
+runners use installed Edge/Chrome (or `JTT808_TEST_BROWSER`) and Node.js 22+
+with built-ins only: no new dependency, npm install or browser download.
+
 ## Current regression contract
 
 This is a test coverage map, not deployment evidence. Use

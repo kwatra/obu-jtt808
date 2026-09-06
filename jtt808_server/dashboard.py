@@ -25,6 +25,8 @@ ASSET_TYPES = {
     "leaflet.css": "text/css; charset=utf-8",
     "leaflet.js": "text/javascript; charset=utf-8",
 }
+ACTIVITY_SECONDS = 600
+ACTIVITY_MAX_BINS = 20000
 
 
 class DashboardQueryError(ValueError):
@@ -48,9 +50,20 @@ class DashboardQueries:
     ) -> dict[str, Any]:
         current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
         scope = _one(query, "scope") or "window"
-        if scope not in {"window", "all"}:
-            raise DashboardQueryError("scope must be window or all")
+        if scope not in {"window", "all", "empty"}:
+            raise DashboardQueryError("scope must be window, all, or empty")
         terminal_ids = _terminal_ids(query)
+        selection = _one(query, "selection")
+        if selection not in {"", "none"} or (selection and terminal_ids):
+            raise DashboardQueryError("selection must be none without terminal_id")
+        activity_requested = _one(query, "activity")
+        if activity_requested not in {"", "1"}:
+            raise DashboardQueryError("activity must be 1")
+        active_min = _one(query, "active_min")
+        if active_min and (active_min not in {"1", "2", "3"} or not activity_requested
+                           or scope != "window" or _one(query, "from") or _one(query, "to")
+                           or _one(query, "before_id")):
+            raise DashboardQueryError("active_min requires activity=1, 1/2/3, and no bounds or cursor")
         playback_scope = _one(query, "playback") or None
         if playback_scope not in {None, "all", "window"}:
             raise DashboardQueryError("playback must be all or window")
@@ -58,7 +71,7 @@ class DashboardQueries:
         if fleet_scope not in {"", "all"}:
             raise DashboardQueryError("fleet must be all")
 
-        if scope == "all":
+        if scope in {"all", "empty"}:
             from_time = to_time = None
         else:
             from_value = _one(query, "from")
@@ -96,20 +109,46 @@ class DashboardQueries:
             known_terminal_ids = {item["terminal_id"] for item in terminals}
             if any(terminal_id not in known_terminal_ids for terminal_id in terminal_ids):
                 raise DashboardQueryError("terminal_id is not present in dashboard data")
+            selected_ids = [] if selection else terminal_ids or sorted(known_terminal_ids)
+            activity = None
+            if activity_requested:
+                received = self._activity_counts(connection, selected_ids, current)
+                resolution = self._active_period(received["bins"], int(active_min), current) if active_min else None
+                if resolution:
+                    scope = "window" if resolution["matched"] else "empty"
+                    from_time = _parse_time(resolution["from"], "from") if resolution["matched"] else None
+                    to_time = _parse_time(resolution["to"], "to") if resolution["matched"] else None
+                gps = self._activity_counts(
+                    connection, selected_ids if scope != "empty" or playback_scope == "all" else [], current,
+                    gps=True,
+                    from_time=from_time if playback_scope != "all" else None,
+                    to_time=to_time if playback_scope != "all" else None,
+                )
+                activity = {
+                    "as_of": _format_time(current),
+                    "bucket_seconds": ACTIVITY_SECONDS,
+                    "basis": "distinct selected terminals with positioned, nonzero coordinates and reported speed > 0",
+                    "receive": self._activity_series(received, current, "received_at"),
+                    "playback": self._activity_series(gps, current, "corrected_gps_time"),
+                    "resolved": resolution,
+                }
+            # An empty history is explicit; it never falls through to the all-terminal/all-time defaults.
+            live_ids = terminal_ids if not selection else [""]
+            history_ids = live_ids if scope != "empty" else [""]
             playback = None
             if playback_scope:
                 playback = self._playback(
                     connection,
-                    terminal_ids or sorted(known_terminal_ids),
+                    selected_ids if scope != "empty" or playback_scope == "all" else [],
                     from_time if playback_scope == "window" else None,
                     to_time if playback_scope == "window" else None,
                     current,
                     playback_scope,
                 )
-            counts = self._counts(connection, terminal_ids, from_time, to_time)
+            counts = self._counts(connection, history_ids, from_time, to_time)
             locations, pagination = self._locations(
                 connection,
-                terminal_ids,
+                history_ids,
                 from_time,
                 to_time,
                 limit,
@@ -120,22 +159,22 @@ class DashboardQueries:
                 locations, gap_seconds=self.config.route_gap_seconds
             )
             latest_observed, latest_valid = self._latest_locations(
-                connection, terminal_ids, current
+                connection, live_ids, current
             )
-            device_activity = self._device_activity(connection, terminal_ids)
+            device_activity = self._device_activity(connection, live_ids)
             observed_buses = None
             if fleet_scope:
                 observed_buses = self._bus_status(connection, terminals, [], current)
                 selected = set(terminal_ids)
                 bus_status = [
                     item for item in observed_buses
-                    if not selected or item["terminal_id"] in selected
+                    if not selection and (not selected or item["terminal_id"] in selected)
                 ]
             else:
-                bus_status = self._bus_status(connection, terminals, terminal_ids, current)
-            device_details = self._device_details(connection, terminals, terminal_ids)
+                bus_status = self._bus_status(connection, terminals, live_ids, current)
+            device_details = self._device_details(connection, terminals, live_ids)
             message_breakdown = self._message_breakdown(
-                connection, terminal_ids, from_time, to_time
+                connection, history_ids, from_time, to_time
             )
 
         ready, ready_detail = readiness()
@@ -186,6 +225,7 @@ class DashboardQueries:
             "trails": trails,
             "pagination": pagination,
             **({"playback": playback} if playback_scope else {}),
+            **({"activity": activity} if activity_requested else {}),
             "map": {
                 "tile_url": self.config.tile_url,
                 "tile_attribution": self.config.tile_attribution,
@@ -198,6 +238,88 @@ class DashboardQueries:
                 "route_gap_seconds": self.config.route_gap_seconds,
             },
         }
+
+    def _activity_counts(
+        self, connection: sqlite3.Connection, terminal_ids: list[str], now: datetime,
+        *, gps: bool = False, from_time: datetime | None = None, to_time: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Scan accepted logical locations, never a report page or inferred trail speed."""
+        if len(terminal_ids) > 50:
+            raise DashboardQueryError("select at most 50 buses for activity")
+        bins: dict[int, set[str]] = {}
+        first = None
+        if not terminal_ids:
+            return {"bins": bins, "first": first}
+        placeholders = ", ".join("?" for _ in terminal_ids)
+        rows = connection.execute(
+            f"""SELECT terminal_id, first_received_at, gps_time, speed_kph, status,
+                       latitude, longitude, parsed_json
+                FROM locations WHERE terminal_id IN ({placeholders})""", terminal_ids,
+        )
+        for row in rows:
+            try:
+                received = _parse_time(row["first_received_at"], "received_at")
+                reported = _parse_time(row["gps_time"], "gps_time") - timedelta(
+                    minutes=self.config.gps_utc_offsets.get(row["terminal_id"], 0))
+                if received > now or reported > now:
+                    continue
+                if gps and ((from_time and (received < from_time or reported < from_time))
+                            or (to_time and (received > to_time or reported > to_time))):
+                    continue
+                time = reported if gps else received
+                first = time if first is None else min(first, time)
+                speed, lat, lon = row["speed_kph"], row["latitude"], row["longitude"]
+                parsed = json.loads(row["parsed_json"])
+                if (not all(isinstance(value, (float, int)) and math.isfinite(value)
+                            for value in (speed, lat, lon))
+                        or speed <= 0 or abs(lat) > 90 or abs(lon) > 180 or (lat == 0 and lon == 0)
+                        or not (row["status"] & 2) or parsed.get("positioned") is not True):
+                    continue
+            except (ValueError, TypeError, OverflowError, AttributeError):
+                continue
+            bucket = math.floor(time.timestamp() / ACTIVITY_SECONDS) * ACTIVITY_SECONDS
+            bins.setdefault(bucket, set()).add(row["terminal_id"])
+        return {"bins": bins, "first": first}
+
+    @staticmethod
+    def _activity_series(counts: dict[str, Any], now: datetime, clock: str) -> dict[str, Any]:
+        keys = sorted(counts["bins"])
+        truncated = len(keys) > ACTIVITY_MAX_BINS
+        keys = keys[-ACTIVITY_MAX_BINS:]
+        at = lambda seconds: _format_time(datetime.fromtimestamp(seconds, timezone.utc))
+        return {
+            "clock": clock, "truncated": truncated,
+            "from": _format_time(counts["first"]) if counts["first"] else None,
+            "to": _format_time(now),
+            # Sparse omitted bins are zero only inside coverage. Earlier truncated bins are unknown.
+            "coverage_from": at(keys[0]) if truncated else None,
+            "coverage_to": _format_time(now),
+            "bins": [[at(key), len(counts["bins"][key])] for key in keys],
+        }
+
+    @staticmethod
+    def _active_period(bins: dict[int, set[str]], minimum: int, now: datetime) -> dict[str, Any]:
+        qualifying = sorted(key for key, buses in bins.items() if len(buses) >= minimum)
+        result = {"minimum_buses": minimum, "matched": bool(qualifying), "clamped": False,
+                  "from": None, "to": None, "end_exclusive": None, "run_from": None}
+        if not qualifying:
+            return result
+        end = qualifying[-1] + ACTIVITY_SECONDS
+        start = qualifying[-1]
+        for key in reversed(qualifying[:-1]):
+            if key != start - ACTIVITY_SECONDS:
+                break
+            start = key
+        at = lambda seconds: _format_time(datetime.fromtimestamp(seconds, timezone.utc))
+        lower = max(start, end - 31 * 86400)
+        # Pin an ongoing bucket to this snapshot, with a 1 ms request for a lone boundary instant.
+        upper = min(end - .001, max(now.timestamp(), lower + .001))
+        result.update({
+            "from": at(lower), "to": at(upper),
+            "end_exclusive": at(end), "run_from": at(start), "clamped": lower != start,
+            "partial_last_bucket": end > now.timestamp(),
+        })
+        return result
 
     def _connect(self) -> sqlite3.Connection:
         resolved = Path(self.database_path).resolve().as_posix()

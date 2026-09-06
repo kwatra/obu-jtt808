@@ -746,7 +746,7 @@ class DashboardHttpTests(DashboardFixture):
             self.assertIn('id="selection-none"', html)
             self.assertIn("Unchecked buses remain below for reselection", html)
             self.assertNotIn('<select id="selection-options"', html)
-            self.assertIn('<option value="24" selected>Last 24 hours</option>', html)
+            self.assertIn('<option value="active3" selected>Last active &gt;3bus</option>', html)
             self.assertNotIn("Last 25 hours", html)
             for control in (
                 "replay-play", "replay-rate", "replay-time", "range-first", "range-last",

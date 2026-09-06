@@ -162,6 +162,12 @@ Important environment settings:
 
 ## Operator dashboard
 
+> **Default update:** Last active >3bus now replaces the browser's earlier
+> 24-hour initial period described in the historical/default text below.
+> It means **at least three**, not strictly more than three, selected buses.
+> The omitted-parameter API default and server configuration are unchanged.
+> See [Ten-minute movement activity](#ten-minute-movement-activity-and-last-active-presets).
+
 The dashboard is a management-plane view inside the existing Python process,
 but it is not part of either JT/T 808 listener. It uses a separate SQLite
 `mode=ro`/`query_only` connection per request, so it cannot write through its
@@ -694,6 +700,140 @@ means none. Evidence:
 [`dashboard.py:129-138`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard.py#L129-L138),
 [`dashboard.js:612-628`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard_assets/dashboard.js#L612-L628),
 and [`test_dashboard_fleet_inventory.py`](../tests/test_dashboard_fleet_inventory.py).
+
+## Ten-minute movement activity and last-active presets
+
+This is a read-only dashboard addition. Runtime changes are confined to
+`jtt808_server/dashboard.py` and `dashboard_assets/index.html`,
+`dashboard_assets/dashboard.js`, and `dashboard_assets/dashboard.css`.
+No ingest, persistence, migration, protocol, authentication, vendor or deployment
+configuration changes are needed.
+
+### Meaning of activity and the three presets
+
+**Last active >1bus**, **Last active >2bus**, and **Last active >3bus** mean
+**at least** 1, 2 or 3 **distinct selected terminal IDs** in each qualifying
+ten-minute bucket. The browser defaults to the third option before it knows
+server time or the terminal inventory. All means all observed IDs; unchecked
+IDs never count. Deselect all produces zero movement and no matching period,
+while keeping the full observed-card/landmark inventory.
+
+A moving report must be an accepted logical `locations` row with finite
+reported `speed_kph > 0`, status mask `0x2` set, the sanitized `positioned`
+field true, finite coordinates within geographic bounds, and coordinates not
+both zero. Invalid, timezone-less and future receive/corrected-GPS timestamps
+do not count. Neither contact/heartbeat/rejected frames, repeated report rows
+from one terminal in a bucket, inferred speed, interpolated markers, nor route
+lines create another moving bus. This does not change location deduplication.
+The positioned mask is the existing JT/T 808 location-fix indicator, not ACC.
+
+Buckets are aligned to UTC multiples of 600 seconds (also aligned to IST's
+ten-minute marks) and are **[start, end)**. There is no continuity assumption:
+three buses reporting movement at different instants in one bucket is not
+evidence that they moved simultaneously or throughout that bucket. Gray means
+**no qualifying moving reports in retained evidence**, not confirmed parking.
+
+The resolver inspects all retained selected movement, not only the last
+24 hours or newest 200 reports per bus. It returns the latest consecutive
+run whose buckets each meet the threshold. A below-threshold/missing bucket
+ends a run. It never bridges a quiet gap or substitutes an all-time/24-hour
+report page when there is no match. Live latest evidence remains independent.
+A run longer than 31 days is explicitly clamped to its **last 31 days**, with
+the original run start and a UI notice retained. The inclusive API end is one
+millisecond before the next bucket boundary, or the snapshot time when the
+last bucket is still ongoing. An ongoing last bucket is labelled partial;
+its future remainder is unavailable. A lone observation exactly at the bucket
+start gets the smallest ordered request (one millisecond); this does not
+create movement evidence in that following millisecond.
+
+### The two clock bases and frozen editing
+
+The **custom/report strip** counts by logical report `first_received_at` over
+retained history, including outside the draft. Its domain can expand to older
+selected activity as well as all observed contact landmarks. Those landmarks
+remain contact evidence only, including unchecked buses.
+
+The **playback strip** counts by corrected GPS time of reports received within
+the applied receive window, additionally clipped to that window's GPS bounds
+as the existing replay contract requires. Explicit all-time replay removes
+those bounds. The existing per-terminal `gps_utc_offsets` is applied before
+counting; no stored timestamps change. An old buffered GPS report can color
+the received strip without coloring the same instant on the GPS strip.
+Counts inspect complete relevant retained reports even when the displayed route
+is only its separate newest-200-per-bus sample. The visible strip follows the
+sampled replay axis and active trim; it does not invent missing route points.
+
+Gray is 0, blue 1, green 2, purple 3, and orange 4+; the tooltip and accessible
+text always give the **exact** count. Each strip is keyboard-focusable:
+arrows inspect ten minutes, Page keys one hour, Home/End the displayed bounds.
+Pointer/touch inspection does not change either native report handle. The
+precise IST fields, native handles, Apply/Fit, playback reset/trim and viewport
+contracts remain. Selected-region outlines do not hide colored bins.
+
+Contact polls omit activity aggregation and cannot replace the frozen report
+period, replay or activity. Paging pins the resolved receive bounds and keeps
+the loaded activity rather than resolving again. Update history, a new preset,
+or a selection change explicitly refreshes/resolves history. Changing replay
+to all-time refreshes its activity while preserving a resolved report period.
+Custom domain, dates and activity stay fixed while editing, including polls
+and history updates; **Update history then reopen Custom** to use newer activity.
+Changing selection makes an old custom activity snapshot unavailable until
+reopened, so old selected counts cannot masquerade as the new subset.
+
+### Opt-in API and coverage
+
+`GET /api/dashboard?activity=1` adds an `activity` object; omission preserves
+the former response shape and avoids these scans. Add `active_min=1|2|3` to
+resolve a latest run before loading reports. It requires `activity=1`, default
+`scope=window`, no explicit `from`/`to`, and no pagination cursor.
+
+Examples (all values here are safe query controls, not credentials):
+
+```text
+/api/dashboard?fleet=all&playback=window&activity=1&active_min=3&limit=1
+/api/dashboard?scope=all&playback=all&activity=1&limit=1
+/api/dashboard?fleet=all&playback=window&activity=1&active_min=1&selection=none
+```
+
+Optional `selection=none` explicitly excludes selected fields and activity
+without hiding `fleet=all` inventory. It cannot be combined with terminal IDs.
+Otherwise omitted IDs still mean all; repeated `terminal_id` selects a subset.
+Activity, like replay, accepts at most 50 selected buses.
+
+`activity` contains:
+
+- `as_of`, `bucket_seconds: 600`, a movement-basis description;
+- `receive` and `playback` series, each with `clock`, `from` (earliest eligible
+  timestamp/domain hint), `to`, `coverage_from`, `coverage_to`, `truncated`,
+  and chronological sparse `bins: [[UTC_bucket_start, distinct_bus_count], ...]`;
+- `resolved`, null for an ordinary bounded/all-time query, otherwise
+  `minimum_buses`, `matched`, `from`, inclusive `to`, `end_exclusive`,
+  `run_from`, `clamped`, and `partial_last_bucket` for a matching run.
+
+Zero bins are omitted. An omitted bin is known zero only within coverage.
+Null `coverage_from` means a complete retained-history scan with no lower
+coverage cutoff, not proof the bus existed before its first report.
+Each series returns at most 20,000 **nonzero** bins. If output is truncated,
+`coverage_from` is the oldest returned bucket; earlier time is **unavailable**,
+not zero. The latest-run resolver still uses the complete scan before this
+output cap. Future portions beyond `coverage_to` are also unavailable.
+No terminal IDs, coordinates, raw/parsed values or private fields occur inside
+the new activity object.
+
+No match returns `filters.scope="empty"` with null bounds, zero selected
+history counts, empty report rows, and empty windowed replay. A client can pin
+this result with `scope=empty` for subsequent contact/page requests, without
+re-running the search. An explicitly chosen `playback=all` still overrides the
+empty report period for replay only; it never fabricates report-table rows.
+The browser requires the requested activity shape and displays a clear error
+if absent, rather than silently loading 24 hours from an old server/mock.
+
+Implementation evidence in this source: `dashboard.py:59-68` (opt-in validation),
+`dashboard.py:114-155` (resolution before independent history reads),
+`dashboard.py:242-326` (movement, sparse coverage and consecutive-run rules);
+`dashboard.js:243-313` (cached real-time gradient and exact accessible counts),
+`dashboard.js:816-954` (request/freeze/default handling). Tests and migration
+details are in [the regression guide](dashboard-ui-test-migration.md#activity-default-migration).
 
 ## TLS modes and rotation
 
