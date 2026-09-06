@@ -835,6 +835,11 @@ Implementation evidence in this source: `dashboard.py:59-68` (opt-in validation)
 `dashboard.js:816-954` (request/freeze/default handling). Tests and migration
 details are in [the regression guide](dashboard-ui-test-migration.md#activity-default-migration).
 
+Pinned deployed sources:
+[`dashboard.py:242-325`](https://github.com/kwatra/obu-jtt808/blob/ddbae457434274a276908cc3db85f7e69fc5ea74/jtt808_server/dashboard.py#L242-L325),
+[`ActivityStrip:243-313`](https://github.com/kwatra/obu-jtt808/blob/ddbae457434274a276908cc3db85f7e69fc5ea74/jtt808_server/dashboard_assets/dashboard.js#L243-L313),
+and [`request/accept:816-954`](https://github.com/kwatra/obu-jtt808/blob/ddbae457434274a276908cc3db85f7e69fc5ea74/jtt808_server/dashboard_assets/dashboard.js#L816-L954).
+
 ## TLS modes and rotation
 
 With `JTT808_TLS_CLIENT_AUTH=none`, the OBU validates the server certificate if

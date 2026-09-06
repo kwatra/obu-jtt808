@@ -9,25 +9,28 @@ They are not current instructions. The canonical repository is
 <https://github.com/kwatra/obu-jtt808>; read `AGENTS.md` and its mandatory
 document sequence before changing or deploying anything.
 
-The operator requested a custom report-window slider with bus last-seen
-landmarks and deployment on 6 September 2026. The current
+The operator requested ten-minute activity colors on both timelines,
+latest-active report presets and a three-bus default on 6 September 2026. The current
 [operator guide](../README.md#dashboard-operator-guide) and
 [server reference](server.md#operator-dashboard) describe the implemented
 behavior without the sequence of obsolete defaults.
 
-The slider is now published and deployed from
-[`580a41ed98264692254385c9705ae5e0196df43c`](https://github.com/kwatra/obu-jtt808/commit/580a41ed98264692254385c9705ae5e0196df43c).
-Choose Custom IST range for one track with independent start/end handles and
-received-contact landmarks for all observed buses. Exact IST inputs and
-landmark Start/End buttons share the draft; Apply/Fit submits it. Unchecked
-buses remain muted landmarks only, and contact polling does not move the
-draft bounds or rescale the track. See the
-[custom-window contract](server.md#custom-receive-time-track).
+Activity timelines and presets are now published and deployed from
+[`ddbae457434274a276908cc3db85f7e69fc5ea74`](https://github.com/kwatra/obu-jtt808/commit/ddbae457434274a276908cc3db85f7e69fc5ea74).
+The browser defaults to **Last active >3bus**, meaning at least three selected
+buses with qualifying movement reports per ten-minute receive bucket. The
+one/two/three-bus presets resolve the latest consecutive qualifying run, not
+the latest bounded page. No match is explicit empty history, not a fallback.
+Custom/report colors use receive time; playback colors use corrected GPS time.
+Gray is zero, blue one, green two, purple three and orange four or more;
+exact counts remain accessible. See the
+[activity contract](server.md#ten-minute-movement-activity-and-last-active-presets).
 
-All nine source/doc/test files were read back byte-for-byte from `main`.
-The release manifest records `dashboard_custom_report_window_slider_overlay`;
-only dashboard HTML, CSS and JavaScript changed in the runtime. Backend,
-protocol, vendor files, configuration and deployment source remain unchanged.
+All 18 source/doc/test files were read back byte-for-byte from `main`.
+The release manifest records `dashboard_activity_timeline_and_presets_overlay`;
+only `dashboard.py` and the three dashboard HTML/CSS/JS assets changed in the
+runtime. Other backend modules, ingest, storage/schema, protocol, vendor files,
+configuration and deployment source remain unchanged.
 
 ### Last finalized deployment
 
@@ -38,15 +41,16 @@ an authorized update.
 
 | Item | Last confirmed value |
 |---|---|
-| Source commit | `580a41ed98264692254385c9705ae5e0196df43c` |
-| Finalized UTC / IST | `2026-09-06T11:55:02Z` / 17:25:02 IST |
-| Active release | `/opt/obu-jtt808/releases/live-580a41ed98264692254385c9705ae5e0196df43c-20260906T115156Z` |
-| Manifest SHA-256 | `4d23b2d36d02b13eff4dc3ef8f537e96c370704a3c48025b34be9edfccbdf7fc` |
-| Previous release / rollback target | `/opt/obu-jtt808/releases/live-ade5c6d746effff1ac421b5df2c4fa913b3e1fb3-20260906T112415Z` |
-| Encrypted backup / rollback directory | `/var/backups/obu-jtt808/live-dashboard-580a41ed9826-20260906T115156Z` |
-| Served JavaScript SHA-256 | `3754facd234c88df1a31e9dfb8d009197d8d86b538485b89a0f23e3e38d3cadc` |
-| Served HTML SHA-256 | `36a6cfe765c915dc63d10fcba76fae227a7c2c9de5fd99d88e42e439abb7217a` |
-| Served CSS SHA-256 | `b22b02c2a6b1a7886ccd6e8883792b11e17d545f449fcdedb9f7c6ff6dada759` |
+| Source commit | `ddbae457434274a276908cc3db85f7e69fc5ea74` |
+| Finalized UTC / IST | `2026-09-06T16:41:54Z` / 22:11:54 IST |
+| Active release | `/opt/obu-jtt808/releases/live-ddbae457434274a276908cc3db85f7e69fc5ea74-20260906T163834Z` |
+| Manifest SHA-256 | `c25b22b782a6823415ef957de231f5daee9851ea7e533cac604067c84376549f` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-580a41ed98264692254385c9705ae5e0196df43c-20260906T115156Z` |
+| Encrypted backup / rollback directory | `/var/backups/obu-jtt808/live-dashboard-ddbae4574342-20260906T163834Z` |
+| Dashboard API SHA-256 | `76fd96aa59a04bd5664c1cc4ccbec5bed036f2aa7714955fd68d44159931d2bf` |
+| Served JavaScript SHA-256 | `c9c64c3343101b3d8d1562847b7c5d546c164552f110dd9d032aefd21541eec2` |
+| Served HTML SHA-256 | `789d72adb2e760d9bbd93c564229430f0c2180dae114af3f1cd56b0f8a1628d1` |
+| Served CSS SHA-256 | `2b67cc56c66be170b7d98e3397e1a952dcee08151124136a32a3a6a7e50b628e` |
 
 The inherited `/etc/obu-jtt808/deployed-commit` is an annotated overlay marker,
 not the current dashboard source SHA. Its preserved SHA-256 is
@@ -75,9 +79,13 @@ the AWS identity and the complete firewall before any authorized change.
 
 ### Evidence and limitations
 
-The last deployment's default 24-hour playback query returned no reports or
-eligible GPS observations, for the inclusive receive bounds
-`2026-09-05T11:55:00.684Z` through `2026-09-06T11:55:00.684Z`.
+The deployed three-bus default resolved to
+`2026-09-05T07:30:00.000Z` through `2026-09-05T07:49:59.999Z`
+(5 September, 13:00:00 through 13:19:59.999 IST), with 120 logical location
+reports in that receive window. The complete selected scan returned 69
+nonzero receive buckets; windowed playback returned two nonzero GPS buckets.
+The run was not clamped or partial. Explicit empty selection was also confirmed
+without hiding the seven observed-bus inventory entries.
 No traffic arrived during its 120-second
 post-restart observation: **physical ingest continuity remains unverified**,
 not failed or proven healthy. No cause for bus silence was inferred.
@@ -96,18 +104,22 @@ Leaflet cases, controller stubs and historical CDP uncertainty. The optional
 807-frame capture test requires the operator's sanitized dataset; absence is
 a skip, not evidence of capture coverage.
 
-The slider change was validated with
-`python -m unittest discover -s tests -v`: **112 tests run, 111 passed, one
-expected capture skip**, in 45.781 seconds. All three real Chromium harnesses ran.
-The eight new slider cases cover contact semantics, exact dates, ordered
-handles, preset initialization, polling, the 31-day bound and Apply behavior.
-Existing test cases and the 27 broad/23 focused geometry assertions were unchanged.
+The activity change was validated with
+`python -m unittest discover -s tests -v`: **121 tests run, 120 passed, one
+expected capture skip**, in 55.283 seconds. All four real Chromium harnesses ran.
+New coverage includes the actual dashboard API over synthetic SQLite, real
+default startup, distinct movement counts, both clock bases, color/alignment
+checks, latest runs/no match, old history, selection, output coverage and frozen
+polling. Existing temporal fixtures now explicitly select their original
+24-hour preset; only the intended default assertion changed. All existing
+methods, 27 broad/23 focused geometry cases and tolerances were retained.
 
-The rollout also exercised downloaded served static assets against both the
-committed broad real-Leaflet harness and the new native slider harness:
-27 viewport cases plus eight desktop/mobile mouse/touch/keyboard checks,
-zero browser errors and at most one concurrent dashboard request. This was
-not a browser test against live vehicle payloads. VM readiness and authenticated
+The rollout exercised downloaded served assets against the broad real-Leaflet
+harness, eight native slider checks and the new activity-controller harness:
+zero browser errors and at most one concurrent dashboard request. These used
+synthetic data, not live vehicle payloads. The deployed API's actual activity
+resolution/empty-selection checks ran on the VM and exported only safe
+counts/timestamps. VM readiness and authenticated
 HTTPS were confirmed; the rollback timer was disarmed on finalization, the
 complete original firewall was read back after closing temporary SSH, and
 the SSH restoration watchdog exited after retirement.
@@ -149,6 +161,30 @@ Statements such as "current", "latest" and "now" below apply only to the date
 and source recorded in that entry. For the current release and behavior use
 [Current state](#current-state) above. Original observations, hashes, failed
 attempts and limitations are retained rather than rewritten as later evidence.
+
+## Custom report-window slider checkpoint, 6 September 2026
+
+Source `580a41ed98264692254385c9705ae5e0196df43c` added independent native
+start/end handles and last-received-contact landmarks, with synchronized
+millisecond IST inputs, frozen drafts and exact landmark Start/End buttons.
+Only three frontend assets changed in the runtime; nine source/doc/test files
+were read back from `main`. Checkpoint
+`fee86fba878446c02390a46954a1cba3c4d430ec` recorded the completed deployment.
+Finalization was `2026-09-06T11:55:02Z` (17:25:02 IST), release
+`/opt/obu-jtt808/releases/live-580a41ed98264692254385c9705ae5e0196df43c-20260906T115156Z`,
+manifest SHA-256
+`4d23b2d36d02b13eff4dc3ef8f537e96c370704a3c48025b34be9edfccbdf7fc`.
+Encrypted backup/rollback evidence was under
+`/var/backups/obu-jtt808/live-dashboard-580a41ed9826-20260906T115156Z`;
+the rollback target was the preceding `ade5c6d` release recorded below.
+
+The full suite ran 112 tests in 45.781 seconds: 111 passed and the optional
+capture skipped. All three then-existing real Chromium harnesses ran;
+served assets passed the 27 broad viewport cases and eight native slider
+checks. Original firewall restoration, temporary SSH closure and timer
+retirement were confirmed. No traffic arrived during the 120-second
+observation; the then-default 24-hour query returned no reports, and physical
+ingest continuity remained unverified.
 
 ## Documentation maintenance checkpoint, 6 September 2026
 
