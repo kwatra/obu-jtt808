@@ -346,6 +346,22 @@ async function selectBus(id) {
     "all-retained replay still contains the older bus");
   const periodFit = await fitMatches("24h zoom excludes a distant 48h replay bus", "window");
   sameView(periodFit.actual, baseline.actual, "out-of-period replay cannot widen the fitted viewport");
+  await change("history-window", "all");
+  await settled();
+  assert.equal(await evaluate("operatorConsole.history.filters.scope"), "all",
+    "a period preset applies without another Apply click");
+  const allPeriod = await fitMatches("all-time preset includes the older bus without an Apply click");
+  assert.equal(allPeriod.points.length, 9);
+  await change("replay-start", 1, "input");
+  assert.equal(await evaluate(`operatorConsole.scene.markers.get(${JSON.stringify(ids[2])}).kind`), "outside-range");
+  const noReferenceFit = await fitMatches("trim excludes distant reference even in an all-time report window");
+  assert.equal(noReferenceFit.points.length, 8);
+  sameView(noReferenceFit.actual, baseline.actual, "outside-range reference never widens the fit");
+  await change("history-window", "24");
+  await settled();
+  const presetFit = await fitMatches("24h preset fits only its tracks without an Apply click", "window");
+  sameView(presetFit.actual, baseline.actual, "new preset immediately replaces the old all-time fit");
+  await click("mode-live");
   oldReplayOutlier = false;
   await applyWindow("24");
   assert.equal((await markers()).length, 2);

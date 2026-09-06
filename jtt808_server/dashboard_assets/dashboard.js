@@ -402,6 +402,7 @@ class OperatorConsole {
     this.revision = 0;
     this.pending = false;
     this.wantHistory = true;
+    this.historyInspectionRevision = 0;
     this.clock = null;
     this.failed = false;
     this.cards = new Map();
@@ -449,10 +450,6 @@ class OperatorConsole {
       const gps = stamp(point.gps_time);
       if (!trimmed || (gps >= this.replay.times[this.replay.start] && gps <= this.replay.times[this.replay.end])) points.push(point);
     }
-    const represented = new Set(points.map(point => point.terminal_id));
-    for (const position of this.playbackPositions()) {
-      if (position.kind !== "latest-only" && !represented.has(position.terminal_id)) points.push(position.observation);
-    }
     const filter = this.history?.filters || {};
     const from = stamp(filter.from), to = stamp(filter.to);
     const unique = new Map();
@@ -477,7 +474,11 @@ class OperatorConsole {
     click("sync-now", () => this.request());
     click("retry-request", () => this.request({history: this.wantHistory}));
     el("auto-sync").addEventListener("change", () => this.syncStatus());
-    el("history-window").addEventListener("change", () => { el("custom-window").hidden = el("history-window").value !== "custom"; });
+    el("history-window").addEventListener("change", () => {
+      const custom = el("history-window").value === "custom";
+      el("custom-window").hidden = !custom;
+      if (!custom) this.applyHistory();
+    });
     el("replay-window").addEventListener("change", () => {
       this.replayScope = el("replay-window").value;
       this.request({history: true});
@@ -493,7 +494,17 @@ class OperatorConsole {
     click("history-newer", () => { if (this.page && !this.busy) { this.page -= 1; this.request({history: true}); } });
     click("mode-live", () => this.chooseMode("live"));
     click("mode-playback", () => this.chooseMode("playback"));
-    click("fit-view", () => this.fitRange());
+    click("fit-view", () => {
+      const period = el("history-window").value;
+      if (period !== this.query.window || (period === "custom"
+        && (el("history-from").value !== this.query.from || el("history-to").value !== this.query.to))) {
+        this.applyHistory();
+      } else if (this.wantHistory) {
+        this.request({history: true});
+      } else {
+        this.fitRange();
+      }
+    });
     click("replay-play", () => this.togglePlay());
     click("replay-reset", () => {
       if (!this.replay) return;
@@ -571,7 +582,10 @@ class OperatorConsole {
     this.request({history: true});
   }
   request({history = false} = {}) {
-    if (history) { this.revision += 1; this.wantHistory = true; this.pending = true; this.pause(); }
+    if (history) {
+      this.revision += 1; this.wantHistory = true; this.pending = true; this.pause();
+      this.historyInspectionRevision = this.scene.inspectionRevision;
+    }
     if (this.busy) return this.flight;
     this.busy = true;
     this.flight = this.drain();
@@ -581,7 +595,7 @@ class OperatorConsole {
     do {
       this.pending = false;
       const revision = this.revision;
-      const inspectionRevision = this.scene.inspectionRevision;
+      const inspectionRevision = this.wantHistory ? this.historyInspectionRevision : this.scene.inspectionRevision;
       this.syncStatus();
       try {
         const params = this.parameters();

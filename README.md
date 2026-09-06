@@ -327,3 +327,13 @@ contact refreshes preserve the checkbox node and keyboard focus. Reduced-motion
 preferences disable the slides. Unselected buses continue to receive current
 contact updates through the opt-in `fleet=all` API inventory; they are excluded
 from map/replay fitting and selected report/event results, not from the list.
+
+### Period controls and fitting
+
+Choosing a preset Report window applies it immediately. **Fit selected range**
+also applies edited custom IST dates before fitting, rather than using the
+previous window. Invalid dates remain an explicit error. Fit anchors never
+include reference markers outside a trimmed playback range, even when those
+reports arrived inside the report window. References can remain visible without
+changing the fitted extent. If no usable tracks fall in the chosen period,
+the neutral view is intentional; old bus positions do not substitute for them.
