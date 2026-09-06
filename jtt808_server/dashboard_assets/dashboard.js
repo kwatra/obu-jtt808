@@ -13,11 +13,29 @@ const formatIST = value => {
     hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
   }).format(ms)} IST` : UNKNOWN;
 };
-const inputIST = ms => new Date(ms + 330 * 60000).toISOString().slice(0, 19);
+const inputIST = ms => new Date(ms + 330 * 60000).toISOString().slice(0, -1).replace(/\.000$/, "");
 function parseIST(value) {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value || "")) return NaN;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?$/.test(value || "")) return NaN;
   const ms = Date.parse(`${value}+05:30`);
-  return Number.isFinite(ms) && inputIST(ms) === (value.length === 16 ? `${value}:00` : value) ? ms : NaN;
+  const normalized = (value.length === 16 ? `${value}:00` : value)
+    .replace(/\.(\d+)$/, (_, fraction) => `.${fraction.padEnd(3, "0")}`).replace(/\.000$/, "");
+  return Number.isFinite(ms) && inputIST(ms) === normalized ? ms : NaN;
+}
+function reportWindowError(start, end) {
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return "Choose both From and To dates and times in IST.";
+  if (start >= end) return "From must be earlier than To.";
+  if (end - start > 31 * DAY) return "Choose 31 days or less, or browse All retained / paginated.";
+  return "";
+}
+function contactLandmarks(buses, now) {
+  return buses.map(bus => {
+    const raw = bus.last_ping?.received_at;
+    const parts = typeof raw === "string" && raw.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/);
+    const time = parts && Number.isFinite(parseIST(parts[1] + (parts[2] || "").slice(0, 4))) ? stamp(raw) : NaN;
+    const reason = !raw ? "No contact timestamp" : !Number.isFinite(time) ? "Invalid contact timestamp"
+      : !Number.isFinite(now) ? "Server time unavailable" : time > now ? "Future contact timestamp / not plotted" : "";
+    return {terminal_id: bus.terminal_id, time: reason ? NaN : time, reason};
+  });
 }
 function recentContact(ping, now) {
   const elapsed = now - stamp(ping?.received_at);
@@ -217,6 +235,152 @@ function disclosure(title, content) {
   body.append(content);
   details.append(body);
   return details;
+}
+
+class CustomReportWindow {
+  constructor(owner) {
+    this.owner = owner;
+    this.domain = null;
+    this.contacts = [];
+    for (const id of ["history-from", "history-to"]) {
+      el(id).addEventListener("input", () => this.syncDates());
+      el(id).addEventListener("change", () => this.syncDates());
+    }
+    for (const [id, side] of [["report-range-start", "from"], ["report-range-end", "to"]]) {
+      el(id).addEventListener("input", () => this.move(side, Number(el(id).value)));
+      el(id).addEventListener("keydown", event => {
+        const steps = {ArrowLeft: -60000, ArrowDown: -60000, ArrowRight: 60000, ArrowUp: 60000,
+          PageDown: -HOUR, PageUp: HOUR};
+        if (!this.domain || !(event.key in steps || event.key === "Home" || event.key === "End")) return;
+        event.preventDefault();
+        const value = event.key === "Home" ? this.domain.min : event.key === "End" ? this.domain.max
+          : Number(el(id).value) + steps[event.key];
+        this.move(side, value);
+      });
+    }
+    if (typeof ResizeObserver !== "undefined") {
+      this.resize = new ResizeObserver(() => { if (this.domain) this.renderLandmarks(); });
+      this.resize.observe(el("report-range-marks"));
+    }
+  }
+  open() {
+    const owner = this.owner, now = owner.now();
+    const end = Number.isFinite(now) ? Math.trunc(now) : Date.now();
+    let from = end - DAY, to = end;
+    if (owner.query.window === "custom") {
+      from = parseIST(owner.query.from); to = parseIST(owner.query.to);
+    } else if (owner.query.window !== "all") {
+      const filters = !owner.wantHistory && owner.history?.filters;
+      from = filters && Number.isFinite(stamp(filters.from)) ? stamp(filters.from) : end - Number(owner.query.window) * HOUR;
+      to = filters && Number.isFinite(stamp(filters.to)) ? stamp(filters.to) : end;
+    }
+    const contactSnapshot = stamp(owner.data?.generated_at);
+    this.contacts = contactLandmarks(owner.observedBuses(), contactSnapshot);
+    const times = [from, to, end, ...this.contacts.map(contact => contact.time)].filter(Number.isFinite);
+    this.domain = {min: Math.min(...times), max: Math.max(...times)};
+    el("history-from").value = inputIST(from);
+    el("history-to").value = inputIST(to);
+    put("report-range-asof", `Last contact received, not GPS / landmarks frozen at ${formatIST(contactSnapshot)}. Reopen Custom to refresh. Unchecked buses are landmarks only.`);
+    this.syncDates();
+    this.renderLandmarks();
+  }
+  syncDates() {
+    if (!this.domain || el("history-window").value !== "custom") return;
+    const from = parseIST(el("history-from").value), to = parseIST(el("history-to").value);
+    const values = [from, to].filter(Number.isFinite);
+    const min = Math.min(this.domain.min, ...values), max = Math.max(this.domain.max, ...values);
+    const expanded = min !== this.domain.min || max !== this.domain.max;
+    this.domain = {min, max};
+    for (const [id, time, label] of [["report-range-start", from, "Start"], ["report-range-end", to, "End"]]) {
+      const input = el(id);
+      input.min = String(min); input.max = String(max);
+      input.disabled = !Number.isFinite(from) || !Number.isFinite(to);
+      if (Number.isFinite(time)) input.value = String(time);
+      input.setAttribute("aria-valuetext", `${label}: ${Number.isFinite(time) ? `${inputIST(time).replace("T", " ")} IST` : UNKNOWN}`);
+    }
+    const pct = time => `${100 * (time - min) / (max - min)}%`;
+    const valid = Number.isFinite(from) && Number.isFinite(to) && from <= to;
+    el("report-range-fill").hidden = !valid;
+    if (valid) {
+      el("report-range-fill").style.left = pct(from);
+      el("report-range-fill").style.width = `${100 * (to - from) / (max - min)}%`;
+    }
+    put("report-range-first", formatIST(min)); put("report-range-last", formatIST(max));
+    const error = reportWindowError(from, to);
+    put("report-range-status", error || "Draft range / Apply or Fit to load. Landmark Start/End buttons copy the exact contact time.");
+    el("report-range-status").classList.toggle("invalid", Boolean(error));
+    if (expanded) this.renderLandmarks();
+  }
+  move(side, value) {
+    if (!this.domain) return;
+    const other = parseIST(el(side === "from" ? "history-to" : "history-from").value);
+    if (!Number.isFinite(value) || !Number.isFinite(other)) return;
+    const bounded = Math.max(this.domain.min, Math.min(this.domain.max, Math.round(value)));
+    // Only the moved handle changes. Equal bounds are visible and fail the existing validation.
+    const time = side === "from" ? Math.min(bounded, other) : Math.max(bounded, other);
+    el(side === "from" ? "history-from" : "history-to").value = inputIST(time);
+    this.syncDates();
+  }
+  renderLandmarks() {
+    if (!this.domain || el("history-window").value !== "custom") return;
+    const {min, max} = this.domain, owner = this.owner;
+    const width = el("report-range-marks").getBoundingClientRect().width || 260;
+    const gap = (max - min) * 32 / width;
+    const groups = [];
+    for (const contact of this.contacts.filter(item => Number.isFinite(item.time)).sort((a, b) => a.time - b.time)) {
+      const last = groups.at(-1);
+      if (last && contact.time - last.at(-1).time < gap) last.push(contact);
+      else groups.push([contact]);
+    }
+    const keys = new Map(), marks = [];
+    groups.forEach((group, index) => {
+      const key = String(index + 1);
+      const mark = element("span", "contact-mark", key);
+      const time = (group[0].time + group.at(-1).time) / 2;
+      mark.style.left = `${100 * (time - min) / (max - min)}%`;
+      mark.tabIndex = 0;
+      mark.title = group.map(contact => `${owner.label(contact.terminal_id)}: ${inputIST(contact.time)} IST${owner.isSelected(contact.terminal_id) ? "" : " / unchecked"}`).join("\n");
+      mark.setAttribute("aria-label", `Landmark ${key}: ${mark.title}`);
+      mark.classList.toggle("is-unselected", group.every(contact => !owner.isSelected(contact.terminal_id)));
+      group.forEach(contact => {
+        keys.set(contact.terminal_id, key);
+        const tick = element("span", "contact-tick");
+        tick.style.left = `${100 * (contact.time - min) / (max - min)}%`;
+        tick.title = `${owner.label(contact.terminal_id)}: ${inputIST(contact.time)} IST / last contact received`;
+        tick.classList.toggle("is-unselected", !owner.isSelected(contact.terminal_id));
+        marks.push(tick);
+      });
+      marks.push(mark);
+    });
+    el("report-range-marks").replaceChildren(...marks);
+    const legend = this.contacts.map(contact => {
+      const row = element("div", "contact-landmark");
+      row.setAttribute("role", "listitem");
+      row.dataset.contactTerminal = contact.terminal_id;
+      const selected = owner.isSelected(contact.terminal_id);
+      row.classList.toggle("is-unselected", !selected);
+      const description = element("span", "landmark-description");
+      description.append(element("strong", "", `${keys.get(contact.terminal_id) || "—"} / ${owner.label(contact.terminal_id)}${selected ? "" : " / unchecked"}`),
+        element("small", "", contact.reason || `${inputIST(contact.time).replace("T", " ")} IST`));
+      row.append(description);
+      if (Number.isFinite(contact.time)) {
+        for (const [side, text] of [["from", "Start"], ["to", "End"]]) {
+          const button = element("button", "outline", text);
+          button.type = "button";
+          button.setAttribute("aria-label", `Set range ${text.toLowerCase()} to ${owner.label(contact.terminal_id)} last contact`);
+          button.title = `${inputIST(contact.time)} IST / received, not GPS`;
+          button.addEventListener("click", () => {
+            el(side === "from" ? "history-from" : "history-to").value = inputIST(contact.time);
+            this.syncDates();
+          });
+          row.append(button);
+        }
+      }
+      return row;
+    });
+    el("report-range-legend").replaceChildren(...legend);
+    if (!legend.length) el("report-range-legend").append(element("p", "micro", "No observed bus contacts in this snapshot."));
+  }
 }
 
 class MapScene {
@@ -468,6 +632,7 @@ class OperatorConsole {
   }
   start() {
     this.scene = new MapScene(this);
+    this.customWindow = new CustomReportWindow(this);
     window.matchMedia?.("(prefers-reduced-motion: reduce)").addEventListener("change", event => {
       if (event.matches) this.stopCardMotion();
     });
@@ -481,7 +646,8 @@ class OperatorConsole {
     el("history-window").addEventListener("change", () => {
       const custom = el("history-window").value === "custom";
       el("custom-window").hidden = !custom;
-      if (!custom) this.applyHistory();
+      if (custom) this.customWindow.open();
+      else this.applyHistory();
     });
     el("replay-window").addEventListener("change", () => {
       this.replayScope = el("replay-window").value;
@@ -566,9 +732,8 @@ class OperatorConsole {
     else {
       const end = this.pageWindow ? stamp(this.pageWindow.to) : this.query.window === "custom" ? parseIST(this.query.to) : Number.isFinite(this.now()) ? this.now() : Date.now();
       const start = this.pageWindow ? stamp(this.pageWindow.from) : this.query.window === "custom" ? parseIST(this.query.from) : end - Number(this.query.window) * HOUR;
-      if (!Number.isFinite(start) || !Number.isFinite(end)) throw new Error("Choose both From and To dates and times in IST.");
-      if (start >= end) throw new Error("From must be earlier than To.");
-      if (end - start > 31 * DAY) throw new Error("Choose 31 days or less, or browse All retained / paginated.");
+      const error = reportWindowError(start, end);
+      if (error) throw new Error(error);
       params.set("from", new Date(start).toISOString()); params.set("to", new Date(end).toISOString());
     }
     // Let the server choose its configured safe page size rather than assuming a 500-row ceiling.
@@ -675,6 +840,7 @@ class OperatorConsole {
       this.scene.drawHistory();
     }
     this.renderFleet();
+    this.customWindow?.renderLandmarks();
     this.scene.renderPositions();
   }
   renderFleet() {
@@ -922,6 +1088,7 @@ class OperatorConsole {
     if (this.data) {
       if (this.noneSelected) this.accept(this.emptySnapshot(this.data), true);
       this.renderFleet();
+      this.customWindow?.renderLandmarks();
       if (this.history) this.renderHistory();
       this.renderTimeline();
       this.scene.drawHistory();

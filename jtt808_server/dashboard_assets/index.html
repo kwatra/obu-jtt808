@@ -42,7 +42,23 @@
         <form id="history-form" class="history-toolbar">
           <label>Report window<select id="history-window"><option value="0.25">Last 15 minutes</option><option value="1">Last hour</option><option value="6">Last 6 hours</option><option value="24" selected>Last 24 hours</option><option value="168">Last 7 days</option><option value="720">Last 30 days</option><option value="all">All retained / paginated</option><option value="custom">Custom IST range</option></select></label>
           <label>Replay history<select id="replay-window"><option value="window" selected>Use report window</option><option value="all">All retained / overrides period</option></select></label>
-          <div id="custom-window" class="custom-window" hidden><label>From / IST<input id="history-from" type="datetime-local" step="1"></label><label>To / IST<input id="history-to" type="datetime-local" step="1"></label></div>
+          <div id="custom-window" class="custom-window" hidden>
+            <div class="custom-dates"><label>From / IST<input id="history-from" type="datetime-local" step="0.001"></label><label>To / IST<input id="history-to" type="datetime-local" step="0.001"></label></div>
+            <fieldset class="report-range">
+              <legend>Custom receive-time range</legend>
+              <p id="report-range-help" class="micro">One track: start handle above, end handle below. Arrow keys: 1 minute; Page keys: 1 hour; Home/End: track bounds. Nearby contacts share a numbered label; exact times are below. Apply or Fit to load; dragging does not send requests.</p>
+              <div id="report-range-track" class="report-range-track">
+                <div class="report-range-rail" aria-hidden="true"><div id="report-range-fill"></div></div>
+                <input id="report-range-start" class="report-range-start" type="range" min="0" max="1" step="1" value="0" aria-label="Custom range start / IST / upper handle" aria-describedby="report-range-help report-range-status" disabled>
+                <input id="report-range-end" class="report-range-end" type="range" min="0" max="1" step="1" value="1" aria-label="Custom range end / IST / lower handle" aria-describedby="report-range-help report-range-status" disabled>
+              </div>
+              <div id="report-range-marks" class="report-range-marks" aria-label="Last contact receive-time landmarks"></div>
+              <div class="report-range-bounds micro"><span id="report-range-first"></span><span id="report-range-last"></span></div>
+              <p id="report-range-status" class="micro" role="status"></p>
+              <p id="report-range-asof" class="micro"></p>
+              <div id="report-range-legend" class="report-range-legend" role="list" aria-label="Observed bus last contacts"></div>
+            </fieldset>
+          </div>
           <button id="apply-history" class="outline compact" type="submit">Apply</button>
           <button id="fit-view" class="quiet compact" type="button">Fit selected range</button>
         </form>

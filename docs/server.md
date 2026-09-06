@@ -323,6 +323,40 @@ Source evidence:
 [`period controls:468-507`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard_assets/dashboard.js#L468-L507),
 and [`request/snapshot handling:578-686`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard_assets/dashboard.js#L578-L686).
 
+### Custom receive-time track
+
+The custom report window adds two independently focusable native range inputs
+on one visual track: Start above and End below, so coincident handles remain
+pointer/touch reachable. It edits the same draft as the exact IST date inputs,
+at JavaScript millisecond precision. Arrow keys step one minute; Page keys step
+one hour; Home/End target track bounds. Dragging clamps only the moved handle
+at the other endpoint. Equal/reversed dates and spans exceeding 31 days retain
+the existing validation; Apply/Fit, not input events, requests history and
+resets an explicit all-time replay override.
+
+Landmarks read only `observed_buses[].last_ping.received_at`, independent of bus
+selection, GPS, acceptance and the report page. Valid timezone-qualified
+contacts no later than their server snapshot are plotted; missing/invalid/future
+values receive descriptive legend entries without invented marks. Individual
+ticks share numbered labels when close; exact IST times and per-contact
+Start/End buttons remain in a wrapping, scrollable legend. Unchecked entries
+are muted, and those buttons do not change bus selection.
+
+Opening Custom initializes the current applied receive bounds (or the newly
+chosen pending preset); All retained initializes a bounded 24-hour draft.
+Its domain covers valid older contacts, the endpoints and server time without
+a 24-hour/31-day display cap. Exact date edits can expand it. Domain and contact
+times freeze until Custom is reopened, including during contact polling and
+native dragging. Live cards continue updating independently. A broad domain is
+not evidence that GPS history exists, and never bypasses the 31-day API limit.
+
+Focused verification uses only new synthetic tests:
+`python -m unittest tests.test_dashboard_report_window -v`.
+The real Chromium case reuses installed Edge/Chrome and the existing CDP helper
+for desktop mouse, mobile-emulated touch, keyboard focus, overlapping handles,
+polling during drag and millisecond receive-bound application. It makes no
+external tile requests and is not physical-device, Safari or Firefox evidence.
+
 ### Shared fit and empty-period behavior
 
 Fit uses only selected buses' usable loaded track observations received within

@@ -266,6 +266,28 @@ positions, not positions at the playback clock. They create no invented route
 lines and may lie outside the fitted map. Unusable coordinates remain
 **unplaced**. Interpolated-marker inspection opens its source report.
 
+### Custom report-window handles
+
+Choose **Custom IST range** for one receive-time track with an upper Start
+handle and a lower End handle. Both remain reachable when their times coincide.
+Exact IST date inputs synchronize with the handles, including milliseconds;
+Arrow keys move one minute, Page keys one hour, and Home/End reach track bounds.
+**Apply** or **Fit selected range** loads the draft; dragging never fetches.
+
+Numbered marks and the scrollable legend identify every observed bus's last
+contact **receive time**, including unchecked buses (muted), not GPS time.
+Nearby contacts share a number, with individual ticks and exact legend times.
+Legend **Start/End** buttons copy that contact into the draft without selecting
+the bus. Missing, invalid or future contacts are labelled without a plotted time.
+Contact does not establish a location, authentication, or an active connection.
+
+Opening Custom uses the applied period (last 24 hours when coming from All
+retained). The track includes older contacts, selected bounds and server time;
+earlier exact inputs can expand it. The track and contact snapshot stay fixed
+while editing/polling; reopen Custom to refresh landmarks. A track can span
+more than 31 days, but the selected request still must be ordered and at most
+31 days. Invalid drafts show an error, never silently widen history.
+
 ### Fitting and empty periods
 
 Fit uses selected buses' usable loaded track observations received within the
