@@ -312,3 +312,18 @@ per-bus replay cap. Playback trimming remains effective within this period.
 Latest-only markers are not fit anchors; if the selected period contains no
 usable tracks, the map uses its neutral view instead of fitting old positions.
 Live and Playback share this reference, and contact polls do not replace it.
+
+### Inline bus-card selection
+
+Each observed-bus card now has its own checkbox. Checking or unchecking it
+immediately changes the map, replay, report and event selection. Unchecked
+cards remain available below checked cards, with the chosen sort key and
+direction applied independently inside both groups. **Select all** and
+**Deselect all** sit above the cards; there is no selection dialog or Apply step.
+
+Cards slide between positions over 320 milliseconds. A rapid reversal starts
+from the card's current painted position rather than jumping, and routine
+contact refreshes preserve the checkbox node and keyboard focus. Reduced-motion
+preferences disable the slides. Unselected buses continue to receive current
+contact updates through the opt-in `fleet=all` API inventory; they are excluded
+from map/replay fitting and selected report/event results, not from the list.

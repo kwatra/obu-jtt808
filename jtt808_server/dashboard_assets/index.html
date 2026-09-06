@@ -31,10 +31,11 @@
     </section>
     <div class="operations-layout">
       <aside class="fleet-panel" aria-labelledby="fleet-heading">
-        <div class="panel-heading"><div><p class="overline">CURRENT / ALL RETAINED TIME</p><h2 id="fleet-heading">Observed buses</h2></div><button id="selection-open" class="outline compact" type="button">Select buses</button></div>
+        <div class="panel-heading"><div><p class="overline">CURRENT / ALL RETAINED TIME</p><h2 id="fleet-heading">Observed buses</h2></div></div>
+        <div class="fleet-selection"><div class="selection-actions"><button id="selection-all" type="button" class="outline compact">Select all</button><button id="selection-none" type="button" class="outline compact">Deselect all</button></div><p id="selection-summary" class="micro" role="status">Loading bus selection...</p></div>
         <div class="sort-bar"><label>Sort<select id="fleet-sort"><option value="ping">Last contact</option><option value="bus">Bus number</option><option value="terminal">Terminal ID</option><option value="gps">GPS report time</option><option value="contact">Recent contact</option></select></label><label>Order<select id="fleet-order"><option value="desc">Descending</option><option value="asc">Ascending</option></select></label></div>
-        <div id="fleet-list" class="fleet-list" aria-label="Current reports by bus"><div class="empty">Loading retained terminal activity...</div></div>
-        <p class="panel-footnote">Bus numbers identify retained terminal IDs, including rejected-only identities. They are not an authorized fleet registry. Select a card to inspect its latest report.</p>
+        <div id="fleet-list" class="fleet-list" role="list" aria-label="Current reports by bus"><div class="empty">Loading retained terminal activity...</div></div>
+        <p class="panel-footnote">Checked buses appear first and filter maps, reports and events. Unchecked buses remain below for reselection. Bus numbers identify retained terminal IDs, including rejected-only identities, not an authorized fleet registry.</p>
       </aside>
       <section class="location-workspace" aria-labelledby="map-heading">
         <div class="map-topline"><div><p class="overline">LOCATION WORKSPACE</p><h2 id="map-heading">Latest reported positions</h2></div><div class="segmented" aria-label="Location mode"><button id="mode-live" aria-pressed="true" type="button">Live</button><button id="mode-playback" aria-pressed="false" type="button">Playback</button></div></div>
@@ -76,12 +77,6 @@
     </section>
     <footer class="page-footer"><span>Operational destination only. No regulatory / AIS 140 configuration controls.</span><button id="logs-open" type="button" class="quiet">Open sanitized ingestion events</button></footer>
   </main>
-  <dialog id="selection-dialog" aria-labelledby="selection-title">
-    <div class="dialog-heading"><div><p class="overline">WORKSPACE SCOPE</p><h2 id="selection-title">Choose observed buses</h2></div><button class="close-button" type="button" data-close="selection-dialog" aria-label="Close bus selection">Close</button></div>
-    <p>Apply the same selection to the bus list, maps, history and events. Select all includes new observed terminals. Deselect all shows no buses.</p>
-    <div class="selection-actions"><button id="selection-all" type="button" class="outline">Select all</button><button id="selection-none" type="button" class="outline">Deselect all</button></div><div id="selection-options" class="selection-options"></div>
-    <div class="dialog-footer"><span id="selection-draft-note"></span><button id="selection-apply" type="button">Apply selection</button></div>
-  </dialog>
   <dialog id="report-dialog" class="report-dialog" aria-labelledby="report-title">
     <div class="dialog-heading"><div><p class="overline" id="report-context">LATEST ACCEPTED REPORT</p><h2 id="report-title">Bus report</h2></div><button class="close-button" type="button" data-close="report-dialog" aria-label="Close bus report">Close</button></div>
     <div id="report-content"></div>

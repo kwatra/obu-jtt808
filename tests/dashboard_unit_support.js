@@ -203,6 +203,7 @@ function dashboardHarness(assets, now = Date.parse("2026-09-05T12:00:00Z")) {
         const result = await responder(request);
         const response = result && Object.hasOwn(result, "payload") ? result : {payload: result};
         const payload = structuredClone(response.payload);
+        if (!Object.hasOwn(payload, "observed_buses") && response.ok !== false) payload.observed_buses = payload.bus_status || [];
         if (request.url.searchParams.has("playback") && !Object.hasOwn(payload, "playback") && response.ok !== false) {
           payload.playback = {scope: request.url.searchParams.get("playback"), per_bus_limit: 200,
             locations: payload.locations || [], trails: payload.trails || [],

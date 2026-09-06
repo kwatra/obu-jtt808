@@ -48,6 +48,7 @@ main { max-width: 1600px; margin: auto; padding: 18px 28px 0; }
 .sync-toolbar { display: flex; justify-content: flex-end; margin-bottom: 14px; }
 .sync-tools { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 11px; color: var(--muted); }
 .selection-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.fleet-selection { padding: 0 20px 14px; display: grid; gap: 8px; }
 .sync-line { display: flex; align-items: center; gap: 13px; }
 .sync-line button { font-size: 12px; }
 .notice { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 18px; border-radius: 8px; margin: 12px 0; }
@@ -69,11 +70,17 @@ main { max-width: 1600px; margin: auto; padding: 18px 28px 0; }
 .sort-bar { display: grid; grid-template-columns: 1.1fr 1fr; gap: 8px; padding: 0 20px 17px; border-bottom: 1px solid var(--line); }
 .sort-bar label { font-size: 10px; color: var(--muted); }
 .sort-bar select { font-size: 11px; min-height: 34px; }
-.fleet-list { max-height: 650px; overflow: auto; padding: 8px; scrollbar-width: thin; }
+.fleet-list { max-height: 650px; overflow: auto; overflow-anchor: none; padding: 8px; scrollbar-width: thin; }
 .bus-card { display: block; text-align: left; width: 100%; border: 1px solid transparent; color: var(--ink); background: white; font-weight: 400; border-radius: 8px; padding: 16px 12px; margin: 1px 0; position: relative; }
 .bus-card + .bus-card { border-top-color: #e8ebeb; }
 .bus-card:hover:not(:disabled) { background: #f2f6f5; border-color: #b6d7d2; }
 .bus-card:focus-visible { outline-offset: -3px; }
+.bus-card.is-unselected { background: #f4f6f6; border-color: #e8ebeb; }
+.bus-select-label { display: flex; flex-direction: row; align-items: center; gap: 8px; min-height: 36px; margin-bottom: 6px; cursor: pointer; font-size: 11px; color: var(--muted); }
+.bus-select { width: 18px; height: 18px; flex: 0 0 auto; accent-color: var(--teal); }
+.bus-report { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; font-weight: 400; }
+.bus-report:hover:not(:disabled) { background: transparent; color: inherit; }
+.bus-report:focus-visible { outline-offset: 3px; }
 .bus-card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; gap: 8px; }
 .bus-name { font-size: 17px; font-weight: 650; display: inline-flex; align-items: center; gap: 8px; }
 .contact-dot { display: inline-block; width: 7px; height: 7px; background: #82909a; border-radius: 50%; box-shadow: 0 0 0 3px #f0f2f3; flex-shrink: 0; }
@@ -173,9 +180,6 @@ dialog::backdrop { background: #10253477; backdrop-filter: blur(3px); }
 dialog > p { font-size: 12px; color: var(--muted); margin-bottom: 18px; }
 .dialog-footer { display: flex; justify-content: space-between; align-items: center; gap: 15px; padding-top: 18px; margin-top: 15px; border-top: 1px solid var(--line); font-size: 12px; }
 .close-button { border: 1px solid var(--line); font-size: 12px; }
-.selection-options { margin-top: 14px; max-height: 45dvh; overflow: auto; }
-.selection-options label { display: flex; flex-direction: row; align-items: center; gap: 14px; padding: 15px 8px; border-bottom: 1px solid var(--line); font-size: 14px; }
-.selection-options small { display: block; color: var(--muted); font-weight: 400; font-family: Consolas, monospace; margin-top: 3px; }
 .detail-section { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 18px; }
 .detail-section > p { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
 .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px 22px; margin: 0; }

@@ -81,21 +81,22 @@ function snapshot(url) {
     null,
   ];
   const inventory = historyShape === "empty" ? [] : earlierIdentity ? ["000000000000", ...ids] : ids;
-  const bus_status = ids.map((terminal_id, index) => ({
+  const observed_buses = ids.map((terminal_id, index) => ({
     terminal_id,
     last_ping: index === 3 ? null : {received_at: iso(index === 0 ? 0 : index === 1 ? -120000 : -1000),
       message_id: "0x0200", accepted: index !== 2, error_code: index === 2 ? "checksum_mismatch" : null},
     latest_location: historyShape === "neutral" ? null : latest[index],
-  })).filter(bus => historyShape !== "empty" && visible(bus.terminal_id));
-  if (earlierIdentity && historyShape !== "empty" && visible("000000000000")) {
-    bus_status.push({terminal_id: "000000000000", last_ping: {received_at: iso(0), accepted: false}, latest_location: null});
+  })).filter(() => historyShape !== "empty");
+  if (earlierIdentity && historyShape !== "empty") {
+    observed_buses.push({terminal_id: "000000000000", last_ping: {received_at: iso(0), accepted: false}, latest_location: null});
   }
+  const bus_status = observed_buses.filter(bus => visible(bus.terminal_id));
   return {
     generated_at: iso(version * 100), fixture_version: version, preview: true,
     server: {ready: true, database: "synthetic", listeners: ["tcp"], configured_devices: 0},
     filters: {terminal_ids: selected, scope: url.searchParams.get("scope") || "window", from, to},
     terminals: inventory.map(terminal_id => ({terminal_id, accepted_frames: 8, rejected_frames: 1, last_received_at: iso(0)})),
-    bus_status, locations, trails,
+    bus_status, observed_buses, locations, trails,
     playback: {scope: url.searchParams.get("playback") || "all", per_bus_limit: 200,
       locations: oldReplayOutlier ? [...locations, point(ids[2], -48 * 3600000, -45, -120)] : locations, trails,
       buses: bus_status.map(bus => ({terminal_id: bus.terminal_id, has_more: false}))},
@@ -253,10 +254,8 @@ async function applyWindow(value) {
   await settled();
 }
 async function selectBus(id) {
-  await click("selection-open");
-  await evaluate(`document.querySelectorAll("#selection-options input").forEach(input=>{
-    input.checked=input.value===${JSON.stringify(id)}; input.dispatchEvent(new Event("change",{bubbles:true}));})`);
-  await click("selection-apply");
+  await evaluate(`document.querySelectorAll("#fleet-list .bus-select").forEach(input=>{
+    if(input.checked !== (input.value===${JSON.stringify(id)})) input.click();})`);
   await settled();
 }
 
@@ -358,6 +357,65 @@ async function selectBus(id) {
   assert.match(cards[2].text, /No recent contact/);
   assert.match(cards[2].text, /Stale GPS time/);
   assert.match(cards[3].text, /Unknown/);
+  await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-reduced-motion", value: "no-preference"}]});
+  holdNext = true;
+  const cardMotion = await evaluate(`(() => {
+    const card=document.querySelector('[data-bus="${ids[0]}"]');
+    const input=card.querySelector(".bus-select"),list=document.getElementById("fleet-list");
+    window.__selectionCheckbox=input;
+    input.focus({preventScroll:true});
+    const scroll=list.scrollTop;
+    input.click();
+    const ordered=[...list.children].map(node=>({id:node.dataset.bus,selected:node.querySelector("input").checked}));
+    const animation=card.getAnimations()[0];
+    animation.pause();animation.currentTime=0;
+    const start=card.getBoundingClientRect().top;
+    animation.currentTime=160;
+    const middle=card.getBoundingClientRect().top;
+    animation.currentTime=320;
+    const end=card.getBoundingClientRect().top;
+    animation.currentTime=160;
+    const beforeReverse=card.getBoundingClientRect().top;
+    input.click();
+    const afterReverse=card.getBoundingClientRect().top;
+    const focusRetained=document.activeElement===input;
+    operatorConsole.cardAnimations.forEach(item=>item.finish());
+    return {start,middle,end,beforeReverse,afterReverse,ordered,focusRetained,
+      sameCheckbox:card.querySelector("input")===input,scrollPreserved:list.scrollTop===scroll,
+      reportOpened:document.getElementById("report-dialog").open,
+      duration:animation.effect.getTiming().duration};
+  })()`);
+  assert.deepEqual(cardMotion.ordered.map(item => item.id), [ids[2], ids[1], ids[3], ids[0]]);
+  assert.deepEqual(cardMotion.ordered.map(item => item.selected), [true, true, true, false]);
+  assert.ok(cardMotion.start < cardMotion.middle && cardMotion.middle < cardMotion.end, "unchecked card slides down through intermediate positions");
+  assert.ok(Math.abs(cardMotion.beforeReverse - cardMotion.afterReverse) < 1, "rapid reversal starts at the current painted position without a jump");
+  assert.equal(cardMotion.duration, 320);
+  assert.equal(cardMotion.focusRetained, true);
+  assert.equal(cardMotion.sameCheckbox, true);
+  assert.equal(cardMotion.scrollPreserved, true);
+  assert.equal(cardMotion.reportOpened, false, "selection must not open a report");
+  await waitForHeld("inline selection animation");
+  held.shift()(); await settled();
+  assert.equal(await evaluate(`document.querySelector('[data-bus="${ids[0]}"] input')===window.__selectionCheckbox`), true,
+    "response repaint retains the focused control");
+  assert.equal(await evaluate("document.activeElement===window.__selectionCheckbox"), true,
+    "response repaint retains keyboard focus");
+  await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-reduced-motion", value: "reduce"}]});
+  await click("selection-none"); await settled();
+  assert.equal(await evaluate('document.querySelectorAll("#fleet-list .bus-select").length'), 4);
+  assert.equal(await evaluate('document.querySelectorAll("#fleet-list .bus-select:checked").length'), 0);
+  assert.equal(await evaluate("operatorConsole.cardAnimations.size"), 0);
+  assert.equal((await markers()).length, 0);
+  await click("selection-all"); await settled();
+  assert.equal(await evaluate('document.querySelectorAll("#fleet-list .bus-select:checked").length'), 4);
+  await evaluate(`document.querySelector('[data-bus="${ids[0]}"] .bus-select').focus({preventScroll:true})`);
+  await send("Input.dispatchKeyEvent", {type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32});
+  await send("Input.dispatchKeyEvent", {type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32});
+  await settled();
+  assert.equal(await evaluate(`document.querySelector('[data-bus="${ids[0]}"] input').checked`), false);
+  assert.equal(await evaluate("operatorConsole.cardAnimations.size"), 0, "reduced-motion changes reorder without animation");
+  await click("selection-all"); await settled();
+  await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-reduced-motion", value: "no-preference"}]});
   await change("fleet-sort", "bus");
   await change("fleet-order", "asc");
   assert.deepEqual(await evaluate('[...document.querySelectorAll("#fleet-list [data-bus]")].map(node=>node.dataset.bus)'), ids);
@@ -473,7 +531,7 @@ async function selectBus(id) {
   const remaining = await markers();
   assert.equal(remaining.length, 1);
   assert.equal(remaining[0].latitude, 23, "invalid A removed; neither trail nor global latest_valid_location substituted");
-  await evaluate(`document.querySelector('[data-bus="${ids[0]}"]').click()`);
+  await evaluate(`document.querySelector('[data-bus="${ids[0]}"] .bus-report').click()`);
   assert.match(await evaluate('document.getElementById("report-content").textContent'), /older valid report is not substituted/i);
   assert.equal(await evaluate('document.querySelectorAll("#report-content img,#report-content script").length'), 0);
   assert.equal(await evaluate('document.getElementById("report-content").textContent.includes(' + JSON.stringify(untrusted) + ')'), true);
@@ -503,10 +561,8 @@ async function selectBus(id) {
   assert.equal(eventRequests.at(-1).searchParams.has("from"), false);
   assert.equal(eventRequests.at(-1).searchParams.has("to"), false);
   await escapeDialog("events-dialog");
-  await click("selection-open");
-  assert.equal(await evaluate('document.querySelectorAll("#selection-options input").length'), 4, "full-list identity source survives filtering");
+  assert.equal(await evaluate('document.querySelectorAll("#fleet-list .bus-select").length'), 4, "unselected cards remain available");
   await click("selection-all");
-  await click("selection-apply");
   await settled();
   assert.deepEqual(requests.at(-1).searchParams.getAll("terminal_id"), []);
   assert.equal(await evaluate("operatorConsole.selection.size"), 0);
@@ -544,10 +600,8 @@ async function selectBus(id) {
   await click("sync-now");
   await until("operatorConsole.busy");
   for (const terminal of [ids[0], ids[1]]) {
-    await click("selection-open");
-    await evaluate(`document.querySelectorAll("#selection-options input").forEach(input=>{
-      input.checked=input.value===${JSON.stringify(terminal)};});`);
-    await click("selection-apply");
+    await evaluate(`document.querySelectorAll("#fleet-list .bus-select").forEach(input=>{
+      if(input.checked !== (input.value===${JSON.stringify(terminal)})) input.click();});`);
   }
   await waitForHeld("pending selection race");
   assert.equal(requests.length, beforeSelectionRace + 1);
@@ -555,12 +609,10 @@ async function selectBus(id) {
   await settled();
   assert.equal(requests.length, beforeSelectionRace + 2);
   assert.deepEqual(requests.at(-1).searchParams.getAll("terminal_id"), [ids[1]]);
-  assert.deepEqual(await evaluate('[...document.querySelectorAll("#fleet-list [data-bus]")].map(node=>node.dataset.bus)'), [ids[1]]);
-  assert.equal(await evaluate(`document.querySelector('#selection-options input[value="${ids[1]}"]').checked`), true);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#fleet-list .bus-select:checked")].map(node=>node.value)'), [ids[1]]);
+  assert.equal(await evaluate(`document.querySelector('#fleet-list input[value="${ids[1]}"]').checked`), true);
   assert.equal(maximumActive, 1);
-  await click("selection-open");
   await click("selection-all");
-  await click("selection-apply");
   await settled();
 
   const beforeFailure = await evaluate("operatorConsole.data.fixture_version");
@@ -761,7 +813,7 @@ async function selectBus(id) {
     "no remote maps, fonts, or API destinations");
   console.log(JSON.stringify({browser: (await send("Browser.getVersion")).product,
     semantic_checks: "passed", dashboard_requests: requests.length, maximum_concurrent_dashboard_requests: maximumActive,
-    event_requests: eventRequests.length, real_leaflet_viewports: evidence, viewport_failures: viewportFailures,
+    event_requests: eventRequests.length, card_selection_motion: cardMotion, real_leaflet_viewports: evidence, viewport_failures: viewportFailures,
     csp_violations: 0, browser_errors: 0, synthetic_only: true}));
   assert.deepEqual(viewportFailures, [], "every real Leaflet reference fit must match");
 })().catch(error => {

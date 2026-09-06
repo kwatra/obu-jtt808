@@ -72,19 +72,20 @@ function snapshot(url) {
     null,
   ];
   const inventory = historyShape === "empty" ? [] : ids;
-  const bus_status = historyShape === "empty" ? [] : ids.map((terminal_id, index) => ({
+  const observed_buses = historyShape === "empty" ? [] : ids.map((terminal_id, index) => ({
     terminal_id,
     last_ping: index === 3 ? null : {
       received_at: iso(index === 0 ? 0 : index === 1 ? -120000 : -1000),
       accepted: index !== 2,
     },
     latest_location: historyShape === "neutral" ? null : latest[index],
-  })).filter(bus => visible(bus.terminal_id));
+  }));
+  const bus_status = observed_buses.filter(bus => visible(bus.terminal_id));
   return {
     generated_at: iso(version * 100), fixture_version: version,
     server: {ready: true}, filters: {terminal_ids: selected, scope: url.searchParams.get("scope") || "window", from, to},
     terminals: inventory.map(terminal_id => ({terminal_id})),
-    bus_status, locations, trails,
+    bus_status, observed_buses, locations, trails,
     playback: {scope: url.searchParams.get("playback") || "all", per_bus_limit: 200, locations, trails,
       buses: bus_status.map(bus => ({terminal_id: bus.terminal_id, has_more: false}))},
     counts: {locations: locations.length + (older ? 0 : 10)},
@@ -208,12 +209,9 @@ async function applyWindow(value) {
   await settled();
 }
 async function selectBus(id) {
-  await click("selection-open");
-  await evaluate(`document.querySelectorAll("#selection-options input").forEach(input=>{
-    input.checked=input.value===${JSON.stringify(id)};
-    input.dispatchEvent(new Event("change",{bubbles:true}));
+  await evaluate(`document.querySelectorAll("#fleet-list .bus-select").forEach(input=>{
+    if(input.checked !== (input.value===${JSON.stringify(id)})) input.click();
   })`);
-  await click("selection-apply");
   await settled();
 }
 
@@ -266,9 +264,7 @@ async function selectBus(id) {
   await selectBus(ids[1]);
   const selected = await fitMatches("selected Bus 2 historical geometry only");
   assert.equal(selected.points.length, 2);
-  await click("selection-open");
   await click("selection-all");
-  await click("selection-apply");
   await settled();
   assert.deepEqual(requests.at(-1).searchParams.getAll("terminal_id"), []);
   await fitMatches("empty selection means all observed terminals");

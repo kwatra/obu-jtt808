@@ -54,6 +54,9 @@ class DashboardQueries:
         playback_scope = _one(query, "playback") or None
         if playback_scope not in {None, "all", "window"}:
             raise DashboardQueryError("playback must be all or window")
+        fleet_scope = _one(query, "fleet")
+        if fleet_scope not in {"", "all"}:
+            raise DashboardQueryError("fleet must be all")
 
         if scope == "all":
             from_time = to_time = None
@@ -120,7 +123,16 @@ class DashboardQueries:
                 connection, terminal_ids, current
             )
             device_activity = self._device_activity(connection, terminal_ids)
-            bus_status = self._bus_status(connection, terminals, terminal_ids, current)
+            observed_buses = None
+            if fleet_scope:
+                observed_buses = self._bus_status(connection, terminals, [], current)
+                selected = set(terminal_ids)
+                bus_status = [
+                    item for item in observed_buses
+                    if not selected or item["terminal_id"] in selected
+                ]
+            else:
+                bus_status = self._bus_status(connection, terminals, terminal_ids, current)
             device_details = self._device_details(connection, terminals, terminal_ids)
             message_breakdown = self._message_breakdown(
                 connection, terminal_ids, from_time, to_time
@@ -163,6 +175,7 @@ class DashboardQueries:
             "terminals": terminals,
             "device_activity": device_activity,
             "bus_status": bus_status,
+            **({"observed_buses": observed_buses} if fleet_scope else {}),
             "device_details": device_details,
             "message_breakdown": message_breakdown,
             "counts": counts,

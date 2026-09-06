@@ -70,34 +70,32 @@ const list = values => Array.from(values).sort();
 
   let release;
   h.respond(() => new Promise(resolve => { release = resolve; }));
-  h.app.openSelection();
-  for (const input of h.get("selection-options").querySelectorAll("input")) {
-    input.checked = [ids[1], ids[3]].includes(input.value);
-  }
-  h.app.applySelection();
-  assert.deepEqual(list(h.app.cards.keys()), [ids[1], ids[3]]);
+  h.app.applySelection(new Set([ids[1], ids[3]]));
+  assert.deepEqual(list(h.app.cards.keys()), ids, "unselected cards remain available");
+  assert.deepEqual(h.get("fleet-list").children.slice(0, 2).map(card => card.dataset.bus).sort(), [ids[1], ids[3]]);
   assert.deepEqual(list(h.app.scene.markers.keys()), [ids[1], ids[3]],
     "pending selection applies immediately to both table and map");
   assert.deepEqual(list(h.get("replay-observations").children.map(node => node.dataset.bus)), [ids[1], ids[3]]);
   assert.deepEqual(h.requests.at(-1).url.searchParams.getAll("terminal_id"), [ids[1], ids[3]]);
+  assert.deepEqual(h.get("history-records").querySelectorAll("[data-report-terminal]").map(node => node.dataset.reportTerminal), [ids[1]],
+    "unselected report rows disappear immediately while the selection request is pending");
   release({ok: false, status: 503, payload: {error: "Fixture unavailable"}});
   await h.app.flight;
   assert.equal(h.get("request-error").hidden, false);
-  assert.deepEqual(list(h.app.cards.keys()), [ids[1], ids[3]]);
+  assert.deepEqual(list(h.app.selectedBuses().map(bus => bus.terminal_id)), [ids[1], ids[3]]);
   assert.deepEqual(list(h.app.scene.markers.keys()), [ids[1], ids[3]],
     "failed refresh must not reintroduce unselected buses from retained data");
 
   h.respond(snapshot);
   await h.app.request({history: true});
-  assert.deepEqual(list(h.app.cards.keys()), [ids[1], ids[3]]);
+  assert.deepEqual(list(h.app.selectedBuses().map(bus => bus.terminal_id)), [ids[1], ids[3]]);
   assert.deepEqual(list(h.app.scene.markers.keys()), [ids[1], ids[3]],
     "the shared predicate also guards an overbroad response");
   h.app.chooseMode("live");
   assert.deepEqual(list(h.app.scene.markers.keys()), [ids[1], ids[3]]);
   h.app.chooseMode("playback");
-  h.app.openSelection();
   h.get("selection-all").click();
-  h.app.applySelection(); await h.app.flight;
+  await h.app.flight;
   assert.deepEqual(list(h.app.cards.keys()), ids);
   assert.deepEqual(list(h.app.scene.markers.keys()), ids.slice(0, 4));
   assert.equal(h.requests.at(-1).url.searchParams.has("terminal_id"), false);
@@ -146,15 +144,14 @@ const list = values => Array.from(values).sort();
   gapTrack.step(1000, false, 300000);
   assert.equal(gapTrack.cursor, now + 1000, "gap skipping can be disabled");
 
-  h.app.openSelection();
-  assert.ok(h.get("selection-options").querySelectorAll("input").every(input => input.checked));
-  h.get("selection-none").click();
-  assert.ok(h.get("selection-options").querySelectorAll("input").every(input => !input.checked));
+  const checkboxes = () => Array.from(h.app.cardControls.values(), controls => controls.checkbox);
+  assert.ok(checkboxes().every(input => input.checked));
   let finishNone;
   h.respond(() => new Promise(resolve => { finishNone = resolve; }));
-  h.app.applySelection();
+  h.get("selection-none").click();
+  assert.ok(checkboxes().every(input => !input.checked));
   assert.equal(h.app.noneSelected, true);
-  assert.equal(h.app.cards.size, 0);
+  assert.equal(h.app.cards.size, 5, "NONE retains unselected cards for reselection");
   assert.equal(h.app.scene.markers.size, 0);
   assert.equal(h.app.replay.times.length, 0);
   assert.equal(h.app.history.locations.length, 0);
@@ -162,17 +159,17 @@ const list = values => Array.from(values).sort();
   assert.equal(h.requests.at(-1).url.searchParams.has("playback"), false);
   finishNone({ok: false, status: 503, payload: {error: "Fixture unavailable"}});
   await h.app.flight;
-  assert.equal(h.app.cards.size, 0, "failed refresh must not make NONE become ALL");
+  assert.equal(h.app.selectedBuses().length, 0, "failed refresh must not make NONE become ALL");
   h.respond(perBus); await h.app.request({history: true});
-  assert.equal(h.app.cards.size, 0, "an all-terminal response must remain masked while NONE is selected");
+  assert.equal(h.app.selectedBuses().length, 0, "an all-terminal response must remain masked while NONE is selected");
   const requestCount = h.requests.length;
   await h.app.loadEvents(true);
   assert.equal(h.requests.length, requestCount, "NONE never fetches all-terminal logs");
   assert.equal(h.app.events.data.entries.length, 0);
   assert.match(h.get("events-scope").textContent, /No buses selected/);
-  h.app.openSelection(); h.get("selection-all").click();
-  assert.ok(h.get("selection-options").querySelectorAll("input").every(input => input.checked));
-  h.app.applySelection(); await h.app.flight;
+  h.get("selection-all").click();
+  assert.ok(checkboxes().every(input => input.checked));
+  await h.app.flight;
   assert.equal(h.app.noneSelected, false);
   assert.equal(h.app.cards.size, 5);
   assert.equal(h.app.replay.byBus.size, 2);
@@ -182,6 +179,10 @@ const list = values => Array.from(values).sort();
   assert.equal(h.get("request-error").hidden, false);
   assert.match(h.get("request-error-text").textContent, /Per-bus playback history is missing/);
   assert.equal(h.app.replay, retainedReplay, "a missing new API field cannot silently fall back to one bus");
+  h.respond({...perBus, observed_buses: null});
+  await h.app.request({history: true});
+  assert.match(h.get("request-error-text").textContent, /Complete observed-bus inventory is missing/);
+  assert.equal(h.app.cards.size, 5, "a malformed inventory response cannot remove existing selection controls");
   assert.equal(h.maximumActive, 1);
   console.log("Shared selection, per-bus motion, all/none scope, gap skipping, references and header removal passed");
 })().catch(error => { console.error(error); process.exitCode = 1; });

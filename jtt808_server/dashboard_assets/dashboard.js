@@ -391,7 +391,6 @@ class OperatorConsole {
     this.labels = new Map();
     this.selection = new Set();
     this.noneSelected = false;
-    this.selectAllDraft = false;
     this.replayScope = "all";
     this.mode = "live";
     this.query = {window: "24", from: "", to: ""};
@@ -406,6 +405,8 @@ class OperatorConsole {
     this.clock = null;
     this.failed = false;
     this.cards = new Map();
+    this.cardControls = new Map();
+    this.cardAnimations = new Map();
     this.animation = null;
     this.report = null;
     this.events = {revision: 0, busy: false, pending: false, cursors: [null], page: 0, data: null};
@@ -428,7 +429,8 @@ class OperatorConsole {
       pagination: {has_more: false, next_before_id: null, page_count: 0},
       playback: {scope: this.replayScope, locations: [], trails: [], buses: []}};
   }
-  selectedBuses() { return (this.data?.bus_status || []).filter(bus => this.isSelected(bus.terminal_id)); }
+  observedBuses() { return this.data?.observed_buses || this.data?.bus_status || []; }
+  selectedBuses() { return this.observedBuses().filter(bus => this.isSelected(bus.terminal_id)); }
   playbackPositions() {
     const observed = new Map((this.replay?.positions(this.replay.cursor) || []).map(position => [position.terminal_id, position]));
     return this.selectedBuses().map(bus => {
@@ -465,6 +467,9 @@ class OperatorConsole {
   }
   start() {
     this.scene = new MapScene(this);
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").addEventListener("change", event => {
+      if (event.matches) this.stopCardMotion();
+    });
     const today = Date.now();
     el("history-from").value = inputIST(today - DAY);
     el("history-to").value = inputIST(today);
@@ -521,18 +526,8 @@ class OperatorConsole {
     }
     el("quality-markers").addEventListener("change", () => this.scene.drawHistory());
     for (const id of ["fleet-sort", "fleet-order"]) el(id).addEventListener("change", () => this.renderFleet());
-    click("selection-open", () => this.openSelection());
-    click("selection-all", () => {
-      this.selectAllDraft = true;
-      el("selection-options").querySelectorAll("input").forEach(input => { input.checked = true; });
-      this.selectionNote();
-    });
-    click("selection-none", () => {
-      this.selectAllDraft = false;
-      el("selection-options").querySelectorAll("input").forEach(input => { input.checked = false; });
-      this.selectionNote();
-    });
-    click("selection-apply", () => this.applySelection());
+    click("selection-all", () => this.applySelection(new Set(), true));
+    click("selection-none", () => this.applySelection(new Set()));
     click("diagnostics-open", () => { this.renderDiagnostics(); el("diagnostics-dialog").showModal(); });
     click("logs-open", () => { el("events-dialog").showModal(); this.loadEvents(true); });
     click("events-refresh", () => this.loadEvents(true));
@@ -590,6 +585,7 @@ class OperatorConsole {
       this.syncStatus();
       try {
         const params = this.parameters();
+        params.set("fleet", "all");
         const includePlayback = (this.wantHistory || !this.history) && !this.noneSelected;
         if (includePlayback) params.set("playback", this.replayScope);
         if (this.noneSelected) params.set("limit", "1");
@@ -599,6 +595,7 @@ class OperatorConsole {
         const snapshot = await response.json();
         if (revision !== this.revision) continue;
         if (!response.ok) throw new Error(snapshot.error || `Dashboard unavailable (HTTP ${response.status}).`);
+        if (!Array.isArray(snapshot.observed_buses)) throw new Error("Complete observed-bus inventory is missing from the server response.");
         if (includePlayback && (!Array.isArray(snapshot.playback?.locations)
           || !Array.isArray(snapshot.playback?.trails) || !Array.isArray(snapshot.playback?.buses))) {
           throw new Error("Per-bus playback history is missing from the server response.");
@@ -662,27 +659,48 @@ class OperatorConsole {
   }
   renderFleet() {
     const buses = this.selectedBuses(), now = this.now();
-    const order = [...buses].sort((a, b) => busOrder(a, b, el("fleet-sort").value, el("fleet-order").value, this.labels, now));
+    const order = [...this.observedBuses()].sort((a, b) =>
+      Number(this.isSelected(b.terminal_id)) - Number(this.isSelected(a.terminal_id))
+      || busOrder(a, b, el("fleet-sort").value, el("fleet-order").value, this.labels, now));
+    const list = el("fleet-list");
+    const before = new Map([...this.cards].map(([id, card]) => [id, card.getBoundingClientRect()]));
+    const focused = list.contains(document.activeElement) ? document.activeElement : null;
+    const scrollTop = list.scrollTop;
     put("known-count", number(this.data.terminals?.length, "", 0));
     put("selected-summary", this.noneSelected ? "No buses selected" : this.selection.size ? `${buses.length} in this workspace` : "All observed identities");
     put("recent-count", number(buses.filter(bus => recentContact(bus.last_ping, now)).length, "", 0));
     put("no-fix-count", number(buses.filter(bus => !usableFix(bus.latest_location)).length, "", 0));
+    const summary = `${buses.length} of ${order.length} selected / selected buses first`;
+    if (el("selection-summary").textContent !== summary) put("selection-summary", summary);
     const ids = new Set(order.map(bus => bus.terminal_id));
-    for (const [id, card] of this.cards) if (!ids.has(id)) { card.remove(); this.cards.delete(id); }
+    for (const [id, card] of this.cards) if (!ids.has(id)) {
+      this.cardAnimations.get(id)?.cancel(); this.cardAnimations.delete(id);
+      card.remove(); this.cards.delete(id); this.cardControls.delete(id);
+    }
     if (!order.length) {
-      el("fleet-list").replaceChildren(element("div", "empty", this.noneSelected
-        ? "No buses selected. Use Select buses to choose a bus or Select all."
-        : "No retained terminal activity. This does not establish a physical bus's state."));
+      list.replaceChildren(element("div", "empty", "No retained terminal activity. This does not establish a physical bus's state."));
       return;
     }
     el("fleet-list").querySelectorAll(".empty").forEach(node => node.remove());
     for (const bus of order) {
       let card = this.cards.get(bus.terminal_id);
       if (!card) {
-        card = element("button", "bus-card"); card.type = "button"; card.dataset.bus = bus.terminal_id;
-        card.addEventListener("click", () => this.openBus(bus.terminal_id));
+        card = element("article", "bus-card"); card.dataset.bus = bus.terminal_id; card.setAttribute("role", "listitem");
+        const label = element("label", "bus-select-label"), checkbox = element("input", "bus-select"), state = element("span");
+        checkbox.type = "checkbox"; checkbox.value = bus.terminal_id;
+        checkbox.addEventListener("change", () => this.selectBus(bus.terminal_id, checkbox.checked));
+        label.append(checkbox, state);
+        const report = element("button", "bus-report"); report.type = "button";
+        report.addEventListener("click", () => this.openBus(bus.terminal_id));
+        card.append(label, report);
         this.cards.set(bus.terminal_id, card);
+        this.cardControls.set(bus.terminal_id, {checkbox, state, report});
       }
+      const {checkbox, state, report} = this.cardControls.get(bus.terminal_id);
+      const selected = this.isSelected(bus.terminal_id);
+      checkbox.checked = selected; checkbox.setAttribute("aria-label", `Include ${this.label(bus.terminal_id)} in maps, reports and events`);
+      state.textContent = selected ? "Selected" : "Not selected";
+      card.classList.toggle("is-unselected", !selected);
       const recent = recentContact(bus.last_ping, now);
       const head = element("span", "bus-card-head"), name = element("span", "bus-name");
       name.append(element("i", `contact-dot ${recent ? "recent" : ""}`), element("span", "", this.label(bus.terminal_id)));
@@ -698,16 +716,44 @@ class OperatorConsole {
           element("span", "", `GPS ${ageText(point.gps_time, now)}`));
       }
       if (bus.last_ping?.accepted === false) fix.append(badge("Last ping rejected", "bad"));
-      card.replaceChildren(head, element("span", "terminal-id", bus.terminal_id), contact, fix);
-      if (usableFix(point)) card.append(element("span", "fix-coordinate", coordinates(point)));
-      card.append(element("span", "bus-detail-link", "Inspect report and device details"));
-      card.setAttribute("aria-label", `${this.label(bus.terminal_id)} / ${recent ? "recent contact" : "no recent contact"} / ${usableFix(point) ? "usable latest fix" : "no usable latest fix"}. Inspect report.`);
+      report.replaceChildren(head, element("span", "terminal-id", bus.terminal_id), contact, fix);
+      if (usableFix(point)) report.append(element("span", "fix-coordinate", coordinates(point)));
+      report.append(element("span", "bus-detail-link", "Inspect report and device details"));
+      report.setAttribute("aria-label", `${this.label(bus.terminal_id)} / ${recent ? "recent contact" : "no recent contact"} / ${usableFix(point) ? "usable latest fix" : "no usable latest fix"}. Inspect report.`);
+      card.setAttribute("aria-label", `${this.label(bus.terminal_id)} / ${selected ? "selected" : "not selected"}`);
     }
-    // Move only out-of-order cards, preserving keyboard focus during the one-second age repaint.
+    const reordered = order.some((bus, index) => list.children[index] !== this.cards.get(bus.terminal_id));
+    if (!reordered) return;
+    // FLIP starts at each card's current painted position, even during an interrupted slide.
+    this.stopCardMotion();
     order.forEach((bus, index) => {
       const card = this.cards.get(bus.terminal_id);
-      if (el("fleet-list").children[index] !== card) el("fleet-list").insertBefore(card, el("fleet-list").children[index] || null);
+      card.style.zIndex = "";
+      if (list.children[index] !== card) list.insertBefore(card, list.children[index] || null);
     });
+    list.scrollTop = scrollTop;
+    if (focused && document.activeElement !== focused) focused.focus({preventScroll: true});
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const after = new Map([...this.cards].map(([id, card]) => [id, card.getBoundingClientRect()]));
+    this.cards.forEach((card, id) => {
+      const first = before.get(id), last = after.get(id);
+      if (!first || typeof card.animate !== "function") return;
+      const x = first.left - last.left, y = first.top - last.top;
+      if (Math.abs(x) < .5 && Math.abs(y) < .5) return;
+      card.style.zIndex = "1";
+      const animation = card.animate([{transform: `translate(${x}px, ${y}px)`}, {transform: "translate(0, 0)"}],
+        {duration: 320, easing: "cubic-bezier(.2,.8,.2,1)"});
+      this.cardAnimations.set(id, animation);
+      animation.onfinish = () => {
+        if (this.cardAnimations.get(id) !== animation) return;
+        this.cardAnimations.delete(id); card.style.zIndex = "";
+      };
+    });
+  }
+  stopCardMotion() {
+    this.cardAnimations.forEach(animation => animation.cancel());
+    this.cardAnimations.clear();
+    this.cards.forEach(card => { card.style.zIndex = ""; });
   }
   fitRange(preserveView = false) {
     if (!this.scene) return;
@@ -806,17 +852,19 @@ class OperatorConsole {
     this.animation = requestAnimationFrame(advance);
   }
   renderHistory() {
-    const data = this.history, counts = data.counts || {}, filter = data.filters || {};
+    const data = this.history, filter = data.filters || {};
+    const sameSelection = this.noneSelected || JSON.stringify([...this.selection].sort()) === JSON.stringify([...(filter.terminal_ids || [])].sort());
+    const counts = sameSelection ? data.counts || {} : {};
     put("history-scope", `${this.selectionText()} / ${filter.scope === "all" ? "All retained receive time"
-      : `${formatIST(filter.from)} to ${formatIST(filter.to)}`} / counts cover the full window, not just this page.`);
+      : `${formatIST(filter.from)} to ${formatIST(filter.to)}`} / ${sameSelection ? "counts cover the full window, not just this page" : "selection changed / counts awaiting refresh"}.`);
     el("window-counts").replaceChildren(...[["received", "Frames received"], ["accepted", "Frames accepted"], ["rejected", "Frames rejected"],
       ["locations", "Distinct location reports"], ["duplicates", "Duplicate arrivals"], ["timestamp_conflicts", "Timestamp conflicts"]].map(([key, label]) => {
       const item = element("div"); item.append(element("strong", "", number(counts[key], "", 0)), element("span", "", label)); return item;
     }));
-    const rows = data.locations || [];
+    const rows = (data.locations || []).filter(point => this.isSelected(point.terminal_id));
     const replay = data.playback;
     put("map-history-scope", this.noneSelected ? "No buses selected."
-      : replay ? `Replay: ${replay.scope === "all" ? "all retained time" : "report time window"} / ${replay.locations.length} reports loaded separately per bus / newest ${replay.per_bus_limit} maximum per bus${replay.buses.some(bus => bus.has_more) ? " / partial history" : ""}. Report-table pagination does not restrict replay.`
+      : replay ? `Replay: ${replay.scope === "all" ? "all retained time" : "report time window"} / ${replay.locations.filter(point => this.isSelected(point.terminal_id)).length} reports loaded separately per bus / newest ${replay.per_bus_limit} maximum per bus${replay.buses.some(bus => this.isSelected(bus.terminal_id) && bus.has_more) ? " / partial history" : ""}. Report-table pagination does not restrict replay.`
         : `Replay / viewport: ${rows.length} of ${number(counts.locations, "", 0)} retained reports in this window${data.pagination?.has_more || this.page ? " / partial history" : ""}. Live reports are independent.`);
     put("history-page-note", `${rows.length} of ${number(counts.locations, "", 0)} reports / ${data.pagination?.has_more ? "more pages available" : "end of this result"} / not a complete trip`);
     put("history-frozen-note", `Snapshot ${formatIST(data.generated_at)}. Report rows use this bounded page; replay uses separate per-bus history. Contact updates do not replace either.`);
@@ -841,32 +889,20 @@ class OperatorConsole {
     el("history-newer").disabled = this.busy || this.failed || this.page === 0;
     put("page-number", `Page ${this.displayPage + 1}`);
   }
-  openSelection() {
-    this.selectAllDraft = false;
-    const nodes = (this.data?.terminals || []).map(terminal => {
-      const label = element("label"), input = element("input"); input.type = "checkbox"; input.value = terminal.terminal_id; input.checked = this.isSelected(terminal.terminal_id);
-      input.addEventListener("change", () => { this.selectAllDraft = false; this.selectionNote(); });
-      const text = element("span");
-      text.append(this.labelNode(terminal.terminal_id));
-      text.append(element("small", "", terminal.terminal_id)); label.append(input, text); return label;
-    });
-    el("selection-options").replaceChildren(...nodes);
-    this.selectionNote(); el("selection-dialog").showModal();
+  selectBus(id, selected) {
+    const checked = new Set(this.selectedBuses().map(bus => bus.terminal_id));
+    if (selected) checked.add(id); else checked.delete(id);
+    this.applySelection(checked);
   }
-  selectionNote() {
-    const count = el("selection-options").querySelectorAll("input:checked").length;
-    put("selection-draft-note", count ? `${count} buses selected` : this.selectAllDraft ? "All observed terminals, including future arrivals" : "No buses selected");
-  }
-  applySelection() {
-    const checked = new Set([...el("selection-options").querySelectorAll("input:checked")].map(input => input.value));
-    this.noneSelected = !checked.size && !this.selectAllDraft;
-    this.selection = this.selectAllDraft || (checked.size && checked.size === el("selection-options").querySelectorAll("input").length)
+  applySelection(checked, all = false) {
+    this.noneSelected = !checked.size && !all;
+    this.selection = all || (checked.size && checked.size === this.data?.terminals?.length)
       ? new Set() : checked;
     this.cursors = [null]; this.page = 0; this.pageWindow = null;
-    el("selection-dialog").close();
     if (this.data) {
       if (this.noneSelected) this.accept(this.emptySnapshot(this.data), true);
       this.renderFleet();
+      if (this.history) this.renderHistory();
       this.renderTimeline();
       this.scene.drawHistory();
       this.scene.renderPositions();
@@ -881,7 +917,7 @@ class OperatorConsole {
     if (!el("report-dialog").open) el("report-dialog").showModal();
   }
   renderCurrentReport(id) {
-    const bus = this.data?.bus_status?.find(item => item.terminal_id === id);
+    const bus = this.observedBuses().find(item => item.terminal_id === id);
     put("report-context", "CURRENT ACTIVITY / SNAPSHOT AT OPENING");
     el("report-title").replaceChildren(this.labelNode(id), document.createTextNode(" / latest report"));
     const container = el("report-content");
@@ -894,6 +930,7 @@ class OperatorConsole {
     ]), "A ping may be rejected. It proves neither authentication nor a connected socket."));
     container.append(this.locationDetails(bus.latest_location, this.now(), this.data.thresholds));
     const device = this.data.device_details?.find(item => item.terminal_id === id);
+    if (!device && !this.isSelected(id)) container.append(element("p", "micro", "Select this bus to load device and registration details."));
     const terminal = this.data.terminals?.find(item => item.terminal_id === id);
     container.append(disclosure("Device identity and retained-frame totals", this.deviceDetails(device, terminal)));
     container.append(element("p", "report-caution", "Body-clock interpretation is not a firmware timezone read-back. Supply voltage and vendor counters are not verified health indicators."));

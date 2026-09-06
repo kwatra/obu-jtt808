@@ -88,6 +88,7 @@ const cardIds = h => h.get("fleet-list").children.map(card => card.dataset.bus);
   const initialMutations = h.mutations.length;
   const initialRequests = h.requests.length;
   const firstCard = h.app.cards.get(first);
+  const firstCheckbox = h.app.cardControls.get(first).checkbox;
   const firstMarker = h.app.scene.markers.get(first).marker;
   const ageTimer = h.timer(1000);
   const pollTimer = h.timer(30000);
@@ -106,6 +107,13 @@ const cardIds = h => h.get("fleet-list").children.map(card => card.dataset.bus);
     h.get("fleet-order").dispatchEvent({type: "change"});
     assert.deepEqual(cardIds(h), expected, `${key}/${direction}: correct order, unknown times last`);
     assert.equal(h.app.cards.get(first), firstCard, "sorting moves rather than replaces the bus card");
+    h.app.selection = new Set([first, third]); h.app.renderFleet();
+    assert.deepEqual(cardIds(h), [...expected.filter(id => id !== second), second],
+      `${key}/${direction}: selected group first, same sort within each group`);
+    h.app.selection = new Set([second]); h.app.renderFleet();
+    assert.deepEqual(cardIds(h), [second, ...expected.filter(id => id !== second)],
+      `${key}/${direction}: unselected group retains its own sort`);
+    h.app.selection.clear(); h.app.renderFleet();
   }
   h.get("fleet-sort").value = "contact";
   h.get("fleet-sort").dispatchEvent({type: "change"});
@@ -115,6 +123,7 @@ const cardIds = h => h.get("fleet-list").children.map(card => card.dataset.bus);
   assert.equal(h.requests.length, initialRequests, "one-second repaint must not fetch");
   assert.equal(h.mutations.length, initialMutations, "one-second repaint must not move the viewport");
   assert.equal(h.app.cards.get(first), firstCard, "one-second repaint preserves the card node");
+  assert.equal(h.app.cardControls.get(first).checkbox, firstCheckbox, "one-second repaint preserves the checkbox");
   assert.equal(h.app.scene.markers.get(first).marker, firstMarker, "one-second repaint preserves the marker");
   assert.equal(h.app.scene.markers.get(first).dot.classList.contains("recent"), false);
   assert.match(firstCard.textContent, /1m 1s ago/);

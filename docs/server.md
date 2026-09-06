@@ -660,6 +660,27 @@ coordinates or align observations from different dates.
 All playback reads use the existing read-only SQLite connection and location
 sanitizer. Ingestion, acknowledgements, schema and protocol support are unchanged.
 
+## Opt-in observed-bus inventory (6 September 2026)
+
+`GET /api/dashboard?fleet=all` adds `observed_buses`: the full current sanitized
+Bus status for every retained observed terminal identity, including unselected
+buses, heartbeat-only buses and rejected identities. It ignores the report
+receive-time window, `limit` and `before_id`; each poll reads current retained
+contact and latest accepted location data. `bus_status`, counts, reports and
+optional replay remain restricted to the requested `terminal_id` selection.
+The inventory supports keeping unchecked bus cards visible without placing
+those buses on the selected map or replay.
+
+Each entry has the existing `terminal_id`, `last_ping` and `latest_location`
+shape. A recent rejected contact does not establish authentication or a fresh
+GPS fix; absent locations remain null and invalid latest fixes never fall back
+to older fixes. The existing sanitizer and query-only connection are reused;
+raw bytes, authentication material, peer addresses and detailed errors remain
+excluded. Inventory status is loaded once and the selected subset is derived
+from it. Omitting `fleet` or supplying an empty value preserves the prior
+response shape and selected-only status reads. Other nonempty values are
+rejected; existing query and replay limits remain unchanged.
+
 ## TLS modes and rotation
 
 With `JTT808_TLS_CLIENT_AUTH=none`, the OBU validates the server certificate if

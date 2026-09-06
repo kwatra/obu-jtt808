@@ -102,7 +102,7 @@ class DashboardUsabilityTests(unittest.TestCase):
             "mode-live", "mode-playback", "fleet-sort", "fleet-order",
             "auto-sync", "fit-view", "replay-reset", "preview-notice",
             "range-start-time", "range-end-time", "replay-cursor",
-            "selection-dialog", "report-dialog", "diagnostics-dialog", "events-dialog",
+            "selection-all", "selection-none", "selection-summary", "report-dialog", "diagnostics-dialog", "events-dialog",
         }.issubset(controls.ids))
         source = html.read_text(encoding="utf-8")
         self.assertIn('class="skip" href="#workspace"', source)

@@ -37,6 +37,9 @@ class Element {
   set textContent(value) { this.ownText = String(value); this.children = []; }
   get firstElementChild() { return this.children[0] || null; }
   get lastElementChild() { return this.children.at(-1) || null; }
+  contains(node) { return node === this || this.children.some(child => child.contains(node)); }
+  // Geometry and animation are exercised with real Leaflet/Chromium, not this DOM stub.
+  getBoundingClientRect() { return {left: 0, top: 0, width: 0, height: 0}; }
   append(...nodes) {
     for (let child of nodes) {
       if (typeof child === "string") { const text = new Element("#text"); text.textContent = child; child = text; }
@@ -125,6 +128,7 @@ function harness(assets, now = Date.parse("2026-08-27T12:00:00Z")) {
     fetch: async (url, options) => {
       requests.push({url: new URL(url, "http://localhost"), options});
       const payload = await responder(url);
+      if (!Object.hasOwn(payload, "observed_buses")) payload.observed_buses = payload.bus_status || [];
       if (new URL(url, "http://localhost").searchParams.has("playback") && !Object.hasOwn(payload, "playback")) {
         payload.playback = {scope: "all", per_bus_limit: 200, locations: payload.locations || [],
           trails: payload.trails || [], buses: []};
