@@ -58,31 +58,26 @@ Git.
 
 ## Current dashboard and handoff checkpoint
 
-The latest deployed runtime source is
-[`d17933c5a35e0c5968835abdc04daaa8b47d612f`](https://github.com/kwatra/obu-jtt808/commit/d17933c5a35e0c5968835abdc04daaa8b47d612f)
-(5 September 2026). Subsequent documentation-only commits do not imply a newer
-runtime deployment. Read the dated
-[resume checkpoint](docs/handoff.md#resume-checkpoint-5-september-2026)
-for exact release/rollback paths, current firewall, operational evidence,
-limitations, and the next agent's starting steps. Older deployment statements
-in the guides are historical where this checkpoint explicitly supersedes them.
+The existing authenticated pilot dashboard is <https://13.234.212.151/>.
+[Current state in the handoff](docs/handoff.md#current-state) is the single
+deployment record: source commit, release/rollback paths, firewall, dated
+observations and limitations. A newer Git commit alone does not prove deployment.
+Historical checkpoints preserve evidence, not current operating instructions.
 
-The dashboard starts in **Live**, with **Last 24 hours**, IST display and stable
-Bus labels. Live and Playback share the full **Playback-calculated map window**:
-center, effective zoom and visible bounds, not merely a zoom number. Live polls
-update latest-position markers and Bus status without moving that window.
-Mode buttons restore it after manual inspection; explicit filter or playback
-range changes recalculate it. Invalid latest fixes do not erase valid historical
-bounds. See the
-[current viewport contract](docs/server.md#playback-reference-viewport-correction-5-september-2026).
-Reload an already-open dashboard once after an asset deployment; API polling
-does not reload its JavaScript.
+The Fieldnotes dashboard starts in **Live**, **Last 24 hours**, and
+**Use report window** for playback. All times and custom inputs use IST.
+Inline bus-card checkboxes select map, playback, report and event data.
+Read the [operator guide](#dashboard-operator-guide) below for periods,
+empty results, all-time overrides and fitting.
+Refresh an already-open browser after an asset deployment; API polling does
+not reload its JavaScript.
 
 For focused dashboard work:
 
 ```powershell
 node --check jtt808_server\dashboard_assets\dashboard.js
 python -m unittest tests.test_dashboard tests.test_bus_status tests.test_dashboard_live tests.test_dashboard_zoom tests.test_dashboard_viewport_browser -v
+python -m unittest tests.test_dashboard_fit_period tests.test_dashboard_playback_period tests.test_dashboard_selection tests.test_dashboard_rewrite tests.test_dashboard_rewrite_http -v
 ```
 
 The real-browser regression uses Node.js 22+ and installed Edge/Chrome, with
@@ -92,11 +87,10 @@ center and all four bounds; no npm dependencies, live credentials or vehicle
 payloads are required. Its Python wrapper skips if a browser/Node is absent.
 The ordinary full-suite command remains in [Tests](#tests).
 
-The live pilot is already deployed: do not use the generic provisioner to update
-it. The last rollout retained all old rows/schema and restored the exact
-firewall, but **ingest continuity was unverified because no approved bus traffic
-was present before or after the observation window**. UI acceptance is not
-evidence of fresh bus traffic or regulatory portal continuity.
+Do not use the generic provisioner to update this live pilot. Recent rollouts
+preserved old rows/schema and restored the exact firewall, but **physical ingest
+continuity remains unverified during quiet-fleet observations**. UI acceptance
+is not evidence of fresh bus traffic or regulatory portal continuity.
 
 ## Local server and client
 
@@ -171,34 +165,36 @@ controls.
 
 ## Local dashboard design preview
 
-To try the dashboard without AWS, device secrets, or a physical OBU:
-
-```powershell
-python -m tools.preview_dashboard --port 9111
-```
-
-Open <http://127.0.0.1:9111/>. The clearly labelled synthetic preview includes
-four sample terminals, replayable tracks with reporting gaps, a stale bus, and
-a rejected ping without a location. It uses a disposable temporary database and
-the real read-only dashboard API. No device listener is opened, no production
-configuration is read, and external map tiles remain disabled. The first two
-sample buses keep generating stationary locations so refresh and ping ages can
-be exercised. Stop with Ctrl+C to clean up the temporary database.
-
-The command serves the current working-tree HTML/CSS/JavaScript, so refresh the
-browser after editing assets. It neither publishes nor deploys the changes.
-
-To opt into an OpenStreetMap basemap for the synthetic preview, run instead:
+For local UI review without AWS, device secrets, or a physical OBU:
 
 ```powershell
 python -m tools.preview_dashboard --port 9111 --map-tiles
 ```
 
-Reload the browser after restarting the preview. This flag affects only the
-preview process; it does not change production configuration. Tile requests go
-directly from the browser to OpenStreetMap, disclosing the browser's IP address
-and displayed map area. Attribution remains visible on the map. The default
-command above still disables external tiles.
+Open <http://127.0.0.1:9111/>. The clearly labelled synthetic preview includes
+four sample terminals, replayable tracks with reporting gaps, a stale bus, and
+a rejected ping without a location. It uses a disposable temporary database and
+the real read-only dashboard API. No device listener is opened and no production
+configuration is read. The first two sample buses keep generating stationary
+locations so refresh and ping ages can
+be exercised. Stop with Ctrl+C to clean up the temporary database.
+
+The command serves current working-tree assets and enables the approved
+OpenStreetMap basemap for synthetic UI review. Confirm tiles and attribution
+actually render; the flag alone is not visual evidence. Tile requests disclose
+the browser's IP address and displayed map area to OpenStreetMap. This does not
+change production configuration or authorize exporting live vehicle data.
+Refresh the browser after editing assets; the preview neither publishes nor
+deploys changes.
+
+For an explicitly offline/no-external-request preview:
+
+```powershell
+python -m tools.preview_dashboard --port 9111
+```
+
+The tool and server remain privacy-safe by default: without `--map-tiles`, the
+preview uses geometry only. Reload after restarting with different tile options.
 
 ## Docker Compose
 
@@ -219,143 +215,87 @@ Production setup, firewall guidance, health/metrics endpoints, TLS certificate
 rotation, database handling and pilot rollback are covered in the three guides
 under `docs/`.
 
-## From-scratch dashboard approval preview
+## Dashboard operator guide
 
-The uncommitted dashboard rewrite replaces the application HTML, CSS and
-JavaScript with a new operator console. It does not replace the read-only Python
-API or vendored Leaflet, and it is not a deployed release. Start the synthetic
-preview with the existing `python -m tools.preview_dashboard --port 9111`
-command above; external map tiles remain off by default.
+### Observed buses and selection
 
-The left-hand bus list answers who has contacted the operational channel.
-Selecting a bus opens its own latest retained ping, accepted location report,
-device identity and safe vendor fields. A rejected ping can be recent without
-being authenticated; a latest invalid position never falls back to an older
-fix. OBU means onboard telematics unit. Its ACC/ignition and speed fields are
-reported values, not proof of the bus's current physical state.
+The bus cards show retained contact and latest accepted reports, not proof of
+current connectivity or motion. A rejected ping can be recent without proving
+authentication. An invalid latest fix never falls back to an older Live fix.
+OBU means onboard telematics unit; ACC/ignition and speed are reported values.
 
-Live and Playback share the fitted history viewport. History controls select
-receive time, while replay uses corrected GPS/body time. The bounded history
-page, counts and replay stay fixed during automatic contact refreshes; use
-**Update history**, **Apply**, or the page controls to replace them. Cursor
-pages retain the same receive-time bounds. The map states how many reports
-the page contains, and counts cover the full selected window rather than just
-that page. Held replay positions across gaps are labelled; inspecting an
-interpolated marker opens its source observation, not fabricated report data.
+Checkboxes select buses for maps, playback, report rows/counts and events.
+Unchecked cards remain below checked cards for reselection. The chosen sort
+key/direction applies within each group. Bus numbers come from the full sorted
+terminal inventory, not the selected subset; a newly observed earlier terminal
+ID can renumber them. They are UI labels, not a vehicle registry.
+**Select all** includes future observed identities; **Deselect all** means no
+buses, not all buses. Selection masks apply even while refreshes are pending
+or fail. The API's optional `fleet=all` inventory keeps unchecked cards current.
 
-**Diagnostics** separates server/process totals, persisted activity and
-history-window message outcomes. Report and diagnostic dialogs freeze their
-opening snapshot so polling cannot close a disclosure during inspection.
-The separate sanitized event viewer applies bus/status filters and pagination,
-but explicitly does not apply the history time window. All display timestamps
-and custom inputs use IST; the event JSON retains the API's UTC-qualified
-timestamps. Voltage inference and vendor meanings remain marked unverified.
+Cards slide over 320 ms with interruption/reversal support, persistent checkbox
+focus and scroll position. Reduced-motion preferences disable animation.
+The separate report button opens a frozen inspection of contact, location,
+device identity and sanitized vendor fields.
 
-The ten existing UI-coupled methods have been migrated to the new controls
-and controller without removing their behavioral cases. Their responsibilities,
-intentional presentation changes and the preserved range-crossing interaction
-are recorded in [the regression migration map](docs/dashboard-ui-test-migration.md).
-Additional coverage lives in `tests/test_dashboard_rewrite.py` and
-`tests/test_dashboard_rewrite_http.py`: the former exercises the new core and
-real Chromium/Leaflet, and the latter checks the real Python HTTP boundary.
-The historical deployed-dashboard contracts and release records elsewhere in
-these guides are not evidence that this frontend has been published.
+### Report window and playback
 
-### Shared bus selection and playback visibility
+**Report window** filters receive timestamps. Presets apply immediately;
+custom IST dates use **Apply** or **Fit selected range**. Invalid ranges show
+an error. Counts cover the selected window, while report rows use bounded
+cursor pages with pinned receive-time bounds.
 
-**Select buses** applies uniformly to the observed-bus list, Live map and
-Playback map, including while a selection refresh is pending or fails.
-An empty selection means all observed terminals. The introductory marketing
-banner has been removed; the refresh controls remain.
+**Replay history** defaults to **Use report window**. Applying a period resets
+an all-time override. Each selected bus loads its own newest
+`min(200, JTT808_DASHBOARD_MAX_LOCATIONS)` reports, independently of the report
+page, for at most 50 buses. **Partial history** means this is not a complete trip.
+Windowed playback also restricts corrected GPS/body timestamps to the selected
+bounds, inclusively. Buffered old GPS reports remain report evidence but cannot
+extend the windowed playback clock.
 
-Playback keeps selected buses visible where reported coordinates exist.
-Before a bus's first replay observation, outside the trimmed range, or when its
-reports are absent from the bounded page, a blue-grey dashed **reference-only**
-marker identifies the actual source and timestamp. A latest-report reference
-comes from the frozen history snapshot, not subsequent contact polls. It is
-not a claim about the bus's position at the replay clock and creates no route
-line. Buses without usable coordinates remain explicitly listed as **unplaced**.
-The shared fitted viewport includes these reference positions so selected buses
-do not disappear off-screen. History is still paginated, not a complete trip.
-See [the handoff](docs/handoff.md) for the actual deployed revision.
+All buses share one GPS clock and follow their own observations; they cannot
+move simultaneously when their reports occurred on different dates.
+Interpolation stays inside reported segments. Optional gap skipping advances
+across intervals with no selected-bus reports to the next observation.
+An empty period displays **No fixes** and disables Play. For older trips,
+choose a wider/all-time Report window or explicitly select
+**All retained / overrides period** in Replay history.
 
-### Per-bus replay and explicit selection (6 September 2026)
+Before-first, outside-range and latest-only markers are labelled reference
+positions, not positions at the playback clock. They create no invented route
+lines and may lie outside the fitted map. Unusable coordinates remain
+**unplaced**. Interpolated-marker inspection opens its source report.
 
-This extends the visibility-only behavior above: playback now loads separate
-timestamped history for every selected bus, independently of the report table's
-global page. **Replay history** defaults to **All retained / per bus** so buses
-last heard from more than 24 hours ago can replay too. It loads the newest 200
-reports per bus (or the lower configured cap), not every retained report;
-truncation is marked **partial history**. **Use report window** restricts replay
-to the report table's receive-time window instead.
+### Fitting and empty periods
 
-All buses share the actual GPS clock. They do not move simultaneously if their
-observations occurred on different dates. The optional **Skip periods with no
-reports** control jumps global gaps longer than the configured route-gap
-threshold to the next recorded observation. Buses with no usable location
-history cannot be animated. Contact polling preserves the loaded replay.
+Fit uses selected buses' usable loaded track observations received within the
+applied report window and active playback trim. Eligible report-page points
+also contribute. Outside-range and latest-only reference markers never widen
+the fit, even if older replay data is explicitly loaded.
 
-**Select all** checks all buses and includes future arrivals; **Deselect all**
-clears all checkboxes. Applying an empty selection now means **no buses** across
-the list, maps, reports and events, superseding the earlier empty-means-all
-behavior. The read-only API contract is described in
-[`docs/server.md`](docs/server.md#per-bus-replay-history-6-september-2026).
+Live and Playback share the complete fitted viewport: zoom, center and bounds.
+Mode buttons restore a valid fit after manual inspection. If no qualifying
+tracks exist, fitting and mode changes leave the current view unchanged and
+show **No usable tracks in the selected period. No zoom fit performed.**
+On an initially empty page, the initial map view is not a fitted result.
+Older markers can remain visible for inspection without determining the zoom.
 
-### Fit the selected period
+### Refreshes, diagnostics and evidence
 
-Automatic fitting and **Fit selected range** use only selected buses' loaded
-track observations received inside the applied **Report window** (for example,
-24 hours), including its endpoints. All-retained playback can still contain
-older buses, but those old positions do not widen the fitted viewport.
-The report page supplies eligible track points too, independently of the
-per-bus replay cap. Playback trimming remains effective within this period.
-Latest-only markers are not fit anchors; if the selected period contains no
-usable tracks, the map uses its neutral view instead of fitting old positions.
-Live and Playback share this reference, and contact polls do not replace it.
+Automatic 30-second updates refresh contact/Live markers without replacing
+frozen history, replay or its viewport. Ages tick between requests.
+**Update history**, period changes and paging replace the relevant history;
+newer manual map inspection survives delayed filter responses. Dashboard
+requests are single-flight and use a 15-second fetch deadline. Errors retain
+the prior snapshot with an explicit warning, not a success-shaped fallback.
 
-### Inline bus-card selection
+**Diagnostics** distinguishes process totals, persisted activity and selected
+history-window outcomes. Report/diagnostic dialogs freeze their opening data.
+The sanitized ingestion-event viewer applies bus/status filters and pagination
+but deliberately not the report time window. Event JSON keeps UTC-qualified
+API timestamps; other displayed times and custom inputs use IST.
+Voltage inference and undecoded vendor meanings remain explicitly unverified.
 
-Each observed-bus card now has its own checkbox. Checking or unchecking it
-immediately changes the map, replay, report and event selection. Unchecked
-cards remain available below checked cards, with the chosen sort key and
-direction applied independently inside both groups. **Select all** and
-**Deselect all** sit above the cards; there is no selection dialog or Apply step.
-
-Cards slide between positions over 320 milliseconds. A rapid reversal starts
-from the card's current painted position rather than jumping, and routine
-contact refreshes preserve the checkbox node and keyboard focus. Reduced-motion
-preferences disable the slides. Unselected buses continue to receive current
-contact updates through the opt-in `fleet=all` API inventory; they are excluded
-from map/replay fitting and selected report/event results, not from the list.
-
-### Period controls and fitting
-
-Choosing a preset Report window applies it immediately. **Fit selected range**
-also applies edited custom IST dates before fitting, rather than using the
-previous window. Invalid dates remain an explicit error. Fit anchors never
-include reference markers outside a trimmed playback range, even when those
-reports arrived inside the report window. References can remain visible without
-changing the fitted extent. If no usable tracks fall in the chosen period,
-the neutral view is intentional; old bus positions do not substitute for them.
-
-### Empty-period view (supersedes the neutral-fit fallback above)
-
-When the chosen period contains no usable tracks, automatic fitting, **Fit
-selected range**, and Live/Playback switches leave the current map view
-unchanged. A prominent notice explains that no zoom fit was performed. Older
-latest/replay markers remain available for inspection but do not set the zoom.
-On a fresh page without any eligible tracks, the initial map view remains;
-this is not a fitted extent. Selecting a period with usable tracks restores
-normal fitting and hides the notice.
-
-### Playback follows the period (supersedes the all-time default above)
-
-Playback defaults to **Use report window**. Applying a Report window also
-returns playback to that period, including after an explicit all-time override.
-Each selected bus still loads its own bounded history independently of the
-report table page. Windowed playback admits only GPS timestamps inside the
-selected bounds, inclusively: a buffered report received recently cannot move
-the playback start back several days. Such reports remain available in the
-receive-time report table. An empty period has no playback fixes and disables
-Play rather than falling back to older data. **All retained / overrides period**
-is still available explicitly; alternatively choose the all-time Report window.
+See [the server reference](docs/server.md#operator-dashboard) for API and
+privacy boundaries, and [the regression guide](docs/dashboard-ui-test-migration.md)
+for controller, HTTP, real-browser and historical migration coverage.

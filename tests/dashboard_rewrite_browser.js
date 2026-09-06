@@ -213,19 +213,17 @@ function sameView(actual, expected, label) {
   }
 }
 async function fitMatches(label, source = "history") {
+  assert.ok(["history", "window"].includes(source), "Fit comparisons require track observations");
   diagnostics.stage = `viewport: ${label}`;
   await settled();
   const result = await evaluate(`(() => {
     const map=operatorConsole.scene.map, replay=operatorConsole.replay;
-    const points=${source === "window" ? "operatorConsole.history.locations.filter(usableFix)" : source === "history" ? "replay.pointsInRange()" : source === "references"
-      ? "[...operatorConsole.history.locations, ...operatorConsole.history.bus_status.slice(0, 2).map(bus => bus.latest_location)]"
-      : source === "latest" ? "(operatorConsole.data.bus_status || []).map(bus=>bus.latest_location).filter(usableFix)" : "[]"};
+    const points=${source === "window" ? "operatorConsole.history.locations.filter(usableFix)" : "replay.pointsInRange()"};
     const box=document.createElement("div"), size=map.getSize();
     Object.assign(box.style,{position:"fixed",left:"-5000px",width:size.x+"px",height:size.y+"px"});
     document.body.appendChild(box);
     const reference=L.map(box,{zoomAnimation:false,attributionControl:false});
-    if(points.length) reference.fitBounds(L.latLngBounds(points.map(p=>[p.latitude,p.longitude])).pad(0.05),{maxZoom:16,animate:false});
-    else reference.setView([20,78],4,{animate:false});
+    reference.fitBounds(L.latLngBounds(points.map(p=>[p.latitude,p.longitude])).pad(0.05),{maxZoom:16,animate:false});
     reference.invalidateSize({pan:false});
     const view=m=>({zoom:m.getZoom(),center:[m.getCenter().lat,m.getCenter().lng],
       bounds:[m.getBounds().getSouth(),m.getBounds().getWest(),m.getBounds().getNorth(),m.getBounds().getEast()],
@@ -604,7 +602,7 @@ async function selectBus(id) {
   assert.deepEqual(requests.at(-1).searchParams.getAll("terminal_id"), []);
   assert.equal(await evaluate("operatorConsole.selection.size"), 0);
   assert.equal(await evaluate('document.querySelectorAll("#fleet-list [data-bus]").length'), 4);
-  await fitMatches("empty selection means all observed terminals");
+  await fitMatches("Select all includes every observed terminal");
 
   holdNext = true;
   const beforeRace = requests.length;

@@ -3,9 +3,9 @@
 > **Existing live pilot:** this document's generic provisioner is not the
 > update path for the running bus instance. It replaces the full public-port
 > set and may rewrite live configuration. Read the
-> [5 September 2026 handoff checkpoint](handoff.md#resume-checkpoint-5-september-2026)
-> for the deployed asset-overlay identity, exact rollback/backup, seven-source
-> TCP6807 baseline, guarded SSH workflow, and observed limitations. Do not run
+> [current handoff state](handoff.md#current-state)
+> for the last verified runtime identity, exact rollback/backup, firewall
+> baseline, guarded SSH workflow, and observed limitations. Do not run
 > the simulator-first provisioning commands below against that instance.
 > A docs-only Git update does not require an AWS redeployment.
 
@@ -172,8 +172,8 @@ git --version
 python --version
 ```
 
-The provisioner requires PowerShell 7 or newer and Python 3.11 or newer. This
-workspace currently uses PowerShell 7.6. If `ssh` is missing, enable the Windows
+The provisioner requires PowerShell 7 or newer and Python 3.11 or newer.
+Verify versions in the current environment. If `ssh` is missing, enable the Windows
 **OpenSSH Client** optional feature. The provisioner imports a locally generated
 RSA public key into Lightsail; the private key never leaves your machine.
 
@@ -244,6 +244,12 @@ review a change before putting it on the pilot server.
 
 ## 7. Provision and run the plain-TCP smoke test
 
+**Simulator-first installations only, after approval of paid resources and the
+exact target.** The example name is also the existing live pilot's name; do not
+run this example against that instance. A fresh installation needs its own
+approved resource names. A documentation cleanup is not permission to create
+resources or modify the current pilot.
+
 From the repository root:
 
 ```powershell
@@ -254,9 +260,13 @@ From the repository root:
 ```
 
 The first run normally takes several minutes while Ubuntu completes cloud-init.
-The script is idempotent: rerunning it updates the firewall source address,
-deploys the current committed revision as another release, preserves the device
-secret and SQLite database, restarts the service, and repeats the smoke test.
+The script can be rerun for an approved simulator installation: it replaces the
+firewall source address, deploys committed `HEAD` as another release, preserves
+the existing registry/device secret and SQLite database, rewrites service
+configuration, restarts the service, and repeats the smoke test. An existing
+registry's `source_cidrs` are **not** automatically updated to the caller's new
+address. Review both authorization layers; a successful firewall update alone
+does not establish that the simulator will be accepted.
 
 If provisioning fails after AWS creates the instance, the script deliberately
 leaves the instance and static IP in place for diagnosis instead of performing
@@ -363,8 +373,8 @@ caddy hash-password | Set-Content C:\secure\obu-dashboard-password.hash
 ```
 
 Then review the AWS account, Region, instance, HTTPS address, username, and exact
-firewall delta with the operator. After approval, the normal provisioner can be
-run with the additional opt-in parameters:
+firewall delta with the operator. For a simulator-first installation only, after
+approval, the normal provisioner accepts these additional opt-in parameters:
 
 ```powershell
 pwsh .\deploy\aws\provision.ps1 `
@@ -392,8 +402,39 @@ Basic Auth should use a unique, high-entropy password and a secure distribution
 channel. Rotate the hash when a user loses access; use an identity-aware proxy
 with MFA if the pilot grows beyond a small controlled operator group.
 
-If your public address changes, rerun `provision.ps1`. It updates the AWS
-firewall and application-level source CIDR together.
+If an approved simulator source address changes, inspect both the full firewall
+and existing registry before choosing a bounded update. The provisioner replaces
+the firewall, but the remote installer creates `devices.json` only if absent:
+[`provision.ps1:380-410`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/deploy/aws/provision.ps1#L380-L410),
+[`remote-install.sh:109-126`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/deploy/aws/remote-install.sh#L109-L126).
+Do not use a generic rerun for a physical-bus source change; follow the separately
+approved [rotation runbook](bus-source-ip-rotation.md).
+
+### Existing pilot dashboard maintenance
+
+Treat repository verification, runtime activation and fresh physical traffic as
+three different claims. Read back the active immutable release, its manifest and
+served static hashes before an approved overlay. The inherited `deployed-commit`
+marker may describe a base installation rather than current overlaid assets;
+do not overwrite it to match Git. Preserve approved ingest configuration,
+registry/authentication, Caddy, vendor assets, schema and retained rows.
+
+Require an application-consistent online SQLite backup, inspected/encrypted
+protected-file backup and exact previous-release rollback before activation.
+A same-VM backup with its key on that VM is not off-host disaster recovery.
+Any temporary SSH rule must have an independently guarded restoration deadline
+and be removed with complete firewall readback afterward. Do not reuse a stale
+source-IP list or controller recipe. Global TCP6807 discovery requires a
+separately approved always-on cloud-side watchdog, not the SSH maintenance timer.
+
+After an asset update, reload the browser; API polls cannot replace already
+loaded JavaScript. Validate selected/unchecked cards, period-aligned replay,
+unchanged empty-period views and shared fitting using synthetic static-asset
+tests before considering live inspection. Use [the operator reference](server.md#operator-dashboard)
+and [regression guide](dashboard-ui-test-migration.md), not retired screenshot
+expectations. Record on-VM accepted/raw growth separately: no arrivals during a
+quiet window means ingest continuity is **unverified**, not proven by readiness,
+HTTPS or map rendering. No dashboard action establishes regulatory continuity.
 
 ## 10. Cost and deletion controls
 

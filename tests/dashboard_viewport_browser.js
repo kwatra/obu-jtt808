@@ -170,24 +170,17 @@ function sameView(actual, expected, label) {
     });
   }
 }
-async function fitMatches(label, source = "history") {
+async function fitMatches(label) {
   await settled();
   const result = await evaluate(`(() => {
     const map=operatorConsole.scene.map,replay=operatorConsole.replay;
-    const points=${source === "history"
-      ? "replay.pointsInRange()"
-      : source === "references"
-        ? "[...operatorConsole.history.locations, ...operatorConsole.history.bus_status.slice(0, 2).map(bus => bus.latest_location)]"
-      : source === "latest"
-        ? "(operatorConsole.data.bus_status||[]).map(bus=>bus.latest_location).filter(usableFix)"
-        : "[]"};
+    const points=replay.pointsInRange();
     const box=document.createElement("div"),size=map.getSize();
     Object.assign(box.style,{position:"fixed",left:"-5000px",width:size.x+"px",height:size.y+"px"});
     document.body.appendChild(box);
     const reference=L.map(box,{zoomAnimation:false,attributionControl:false});
-    if(points.length) reference.fitBounds(L.latLngBounds(points.map(point=>[point.latitude,point.longitude])).pad(0.05),
+    reference.fitBounds(L.latLngBounds(points.map(point=>[point.latitude,point.longitude])).pad(0.05),
       {maxZoom:16,animate:false});
-    else reference.setView([20,78],4,{animate:false});
     reference.invalidateSize({pan:false});
     const view=item=>({zoom:item.getZoom(),center:[item.getCenter().lat,item.getCenter().lng],
       bounds:[item.getBounds().getSouth(),item.getBounds().getWest(),item.getBounds().getNorth(),item.getBounds().getEast()],
@@ -279,7 +272,7 @@ async function selectBus(id) {
   await click("selection-all");
   await settled();
   assert.deepEqual(requests.at(-1).searchParams.getAll("terminal_id"), []);
-  await fitMatches("empty selection means all observed terminals");
+  await fitMatches("Select all includes every observed terminal");
 
   holdNext = true;
   const beforeRace = requests.length;

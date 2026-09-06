@@ -9,6 +9,10 @@ It can use plain TCP, TLS with server verification, or mTLS.
 The simulator does not configure or contact any OBU, vendor, regulatory, or
 state endpoint. It connects only to the host and port in its own JSON file.
 
+For the existing AWS pilot's recorded release/firewall and verification limits,
+read [the current handoff](handoff.md#current-state). Local simulator or browser
+success does not prove physical-bus ingest or regulatory continuity.
+
 ## Fastest local bring-up (PowerShell)
 
 Use two terminals from the repository root. Python 3.11 or newer is required;
@@ -169,8 +173,8 @@ deduplication is independent of socket, arrival time, and message serial.
 
 ### Sanitized repository capture replay
 
-To reuse the committed 31 July capture bodies without replaying its terminal
-identity or authentication data:
+To reuse an operator-supplied sanitized 31 July capture dataset without replaying
+its terminal identity or authentication data:
 
 ```json
 "traffic": {
@@ -254,3 +258,50 @@ capture-body loading, registration-issued authentication, heartbeat/location
 acknowledgements, plain TCP and verified TLS concurrently, required mTLS,
 reconnects, new-serial replay, and persistence deduplication. The generated keys
 exist only in a temporary test directory and are deleted automatically.
+
+## Synthetic dashboard review
+
+For local UI approval without a device listener, registry secrets, AWS or a
+physical OBU, use the repository's preferred synthetic review command:
+
+```powershell
+python -m tools.preview_dashboard --port 9111 --map-tiles
+```
+
+Open <http://127.0.0.1:9111/> and confirm both the **SYNTHETIC PREVIEW** banner and
+OpenStreetMap attribution/tiles actually render. This uses the real read-only
+dashboard API over a disposable synthetic SQLite database; it is not a
+JT/T 808 socket smoke test. Four synthetic terminals include replayable tracks
+with gaps, stale reports and a rejected ping without a fix. Two terminals
+continue producing stationary locations. Stop with Ctrl+C; the tool removes its
+disposable database. Implementation:
+[`preview_dashboard.py:29-78`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/tools/preview_dashboard.py#L29-L78),
+[`preview_dashboard.py:102-172`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/tools/preview_dashboard.py#L102-L172).
+
+The server and preview default remain **external tiles off**. For an explicitly
+offline/no-external-request review, omit `--map-tiles`. Opting in discloses the
+browser IP and displayed map area to OpenStreetMap; approval for local synthetic
+review does not authorize exporting live/production locations. If the provider
+is unavailable, report the missing basemap rather than claiming the grid-only
+view is a completed map review.
+
+Use [the operator guide](../README.md#dashboard-operator-guide) for the current
+interaction contract. A concise review checklist:
+
+1. Toggle inline card checkboxes: unchecked cards stay below selected cards.
+   Exercise all five sorts in both directions, Select all and Deselect all.
+   None empties maps, playback, reports/counts and events, not the observed rail.
+2. Choose a Report window preset; it applies immediately. Custom IST dates use
+   Apply or Fit. Replay defaults to Use report window, per bus and independent
+   of report pages; applying a period resets an all-time override.
+3. Inspect an empty period: Play is disabled and no older history is substituted.
+   With no fit anchors, the viewport stays unchanged and the no-fit notice is
+   visible. A startup neutral map is not a fitted result.
+4. Fit a populated period/trim in both modes. Latest-only/outside-range references
+   cannot widen it. Contact polls update current cards/Live positions without
+   replacing historical tracks, replay or the viewport.
+
+This visual review is separate from deterministic browser fixtures and real
+socket tests. Run the focused suites documented in the
+[regression guide](dashboard-ui-test-migration.md#reproduction); report actual
+results and skips rather than inferring them from a working preview.

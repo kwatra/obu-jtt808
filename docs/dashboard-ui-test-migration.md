@@ -1,9 +1,40 @@
 # Dashboard UI regression migration
 
-The approved frontend replaces the application HTML, CSS and JavaScript rather
-than adapting the previous implementation. The comparison baseline is
-`51fe4bd20950a3048131eb133887a46fc5a4bd98`. The Python API, ingestion service,
-protocol, storage and vendored Leaflet are not part of this rewrite.
+## Current regression contract
+
+This is a test coverage map, not deployment evidence. Use
+[the current operator reference](server.md#operator-dashboard) for behavior and
+[the handoff](handoff.md#current-state) for dated runtime/firewall verification.
+The frontend contract includes:
+
+- inline checkboxes on every observed card; unchecked cards remain below checked
+  cards; five sorts in both directions within each partition; Select all and
+  Deselect all above the list; none empties maps/replay/reports/events without
+  hiding the inventory;
+- immediate Report window presets, custom IST bounds via Apply or Fit, default
+  windowed per-bus replay independent of report-page limits/cursors, explicit
+  labelled all-time override reset by applying a period, and inclusive GPS-time
+  clipping inside `HistoryTrack`;
+- only selected period/trim observations as fit anchors, shared complete
+  Live/Playback geometry, and unchanged viewport plus a visible no-fit notice
+  when no anchors qualify; latest-only/outside-range references never widen it;
+- latest accepted Live positions versus honest replay reference positions,
+  no invented fixes/routes, Play disabled for empty periods, frozen history/replay
+  during contact polls, single-flight fetches and explicit retained-data errors.
+
+The Python API additions are tested separately: optional `fleet=all` supplies
+`observed_buses` while selected fields retain their scope; optional
+`playback=window|all` returns each selected bus's newest
+`min(200, JTT808_DASHBOARD_MAX_LOCATIONS)` reports, at most 50 buses. These are
+read-only additions, not changes to ingestion, protocol, schema or raw retention.
+
+## Historical rewrite migration
+
+The 5 September rewrite replaced application HTML, CSS and JavaScript rather
+than adapting the previous implementation. Its comparison baseline was
+`51fe4bd20950a3048131eb133887a46fc5a4bd98`; Python API and vendored Leaflet were
+outside that original rewrite. Subsequent 6 September per-bus/fleet API additions
+must not be described as part of an assets-only release.
 
 Ten existing test methods depended on the former presentation or JavaScript
 globals. Their original method names remain discoverable. The table below
@@ -16,9 +47,9 @@ an obsolete helper. It is a coverage map, not evidence of an AWS deployment.
 | `test_dashboard.DashboardJavaScriptTests.test_checkbox_controls_queries_refresh_race_and_24_hour_initialization` | Inline checkbox list, old query and refresh globals | Dedicated `dashboard_controls.js queries` scenario: real controller handlers, default 24 hours, IST in UTC/Kolkata/New York, subset/all semantics, page reset, independently scoped logs, custom/all windows and latest selection intent after a delayed response. |
 | `test_dashboard.DashboardJavaScriptTests.test_bus_labels_concurrent_playback_timeline_and_range_helpers` | Old track/map helpers and five decorative tick labels | Actual complete-inventory label assignment and `HistoryTrack`: concurrent bus positions, reported speed, inclusive selected points, GPS-ordered observation instants, held gaps, separate route segments and both range-handle crossing directions. |
 | `test_bus_status.BusStatusAssetTests.test_bus_card_follows_map_and_is_expanded_without_opening_other_cards` | Ten disclosures with map and bus table open in a fixed order | The map and bus rail are outside disclosures/dialogs; secondary views are initially closed and report/diagnostic drill-downs exist. |
-| `test_bus_status.BusStatusAssetTests.test_bus_table_labels_age_timer_missing_data_warnings_and_safe_text` | Table cells, old age formatter and ping-node inventory | Dedicated `dashboard_controls.js bus-status` scenario: stable inventory labels, monotonic ages, missing/future times, coordinates, stale/skew flags, rejected/invalid latest report, escaped rejection text, report drill-down and empty-state cleanup. |
+| `test_bus_status.BusStatusAssetTests.test_bus_table_labels_age_timer_missing_data_warnings_and_safe_text` | Table cells, old age formatter and ping-node inventory | Dedicated `dashboard_controls.js bus-status` scenario: inventory-derived labels stable under selection/sorting, monotonic ages, missing/future times, coordinates, stale/skew flags, rejected/invalid latest report, escaped rejection text, report drill-down and empty-state cleanup. |
 | `test_dashboard_live.LiveDashboardJavaScriptTests.test_live_boundary_updates_polling_sorting_and_playback_dom` | Legacy live globals and marker/row stubs | Dedicated live harness: contact boundaries and validity, sorting, local clock updates, polling, current-versus-replay state, stable markers, selected identities and request/error handling. |
-| `test_dashboard_zoom.DashboardZoomTests.test_effective_zoom_through_mode_transitions_and_pending_polls` | Old zoom state and viewport revision fields | Dedicated transition harness: shared reference restoration, manual inspection, explicit range changes, pending responses and current/neutral fallback. |
+| `test_dashboard_zoom.DashboardZoomTests.test_effective_zoom_through_mode_transitions_and_pending_polls` | Old zoom state and viewport revision fields | Dedicated transition harness: shared reference restoration, manual inspection, explicit range changes, pending responses and unchanged empty-period views. |
 | `test_dashboard_viewport_browser.DashboardViewportBrowserTests.test_live_viewport_matches_real_leaflet_playback_fit` | Old DOM IDs and browser initialization globals | Dedicated real-Chromium/Leaflet harness: compare center, effective zoom and all geographic bounds against an independent fit at the same pixel dimensions. |
 | `test_dashboard_ux.DashboardUsabilityTests.test_combined_dashboard_controls_have_unique_ids` | Former controls and preview/accessibility IDs | Unique new controls, accessible skip target/map region, default automatic refresh, explicit synthetic notice and distinct dialogs. |
 | `test_dashboard_ux.DashboardUsabilityTests.test_refresh_range_validation_and_playback_controls` | Old refresh/range globals and advanced-panel link | Dedicated `dashboard_controls.js usability` scenario: 30-second polling and pause, uninterrupted replay, invalid custom ranges without a request, IST submission, labelled range handles, trim/reset/fit, empty history and diagnostics access. |
@@ -43,28 +74,65 @@ errors and assert loading cleanup, retained data and subsequent poll recovery.
 These are controlled transport-failure tests, not real network failures or a
 wall-clock wait for a 15-second timeout. Real map checks use installed Chromium,
 the actual vendored Leaflet and synthetic HTTP responses, not these DOM/map
-stubs. The focused viewport runner's Python test enables a 500ms delay before
-the fixture receives each dashboard request, while retaining all 23 exact fits.
+stubs. The focused viewport runner's Python test adds 500 ms before each
+dashboard request reaches the fixture's handler/accounting, while retaining all
+23 exact viewport cases. Held-response race checks wait for actual fixture
+receipt, not merely browser-side busy state. Its direct Node entry point also
+runs normally with no injected receipt delay.
 
 The three named control scenarios execute independently. The legacy live,
 zoom and viewport entry points also have separate responsibilities; they are
 not aliases for the new omnibus integration test.
-`tests/test_dashboard_rewrite.py` additionally retains the independent core
-checks in UTC/Los Angeles/Tokyo and the 23 real-Leaflet viewport scenarios.
+The counts below distinguish browser scenarios from unittest method counts;
+dated execution results belong in [the handoff](handoff.md#current-state).
+`tests/test_dashboard_rewrite.py` is configured to execute independent core checks in
+UTC/Los Angeles/Tokyo and the **27 broad real-Leaflet viewport cases**, four of
+which now assert exact unchanged empty-period views rather than retired
+fallback fits. `tests/test_dashboard_viewport_browser.py` is configured for the separate
+**23 focused cases** with 500 ms receipt delay, also including four unchanged
+empty views. Fit assertions compare exact zoom plus center/all four bounds
+within `1e-8` degrees against an independent Leaflet map at identical pixel
+dimensions. Empty cases compare the full pre-action view and visible notice.
+Neither scenario counts nor geometry tolerances were relaxed. Obsolete
+latest-position/neutral-fit oracle branches are not current expected behavior.
+
+Bus-label stability is limited to selection/sorting over the same full inventory.
+`OperatorConsole.accept` derives ordinals from all sorted terminal IDs; a newly
+observed earlier ID can renumber an existing Bus 4 to Bus 5. The broad browser
+suite explicitly covers that change. Labels are not permanent vehicle identities.
+
 `tests/test_dashboard_rewrite_http.py` exercises the real Python HTTP privacy
-boundary. Synthetic fixtures never require the running approval preview.
+boundary. `test_dashboard_per_bus_replay.py` checks per-bus bounds, report-page
+independence, explicit windows and the 50-bus ceiling;
+`test_dashboard_fleet_inventory.py` checks full/selected scopes, sanitization,
+read-only access and one inventory read per snapshot.
+`test_dashboard_selection.py`, `test_dashboard_fit_period.py` and
+`test_dashboard_playback_period.py` retain separate controller regressions for
+selection, period/trim fitting, delayed manual inspection, buffered old/future
+GPS times, inclusive boundaries and empty replay.
+
+The real-browser runners serve their own synthetic JSON over loopback HTTP,
+not the real SQLite API and not the running approval preview. Normal geometry
+fixtures contain four terminal IDs, seven segment observations plus one
+singleton usable fix and an invalid zero-coordinate report. Variants include
+no history with latest positions, no history/no latest, an empty inventory,
+one singleton and an older distant replay outlier. These deliberately controlled
+payloads test frontend handling; backend query/privacy tests establish actual
+API semantics. Chromium loads actual vendored Leaflet under a no-external-tiles
+CSP. Synthetic static-asset testing exports no live API payloads or credentials.
 
 The approved layout has a visible bus rail beside the map, not ten stacked
 cards. Protocol details move into report and diagnostic dialogs; they are not
 removed. Ages use spaced, compact units and explicit "ahead of server" text.
 The replay control has labelled endpoints and actual observation instants,
-not five uniformly spaced decorative labels. Empty-history fitting remains
-available to restore a valid current-position fallback or the neutral view.
-History is explicitly refreshed; contact polls must not replace an inspected
+not five uniformly spaced decorative labels. Empty periods preserve the existing
+viewport and explain why no fit occurred; an initial neutral map is not a
+successful fit. Older reference markers are inspection-only, never fallback
+fit anchors. History is explicitly refreshed; contact polls must not replace an inspected
 page, animation, selected range or manually inspected viewport.
 
-Migration exposed one interaction regression rather than an obsolete
-assertion: a dragged range handle stopped at the opposite endpoint instead
+The historical migration exposed one interaction regression rather than an
+obsolete assertion: a dragged range handle stopped at the opposite endpoint instead
 of moving that endpoint when crossing it. The range input handler in
 `jtt808_server/dashboard_assets/dashboard.js` now preserves the established
 crossing behavior. The original exact endpoint expectations remain:
@@ -79,11 +147,11 @@ isolated rerun. Its empty dashboard-request and viewport-checkpoint arrays do
 not establish whether navigation or asset loading had completed. No application
 defect or specific browser/host cause was established.
 
-The follow-up adds bounded failure diagnostics: execution stage, recent CDP
-commands and lifecycle events, fixture HTTP paths, network requests and browser
-exit state. Three consecutive broad-browser runs with these diagnostics each
-completed all 23 viewport scenarios without reproducing the timeout. The cause
-therefore remains unresolved; passing reruns are not evidence it was fixed.
+The historical follow-up added bounded failure diagnostics: execution stage,
+recent CDP commands and lifecycle events, fixture HTTP paths, network requests
+and browser exit state. Three consecutive broad-browser runs at that checkpoint
+each completed the then-current 23 viewport scenarios without reproducing the
+timeout. The cause therefore remains unresolved; passing reruns are not evidence it was fixed.
 The existing 15-second CDP deadline and behavioral assertions remain unchanged.
 
 ## Reproduction
@@ -92,11 +160,32 @@ Run the migrated contracts and additional independent checks together:
 
 ```powershell
 python -m unittest tests.test_dashboard tests.test_bus_status tests.test_dashboard_live tests.test_dashboard_zoom tests.test_dashboard_viewport_browser tests.test_dashboard_ux tests.test_dashboard_rewrite tests.test_dashboard_rewrite_http -v
+python -m unittest tests.test_dashboard_selection tests.test_dashboard_fleet_inventory tests.test_dashboard_per_bus_replay tests.test_dashboard_fit_period tests.test_dashboard_playback_period -v
 python -m unittest discover -s tests -v
 ```
 
-Real-browser checks require an installed Chromium-family browser and Node.js;
+For direct focused real-browser comparisons with normal and delayed receipt:
+
+```powershell
+node tests\dashboard_viewport_browser.js jtt808_server\dashboard_assets "<CHROMIUM_EXECUTABLE>"
+node tests\dashboard_viewport_browser.js jtt808_server\dashboard_assets "<CHROMIUM_EXECUTABLE>" 500
+```
+
+The asset-directory argument may instead reference downloaded **static assets
+only** to validate served bytes against synthetic data. That is not a live API,
+ingest or regulatory test. No npm install, browser download, AWS access or preview
+server is required. Browser profiles are created under the working directory
+and cleaned up by the runners.
+
+Real-browser checks require an installed Chromium-family browser and Node.js 22+;
 `JTT808_TEST_BROWSER` can select the executable. A release run must record
 whether these checks actually ran, not treat an unavailable browser as proof
 of map correctness. The separately supplied historical capture is expected
 to skip when `JTT808_REFERENCE_CAPTURE_DIR` is unset.
+
+For visual local approval, separately use
+`python -m tools.preview_dashboard --port 9111 --map-tiles` and verify real
+basemap rendering/attribution. That approved synthetic-review preference does
+not change the preview/server defaults or the automated fixtures: external
+tiles remain off unless explicitly enabled. Tile requests disclose browser IP
+and map area; live/production disclosure needs its own approval.

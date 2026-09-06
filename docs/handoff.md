@@ -1,5 +1,130 @@
 # Project handoff and resume guide
 
+## Current state
+
+This section is the current resume entry. The dated records in the
+[historical archive](#historical-checkpoint-archive) preserve engineering
+evidence, including superseded behavior and unsuccessful deployment attempts.
+They are not current instructions. The canonical repository is
+<https://github.com/kwatra/obu-jtt808>; read `AGENTS.md` and its mandatory
+document sequence before changing or deploying anything.
+
+The operator accepted period-aligned playback and requested documentation,
+cleanup, full testing and redeployment on 6 September 2026. The current
+[operator guide](../README.md#dashboard-operator-guide) and
+[server reference](server.md#operator-dashboard) describe the implemented
+behavior without the sequence of obsolete defaults.
+
+### Last finalized deployment
+
+These are recorded observations, not a perpetual health claim. A newer
+documentation/test commit on `main` alone does not establish a new live runtime.
+Read the active symlink, immutable manifest and served hashes together before
+an authorized update.
+
+| Item | Last confirmed value |
+|---|---|
+| Source commit | `5e7fb9f17f959bd3bbe22cff272794b61b51e853` |
+| Finalized UTC / IST | `2026-09-06T10:57:33Z` / 16:27 IST |
+| Active release | `/opt/obu-jtt808/releases/live-5e7fb9f17f959bd3bbe22cff272794b61b51e853-20260906T105431Z` |
+| Manifest SHA-256 | `6a5c959bdc961c2a2a664e6f744b032c0c4ff84bb333d5dd3f8a283b9e24f7db` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-6b9fb9b2d2ce84923aaef1c7a8758bcf4236135c-20260906T103931Z` |
+| Encrypted backup / rollback directory | `/var/backups/obu-jtt808/live-dashboard-5e7fb9f17f95-20260906T105431Z` |
+| Served JavaScript SHA-256 | `cda2c204a4f3bf49f2ec9ae52e8a53d9f48cffab32823d19bce2316596b67a9c` |
+| Served HTML SHA-256 | `77ef2a218946c80556ace199280a5825bd059ea982993868453e93e59fa17394` |
+| Served CSS SHA-256 | `9795a4ca8021b1f26e3feccf6fdd3f644b01465cb35e094addf639d3c8edb364` |
+
+The inherited `/etc/obu-jtt808/deployed-commit` is an annotated overlay marker,
+not the current dashboard source SHA. Its preserved SHA-256 is
+`dc9e3e5224d6ff7aeee2d009c9fc4f8a807f30d389648edd511bd6edd7b8e457`.
+Do not overwrite it to match Git. Vendored Leaflet on the VM has known CRLF-only
+differences from Git's LF files; verify normalized equality and exact inherited
+served bytes rather than rewriting vendor files.
+
+### AWS and firewall baseline
+
+| Item | Recorded value |
+|---|---|
+| Account / Region / profile | `048364544825` / `ap-south-1` / `obu-pilot` |
+| Instance / static IP resource | `obu-jtt808-pilot` / `obu-jtt808-pilot-ip` |
+| Dashboard | `https://13.234.212.151/`, existing Caddy authentication |
+| SSH host ED25519 fingerprint | `SHA256:QhEU3VH5/zeZwz7BmdZvE3VfRjdkddWpX4LlLUw7yy8` |
+| Public TCP 22 baseline | `49.207.196.235/32` plus `lightsail-connect` |
+| Public TCP 443 | `0.0.0.0/0` |
+| Public TCP 6807 | `106.194.104.5/32`, `106.210.35.120/32`, `223.228.215.143/32`, `223.237.28.136/32`, `223.237.28.90/32`, `223.237.8.91/32`, `49.207.195.160/32` |
+
+The last rollout restored that exact firewall, closed the temporary controller
+SSH rule, and retired its restoration watchdog. There were no IPv6 rules or
+public 80/9108/9110. Dashboard 9110 and metrics/health 9108 remained loopback-only.
+Profile availability and controller IP are environment-specific; re-read them,
+the AWS identity and the complete firewall before any authorized change.
+
+### Evidence and limitations
+
+The last deployment's default 24-hour playback query returned no reports or
+eligible GPS observations. No traffic arrived during its 120-second
+post-restart observation: **physical ingest continuity remains unverified**,
+not failed or proven healthy. No cause for bus silence was inferred.
+Regulatory portal continuity and physical TLS support were not independently
+established by dashboard work.
+
+Backups use SQLite's online backup API and encrypted, inspected protected-file
+archives. They and their keys remain root-only on the same VM; this is not
+off-host disaster recovery. Existing rows, schema, registry/authentication,
+ingest configuration, Caddy and vendor assets were preserved.
+No physical OBU or AIS 140/state/regulatory destination was changed.
+
+Local and deployed-static browser coverage uses synthetic data only.
+The [regression guide](dashboard-ui-test-migration.md) explains the real
+Leaflet cases, controller stubs and historical CDP uncertainty. The optional
+807-frame capture test requires the operator's sanitized dataset; absence is
+a skip, not evidence of capture coverage.
+
+The documentation/test cleanup was validated with
+`python -m unittest discover -s tests -v`: **104 tests run, 103 passed, one
+expected capture skip**, in 42.937 seconds. Both real Chromium suites ran.
+The cleanup removes unused latest-position/neutral-fit oracle branches and
+keeps all 27 broad and 23 focused viewport scenarios and exact tolerances.
+The approved runtime files were not changed.
+
+### Resume safely
+
+1. Use an isolated worktree, fetch/inspect `main`, and preserve unrelated
+   changes. Do not assume another checkout or session has the same files.
+2. Read the current operator/API guidance and run the focused tests for a
+   bounded change; run `python -m unittest discover -s tests -v` for a full
+   handoff. Browser absence must not be described as real-browser coverage.
+3. An authorized live update needs fresh identity/firewall/release readback,
+   committed source, a verified online backup, exact rollback, bounded
+   activation and an independently guarded temporary SSH window. Keep the
+   controller awake and restore/read back the original firewall afterward.
+4. Do not use generic `deploy/aws/provision.ps1` against this live pilot: it can
+   replace the complete firewall and interrupt the approved bus sources.
+   Root-only prior overlay recipes are under
+   `/var/backups/obu-jtt808/controller-<source-prefix>/` on the VM; review and
+   repin them before reuse. Session-generated recipes/evidence are not supplied
+   by a fresh clone and must not be committed with secrets or deployment state.
+5. For renewed physical traffic, use sanitized on-VM accepted/raw aggregates
+   and the [pilot runbook](pilot-runbook.md). Source-IP discovery is a separate
+   approved operation governed by [the rotation runbook](bus-source-ip-rotation.md);
+   global TCP6807 discovery requires an always-on cloud-side restoration
+   watchdog, not the local SSH maintenance watchdog.
+
+CAN support, vendor voltage meanings and route availability remain
+evidence-limited; see the server reference and historical inventory below.
+Never enable a physical OBU feature or alter a regulatory destination as part
+of dashboard maintenance.
+
+## Historical checkpoint archive
+
+<details>
+<summary>Earlier deployment records and investigation history (not current guidance)</summary>
+
+Statements such as "current", "latest" and "now" below apply only to the date
+and source recorded in that entry. For the current release and behavior use
+[Current state](#current-state) above. Original observations, hashes, failed
+attempts and limitations are retained rather than rewritten as later evidence.
+
 ## Latest checkpoint: playback follows the period, 6 September 2026
 
 Source
@@ -839,3 +964,5 @@ The earlier zoom-only/manual-retention assertions were updated for this explicit
 behavior change, and a real Chromium/Leaflet regression was added. Only
 `dashboard.js` and explanatory `index.html` text change at runtime; the prior
 deployment and continuity statements remain historical.
+
+</details>

@@ -1,11 +1,10 @@
 # JT/T 808 pilot server
 
-> **Current dashboard contract:** use
-> [Playback-reference viewport correction](#playback-reference-viewport-correction-5-september-2026).
-> It supersedes the older Live-recentering and zoom-only/manual-retention notes
-> retained below. For the deployed revision, rollback, current recorded firewall
-> and unverified ingest continuity, start at the
-> [5 September 2026 handoff checkpoint](handoff.md#resume-checkpoint-5-september-2026).
+> **Current dashboard contract:** start at [Operator dashboard](#operator-dashboard).
+> [Current handoff state](handoff.md#current-state) is the deployment record for
+> the last verified runtime, rollback, firewall and continuity limitations.
+> Historical correction notes below describe earlier implementations, not
+> current operating instructions. A Git update alone does not prove deployment.
 
 `jtt808_server` is the deployable ingest service for the Chemito-style vendor
 channel already captured in this repository. It runs an ordinary TCP listener
@@ -97,7 +96,7 @@ volume, back it up, set retention deliberately, and never attach it to support
 tickets without sanitization.
 
 The durable ingestion log is `raw_frames`, exposed in sanitized form by the
-dashboard's **Advanced** log viewer. Source-CIDR and device authorization are
+dashboard's **Open sanitized ingestion events** viewer. Source-CIDR and device authorization are
 evaluated after framing, so a complete bounded frame from a non-allow-listed
 source is retained with `accepted=0` and a short error code such as
 `device_not_allowed`. Accepted frames, checksum/body failures, truncated
@@ -186,15 +185,22 @@ parameters (one remains valid for backward compatibility), a
 `scope` of `window` or `all`, timezone-qualified `from`/`to` receive timestamps,
 a bounded `limit`, and a positive `before_id` pagination cursor. Interactive
 windows cannot exceed 31 days; `scope=all` browses the complete retained history
-in bounded pages. It returns only safe aggregates and selected location fields.
+in bounded pages. Optional [`playback=window|all`](#per-bus-replay-history-6-september-2026)
+adds independently bounded per-bus history; optional
+[`fleet=all`](#opt-in-observed-bus-inventory-6-september-2026) adds the complete
+sanitized observed-bus inventory. Omitting terminal IDs means all terminals at
+the API level; the frontend separately implements an explicit empty selection.
+It returns only safe aggregates and selected location fields.
 It never returns raw/body bytes, peer addresses/ports,
 authentication material, arbitrary parsed payloads, event digests, or detailed
 error text.
 
-The three-dot **Advanced** menu opens a bounded historical ingestion-event
+**Open sanitized ingestion events** opens a bounded historical ingestion-event
 viewer backed by `GET /api/logs`. It renders sanitized JSON lines and supports
 accepted/rejected filtering, the current terminal filter, selectable page size,
-and cursor-based loading of older retained events. The raw-format view includes
+and cursor-based loading of older retained events. It deliberately ignores the
+report time window; no selected buses produces an empty viewer without an
+all-terminal log request. The JSON view includes
 safe envelope metadata such as receive time, message ID/name, serial, protocol
 edition, checksum/valid/accepted/duplicate state, and the short error code. It
 does not return raw frames, message bodies, parsed payloads, authentication
@@ -208,11 +214,12 @@ The dashboard reports:
   location times;
 - received/accepted/rejected, authentication, heartbeat, duplicate, and
   timestamp-conflict counts for the selected receive-time range;
-- the latest positioned, non-zero fix plus the latest observation, so a newer
-  zero/unpositioned report cannot masquerade as a valid location;
+- separate latest-valid and latest-observed API evidence; Live uses the latest
+  accepted report only, so a newer zero/unpositioned report cannot masquerade
+  as a valid location or trigger an older-fix fallback;
 - GPS-versus-receive delay, altitude, speed, recorder speed, direction,
   mileage, ignition/fix state, satellite count, wireless signal strength,
-  inferred supply voltage, alarm/status words and active bit positions,
+  unverified inferred supply voltage, alarm/status words and active bit positions,
   extended vehicle-signal bits, markers, chronological trail, and recent
   table;
 - safe registration identity, decoded message-type inventory, the vendor `ES`
@@ -221,85 +228,131 @@ The dashboard reports:
 - explicit stale, zero-coordinate, out-of-order, receive/GPS clock-skew,
   future-timestamp, and unpositioned flags.
 
-The two status cards, decoded-data section, each decoded-data detail card, map,
-and retained-location table use native keyboard-accessible disclosure controls.
-They start expanded and can be collapsed independently without stopping data
-refresh; reopening the map recalculates its viewport size.
-The outer **Telemetry and device details** panel is the deliberate exception:
-it starts collapsed to keep the live map and status summary prominent.
+### Observed buses, selection and inspection
 
-Dashboard default-state update (5 September 2026): all dashboard disclosures
-except **GPS-time trail** now start collapsed. The map remains expanded so the
-selected buses and playback range are immediately visible. Its initial viewport
-and subsequent playback-range-handle updates fit only actual points from the
-selected playback tracks whose GPS times fall within the inclusive playback
-start/end range, with a small margin; route gaps remain separate and are never
-bridged or inferred for viewport fitting.
+The Fieldnotes layout keeps the map and **Observed buses** rail visible, outside
+disclosures. Report rows and playback trim start collapsed; report, diagnostics
+and event dialogs open only on request. Each bus card has an inline checkbox
+separate from its report button. Unchecked cards remain below checked cards for
+reselection. **Select all** and **Deselect all**, above the cards, apply immediately.
+None means no buses on either map, in playback, report rows/counts or events;
+the complete observed-card inventory remains visible.
 
-Bus-status addition (5 September 2026): **Bus status** is a second expanded-by-default
-card, immediately below the map. It shows the stable Bus ID and raw terminal ID,
-latest retained frame receive timestamp in IST with a ticking age (for example,
-`5m56s ago`), last reported coordinates, location GPS time, and frame/telemetry
-details. This is current retained activity for the selected terminals, independent
-of the receive-time window, history pagination, and playback handles. No selected
-terminals means all known terminals, consistent with the map.
+Five sort keys work in both directions within the selected and unselected
+groups: last contact, Bus number, terminal ID, GPS report time and recent contact.
+Missing times sort last in either direction, with terminal ID as the tie-breaker.
+The default is last contact descending. Bus labels are assigned from the full
+sorted terminal inventory, not the selected subset. A newly observed
+earlier-sorting identity can renumber them; these are UI labels, not a vehicle
+registry. Select all includes subsequently observed identities. Cards animate
+reordering over 320 ms, retain checkbox focus/scroll position and support
+interruption/reversal; reduced-motion preference disables the animation.
 
-The additive `bus_status` API field contains one record per selected known terminal,
-with allow-listed latest-frame metadata and the existing safe representation of
-its latest accepted location report. A ping may be a heartbeat or a rejected frame;
-it does not establish authentication, a live connection, or a fresh fix. Location
-receive/GPS times are shown separately because the last location can predate the
-last ping. Zero or unpositioned latest reports are marked as having no valid fix,
-not silently replaced by an older positioned report. Missing locations remain
-explicit, GPS-quality warnings remain visible, and no place names are inferred or
-reverse-geocoded. GPS time retains each terminal's existing dashboard-only clock
-correction. Ping ages use the response's server time plus monotonic browser elapsed
-time, not the browser's wall clock; future receive times are marked as clock-ahead
-rather than clamped to zero. All data access remains read-only with no schema change.
+`bus_status` describes each selected known terminal's latest retained ping and
+latest accepted location, independently of the receive window or report page.
+The optional `observed_buses` inventory supplies the same sanitized shape for
+unchecked cards. Contact is not connection, authentication or GPS health.
+Green means a retained ping received from zero through 60.000 seconds ago,
+inclusive; older, missing, invalid or future times are gray. A rejected frame
+can be green. Ages tick from server snapshot time plus monotonic browser elapsed
+time, rather than the browser wall clock.
 
-Local UI refinement (5 September 2026): the dashboard groups bus selection and
-history controls separately, exposes section links and a keyboard skip link, and
-places the map ahead of playback and optional diagnostics. **Auto-refresh** can
-be paused; automatic refresh also waits during playback rather than resetting a
-running replay. Manual **Refresh now** still fetches current data. Invalid custom
-IST ranges are explained before a request is sent. Playback has labelled start/end
-times, **Reset range**, and **Fit selected range** controls, with explicit no-fix
-and single-fix states. Map labels distinguish replay markers from the latest
-plottable location in the current history page.
+Live places only usable coordinates from each selected bus's latest accepted
+location report. A newer zero/unpositioned/invalid report removes its marker,
+never substitutes an older valid fix. Receive and corrected GPS/body times and
+their quality flags remain separate. The report button opens a frozen snapshot
+of contact, location and sanitized device details; close/reopen for newer data.
+Unchecked cards can still be inspected, but selection is needed to load their
+device/registration details. No place names or routes are reverse-geocoded.
 
-On narrow screens, Bus status and retained-location rows become labelled stacked
-cards with every field still available. Playback details wrap instead of being
-truncated, touch targets are enlarged, and event logs retain a bounded scrollable
-dialog. Map and Bus status still start expanded; the other existing disclosures
-stay closed. These changes can be tried without deployment using the synthetic
-[local preview command](../README.md#local-dashboard-design-preview).
+Source evidence:
+[`dashboard.js:22-53`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard_assets/dashboard.js#L22-L53),
+[`dashboard.js:680-777`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard_assets/dashboard.js#L680-L777),
+and [`dashboard.js:920-966`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard_assets/dashboard.js#L920-L966).
 
-Local integration with `9844c29` (5 September 2026) supersedes the UI refinement
-note's playback polling pause: the manual Auto-refresh toggle is retained, but
-when enabled, Bus status keeps refreshing during Playback without changing the
-historical range, viewport, or animation. The redesign preserves the newer
-Live/Playback shared-viewport contract, inline live-activity dots and sortable
-bus table. Fit selected range updates the shared reference and restores the
-non-manual view indicator. These combined changes remain a local preview,
-not evidence of a new deployment.
+### Report periods, replay and refreshes
 
-The terminal filter is a scrollable list of native checkboxes with **Select all**
-and **Deselect all** buttons. Checked terminals produce repeated `terminal_id`
-parameters for both dashboard and ingestion-log queries. No checked terminals
-means no terminal filter, so **Deselect all still shows all data**, not an empty
-result. Bus labels are assigned by sorted IDs across the complete terminal list,
-so narrowing the selection does not renumber buses; raw IDs remain alongside the
-checkbox labels and in detailed telemetry/playback views.
-The browser initially selects **Last 24 hours** and initializes the custom inputs
-to the same duration. The API also defaults to 24 hours; an explicit
-`JTT808_DASHBOARD_DEFAULT_HOURS` override still controls API requests that omit
-time bounds, not the browser's explicitly supplied range.
-Displayed calendar timestamps, playback timeline labels and custom From/To
-inputs use **IST (Asia/Kolkata, UTC+05:30)** regardless of the browser's timezone.
-Custom inputs are converted from IST to UTC when constructing API queries.
-The sanitized Advanced JSON event log retains its original UTC-qualified API
-timestamps. Display timezone is independent of the device body-clock correction:
-showing IST does not establish that an OBU encodes IST or remove skew warnings.
+The browser starts in **Live**, **Last 24 hours**, with replay set to **Use report
+window**. Preset changes apply immediately. Edited custom IST dates require
+**Apply** or **Fit selected range**; invalid bounds show an error before requesting
+data. Applying a report period resets any all-time replay override. The API
+default is also 24 hours unless `JTT808_DASHBOARD_DEFAULT_HOURS` overrides a
+request with omitted bounds; that setting does not override the browser's
+explicit range.
+
+The report window filters **receive timestamps**, not GPS time. Counts cover
+that complete selected window; rows use bounded cursor pages with pinned
+receive-time bounds. Replay loads a separate newest
+`min(200, JTT808_DASHBOARD_MAX_LOCATIONS)` reports per selected bus, at most
+50 buses, independently of report-page size/cursor. **Partial history** is a
+bounded sample, not a complete trip. In window mode, `HistoryTrack` additionally
+clips corrected GPS/body timestamps to the report bounds inclusively. A buffered
+old GPS fix can remain received-report evidence without extending playback
+outside the period. Empty periods show **No fixes** and disable Play, not older
+history. For an older trip, widen the Report window or explicitly select
+**All retained / overrides period** in Replay history.
+
+All selected buses share one GPS clock and follow their own timestamped
+observations; different reporting dates do not imply simultaneous motion.
+Interpolation stays inside reported segments. Optional gap skipping jumps to
+the next actual selected-bus observation across intervals without reports; it
+does not invent a route. Before-first, outside-range and latest-only replay
+markers are labelled **reference only**, not positions at the playback clock.
+Latest-only references come from the frozen history snapshot, not a later
+contact poll. Missing coordinates remain **unplaced**. Inspecting an interpolated
+marker opens its source observation, not the calculated coordinate.
+
+Automatic 30-second contact updates and **Refresh contact** leave the inspected
+history page, replay range, animation and viewport unchanged. Ages still tick
+when Auto-update is paused. **Update history**, period/selection changes and
+paging explicitly replace history/replay. Only one dashboard request runs at a
+time, with a 15-second fetch deadline; queued filter changes supersede stale
+responses. A failed request retains earlier data with a visible warning.
+Manual map inspection after a filter action survives a delayed response.
+Diagnostics distinguishes process totals, persisted contact and history-window
+outcomes and, like report inspection, freezes its opening data.
+
+Displayed dates, playback labels and custom inputs use
+**IST (Asia/Kolkata, UTC+05:30)** independently of browser timezone. Custom inputs
+convert to UTC in requests. Event JSON retains its original UTC-qualified API
+timestamps. Displaying IST does not establish the physical OBU's body-clock basis
+or suppress skew warnings.
+
+Source evidence:
+[`HistoryTrack:80-127`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard_assets/dashboard.js#L80-L127),
+[`period controls:468-507`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard_assets/dashboard.js#L468-L507),
+and [`request/snapshot handling:578-686`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard_assets/dashboard.js#L578-L686).
+
+### Shared fit and empty-period behavior
+
+Fit uses only selected buses' usable loaded track observations received within
+the applied report window, including endpoints, and the active playback trim.
+Eligible report-page observations also contribute. Outside-range and latest-only
+reference markers never widen the fit, even when an explicit all-time replay is
+loaded. Latest Live positions and honest replay reference markers may therefore
+lie outside the fitted period/view.
+
+Both modes share the complete fitted viewport: center, zoom and visible bounds.
+With qualifying tracks, mode buttons restore that reference after manual
+inspection. Explicit period/page/selection/range actions recompute it; ordinary
+contact polling never moves it. Padding is 5 percent and fitted zoom is capped
+at 16. Fitting creates no route lines or inferred travel across reporting gaps.
+
+With no qualifying anchors, automatic fitting, **Fit selected range** and mode
+switches leave the current viewport unchanged. A prominent notice says
+**No usable tracks in the selected period. No zoom fit performed.**
+Older inspection-only markers do not determine zoom. On an initially empty
+page, the startup map is a neutral view, not a fitted result. Choose a wider
+period containing usable tracks to resume fitting; the window is never
+silently widened.
+
+Source evidence:
+[`fit/restore:269-304`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard_assets/dashboard.js#L269-L304),
+[`rangePoints:450-467`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard_assets/dashboard.js#L450-L467).
+The [regression guide](dashboard-ui-test-migration.md) separates controller
+stubs from exact real-Leaflet geometry and historical migration evidence.
+
+### GPS quality and route segmentation
 
 Freshness is always based on GPS body time. Out-of-order detection compares GPS
 time in receive order. Timestamp conflicts are derived from distinct persisted
@@ -316,9 +369,9 @@ says `Route unavailable from OBU`; it never infers a route from coordinates,
 history, or undecoded bytes. Trail segments are coloured by speed. The API uses
 the decoded OBU speed when it is valid; only an absent speed is inferred from
 the great-circle distance and GPS-time interval between adjacent fixes, and the
-playback telemetry box clearly labels that source. Playback animates all selected
-terminals concurrently against one GPS-time axis; no terminal selection means all
-terminals. Deterministic `Bus 1`, `Bus 2`, and subsequent labels keep terminal
+playback telemetry box clearly labels that source. Playback animates selected
+terminals concurrently against one GPS-time axis; an explicit empty selection
+has no playback. Deterministic `Bus 1`, `Bus 2`, and subsequent labels keep terminal
 tracks distinguishable while detailed playback data retains the raw terminal IDs.
 The timeline shows start, end, and intermediate time labels, and draggable range
 handles constrain playback without changing the underlying query. Warning markers
@@ -326,8 +379,9 @@ remain available but are disabled by default; turning them on shows stale,
 clock-skewed, out-of-order, and other flagged fixes.
 
 Route number is not a field in the implemented standard `0x0200` location body.
-The current physical Chemito OBU has not supplied it in any decoded message or
-extension. The API and trail model are route-aware for a future explicitly
+The physical Chemito inventory recorded in [the handoff](handoff.md#historical-checkpoint-archive)
+contained no route number in a decoded message or extension; this is historical
+evidence, not a fresh inventory check. The API and trail model are route-aware for a future explicitly
 decoded OBU field, including changes over time on the same terminal, but raw or
 proprietary values must not be labelled as routes without protocol evidence.
 
@@ -400,6 +454,15 @@ dashboard does not load executable code from a CDN. No tile provider is enabled
 by default: route geometry still renders on a neutral grid, and no operational
 coordinates are disclosed to a third party.
 
+For approved **local synthetic UI review**, use
+`python -m tools.preview_dashboard --port 9111 --map-tiles`, keep the synthetic
+banner/attribution visible, and confirm tiles actually load in the browser.
+This is the repository's preferred review command, not a changed privacy
+default: omitting `--map-tiles` remains the explicit offline/no-external-request
+preview. Tile requests disclose the browser IP and displayed map area; approval
+for synthetic review does not authorize live/production location disclosure.
+See [the preview guide](simulator.md#synthetic-dashboard-review).
+
 The official OpenStreetMap tile policy was rechecked on 29 August 2026. It permits
 normal modest interactive use, but requires the exact HTTPS URL, visible
 attribution, ordinary browser referer/caching behavior, and prohibits bulk
@@ -425,7 +488,14 @@ credential, or other secret in a client-side tile URL; the dashboard rejects
 URL user information and query parameters and returns its tile template to the
 browser by design.
 
-### Secure HTTPS deployment plan (not yet executed)
+### Secure HTTPS deployment
+
+The authenticated pilot has already been deployed; its current recorded release
+and firewall belong in [the handoff](handoff.md#current-state), not in a duplicate
+deployment claim here. The following describes the security design and
+simulator-first installation path, not authorization to update the live bus VM.
+Do not run generic `deploy/aws/provision.ps1` against that existing instance:
+it replaces the complete firewall and can rewrite service configuration.
 
 The AWS provisioner has an opt-in Caddy configuration for a public HTTPS entry
 point. It keeps `JTT808_DASHBOARD_HOST=127.0.0.1`, opens only public TCP 443 for
@@ -443,8 +513,8 @@ group. The password itself is never accepted by the deployment script. Generate
 a bcrypt hash interactively with Caddy and keep the hash file outside this
 repository.
 
-Until public deployment is explicitly approved, use the existing administrative
-SSH path:
+For an installation without approved public exposure, use an approved
+administrative SSH tunnel:
 
 ```powershell
 ssh -i <SSH_KEY_PATH> -L 9110:127.0.0.1:9110 ubuntu@<STATIC_IP>
@@ -469,167 +539,58 @@ profile and renews it automatically.
 
 ## Live dashboard mode (5 September 2026)
 
-The map now defaults to **Live**. The adjacent **Playback** button and persistent
-mode text distinguish current retained reports from historical playback. Live
-uses the existing read-only `bus_status` response, independently of the history
-window, pagination cursor and playback handles. It places one marker at each
-selected bus's latest accepted location report only when that report is
-positioned, non-zero, finite and in coordinate range. A newer invalid report
-removes that bus's marker; it never substitutes an older fix or interpolates a
-Live position. The Bus status row still explains the missing/invalid fix.
-
-**Live activity is not GPS freshness:** a bus is green when its latest retained
-frame was received from zero through **60.000 seconds** ago, inclusive. At
-60.001 seconds it is non-live (gray). Missing, invalid or future receive times
-are also non-live, not assumed current. Rejected frames count as retained pings;
-green establishes neither authentication, a connected socket nor a fresh accepted
-GPS position. GPS-age/skew/fix warnings and IST/corrected body timestamps retain
-their separate meanings. Current ping state also colors bus labels during
-Playback, but those positions remain explicitly historical.
-
-The existing 30-second polling cadence is retained: it bounds database/network
-load while automatically updating map positions and status rows. Only one
-dashboard request can be in flight; intervening automatic refreshes are skipped.
-Pending terminal/filter changes supersede the stale response and run once after
-it finishes. Browsers supporting `AbortSignal.timeout` abort a request after
-15 seconds and surface an error; the next poll retries. Older browsers retain
-single-flight behavior but use their native network timeout.
-Between responses, a one-second timer recomputes ping ages, green/gray labels,
-status dots and Live-state sort order from server response time plus monotonic
-browser elapsed time. Background-tab timer throttling can delay repainting;
-the next tick uses elapsed time, not a count of timer callbacks. Polling means
-new arrivals can take up to the polling interval plus request latency to appear;
-this is not a push stream or proof of real-time delivery.
-
-Live fits actual marker positions on first load and on return to Live. Later
-refreshes reuse marker objects and only refit when changed coordinates leave
-the viewport's inner margin. Panning or zooming pauses auto-fit without pausing
-Live updates, with an explicit status message; clicking **Live** resumes fitting
-and requests fresh data. Empty position sets leave an empty map, not an invented
-location. Changing playback position or either range handle, or pressing Play
-or Playback, visibly leaves Live. Background refreshes continue updating Bus
-status but do not reset the historical tracks, range, viewport or running
-animation. Applying filters/paging reloads that historical view. Return to Live
-uses the newest retained reports, not the playback cursor. Existing concurrent
-playback, within-segment interpolation and route-gap separation are unchanged.
-
-Bus status defaults to **Last ping, descending**, with ascending terminal ID as
-the deterministic tie-breaker. The sort and order selectors also support numeric
-Bus ID, terminal ID, corrected location GPS time and Live state. Unknown time
-values sort last in either direction. Sorting does not renumber the globally
-assigned Bus labels or change terminal filters. Rows/labels use DOM text rather
-than interpreting received fields as HTML. Map and Bus status remain the only
-expanded panels by default; the browser's history default remains 24 hours.
-
-Implementation: `jtt808_server/dashboard_assets/dashboard.js`
-(`isLivePing`, `updatePingAges`, `renderLivePositions`, `compareBusStatuses`,
-`setMapMode`, `loadDashboard`). Regression coverage:
-`tests/test_dashboard_live.py` and `tests/dashboard_live.js`, alongside the
-existing dashboard and bus-status tests. This release changes only dashboard
-assets: no protocol, persistence, configuration, schema or API-contract changes.
-
-Live zoom and table-layout follow-up (5 September 2026): initial Live zoom now
-uses the same actual-point playback-range bounds, margin and maximum zoom as
-Playback, rather than zooming farther into sparse current positions. Without
-any playback points, it falls back to the actual current marker bounds.
-Returning to Live carries the current map zoom across from Playback; clicking
-Live to recenter also keeps a manually chosen zoom. Subsequent automatic
-recentering changes the center only, not the zoom. Marker positions remain
-latest accepted reports, independent of historical playback points. The
-green/gray activity dot now sits directly beside each Bus ID, with an
-accessible Live/Not live label and a tooltip, rather than occupying a separate
-column. It is a status indicator, not a clickable control; Live-state sorting
-and the exact 60-second activity rule are unchanged.
+**Historical implementation note, not the current contract.** The first Live
+release separated latest accepted reports from historical playback and introduced
+retained-contact activity, ticking ages and five sorts. Its latest-marker
+recentering and stacked Bus-status presentation were superseded. Current
+behavior is consolidated in [Observed buses](#observed-buses-selection-and-inspection),
+[refreshes](#report-periods-replay-and-refreshes) and
+[shared fit](#shared-fit-and-empty-period-behavior).
+Deployment/test observations remain in the
+[handoff archive](handoff.md#historical-checkpoint-archive).
 
 ## Exact Live/Playback zoom correction (5 September 2026)
 
-This supersedes the earlier Live zoom follow-up's transition behavior. Switching
-Live -> Playback -> Live now preserves the effective Leaflet `map.getZoom()`
-at each transition, including manually selected zooms above the range-fit cap.
-Only the center may move. Explicit playback-range edits still fit actual
-selected track points in the inclusive range, with the existing margin and
-maximum zoom of 16; subsequent mode switches carry that resulting zoom unchanged.
-Mode switches and same-query Live refreshes preserve the playback range by GPS
-timestamp instead of resetting the handles to the whole history page. If those
-timestamps leave the refreshed bounded page, the handles clamp to available
-points. Explicit filter/page changes still initialize the new history range.
-
-Initial Live rendering uses the selected playback extent, or valid latest
-marker positions when history is empty. If neither has a usable latest marker,
-the initial map zoom remains 4. Live polling never changes that zoom, including
-when the first valid fix arrives later. It may recenter while auto-fit is enabled.
-Pan/zoom still pauses automatic recentering; the Live button resumes it without
-changing zoom. An outstanding filter response cannot overwrite a zoom selected
-after its request began.
-
-Observed root cause in the prior
+**Historical correction, subsequently superseded by the complete viewport
+contract.** Observed root cause in the prior
 [`6221557` source](https://github.com/kwatra/obu-jtt808/blob/6221557fce52754ff7ffae0c991a9237b24182e0/jtt808_server/dashboard_assets/dashboard.js#L592-L603):
 only entry to Live captured the existing zoom; Playback rendered through
 [`fitPlaybackRange`](https://github.com/kwatra/obu-jtt808/blob/6221557fce52754ff7ffae0c991a9237b24182e0/jtt808_server/dashboard_assets/dashboard.js#L873-L885),
-which recalculated it and allowed Leaflet's default animation. The new synthetic
+which recalculated it and allowed Leaflet's default animation. The synthetic
 DOM/Leaflet regression reproduced manual Live zoom 9 changing to 11 after entry
 to Playback. Equal fitting options did not establish equal transition zoom.
-The correction uses explicit transition preservation and synchronous map zoom
-operations, so deferred zoom animation cannot apply a stale fitted value.
+That correction preserved numeric zoom, but did not yet preserve the full
+geographic viewport.
 
-`tests/dashboard_zoom.js` exercises actual registered mode/range/poll handlers
-and records effective zoom immediately, after deferred callbacks, and for every
-intervening map mutation. It covers initial rendering, both transition directions,
-manual zoom, range edits, selected terminals, pending responses, empty history,
-no-fix startup and Live polling. Run it against a directory containing served
-`index.html` and `dashboard.js` to exercise deployed bytes with synthetic data:
+The retained `tests/dashboard_zoom.js` entry point now tests the
+[current shared fit and unchanged empty view](#shared-fit-and-empty-period-behavior),
+not the retired zoom-only behavior. Run it against a directory containing served
+static `index.html` and `dashboard.js` with synthetic data:
 
 ```powershell
 node tests\dashboard_zoom.js <served-assets-directory>
 ```
 
-This harness is not a physical-browser rendering or live vehicle-payload test.
-No server, protocol, configuration, registry, schema, auth or regulatory
-destination changes accompany this frontend correction.
+This harness uses a Leaflet stub; it is not a real-browser geometry or live
+vehicle-payload test. See [test layers](dashboard-ui-test-migration.md#test-layers-and-intentional-presentation-changes).
 
 ## Playback-reference viewport correction (5 September 2026)
 
-This later correction supersedes the zoom-only transition contract above.
+**Historical correction; its fallback behavior is no longer current.**
 The operator reported that **Last 24 hours** still showed different map windows.
 A real Chromium/Leaflet reproduction found equal numeric zoom (8) but different
 centers and geographic bounds: Live centered on the latest marker, whereas
 Playback's fitted center came from the selected historical extent. Preserving
-`getZoom()` alone did not preserve the map window. The prior Live code also
-retained its zoom across explicit history-filter changes and depended on a valid
-latest marker before fitting, even when historical track points were available.
+`getZoom()` alone did not preserve the map window. Full center/zoom/bounds
+restoration replaced that contract. Later 6 September changes restricted fit
+anchors to selected-period observations, removed latest-position and neutral-fit
+fallbacks, and made replay follow the report period by default. Use
+[Shared fit and empty-period behavior](#shared-fit-and-empty-period-behavior)
+and [Report periods](#report-periods-replay-and-refreshes), not those older defaults.
 
-Both modes now use one Playback-derived viewport: Leaflet fits the selected
-inclusive historical range, and the dashboard retains its effective center and
-zoom. Initial load, explicit filter/page changes, and playback-range edits compute
-that viewport. Clicking either **Live** or **Playback** restores it, rather than
-preserving an arbitrary manual zoom or recentering on current bus positions.
-The same-query viewport remains fixed during polling, including historical data
-updates received while Playback is running. Manual pan/zoom is available for
-inspection until a mode button or explicit range/filter action restores/refits
-the reference view. Live markers and Bus status continue updating normally;
-a current position outside the historical viewport does not drag that viewport.
-
-Historical bounds do not depend on whether a latest report has a valid fix.
-When no selected historical points exist, both modes use actual valid latest
-positions as the fallback; with neither, both use the default zoom 4 view.
-If history first becomes available through polling after that fallback, fitting
-waits for an explicit mode action rather than moving the map during the poll.
-No new location, route or valid fix is inferred.
-
-`tests/dashboard_viewport_browser.js` uses the installed Chromium browser and
-vendored Leaflet 1.9.4, not a map stub. It serves synthetic data on loopback and
-compares actual zoom, center and all four visible bounds with an independent
-Leaflet Playback fit at the same map dimensions. Coverage includes initial
-24-hour rendering, repeated mode changes, one-hour -> 24-hour filter changes,
-manual inspection, Live updates, invalid latest fixes, and narrowed playback
-ranges. The ordinary DOM tests retain their unrelated assertions; their
-zoom-only/manual-retention and Live-recentering expectations now assert the
-explicit Playback-reference behavior instead.
-
-The browser test uses Node.js 22+ built-ins and an installed Edge/Chrome binary;
-`JTT808_TEST_BROWSER` can select another Chromium path. It requires no downloaded
-browser, npm package, external tiles, live API data, or dashboard credentials.
-Runtime changes are limited to `dashboard.js` and the explanatory HTML help text.
+The retained real-Chromium/Leaflet entry point and broad regression now verify
+the current contract. Their exact scenario counts, geometry tolerances and
+coverage limitations are in the [regression guide](dashboard-ui-test-migration.md).
 
 ## Per-bus replay history (6 September 2026)
 
@@ -648,17 +609,23 @@ larger requests must select a smaller subset. Buses with no reports have a
 zero count rather than invented positions. `has_more` explicitly marks
 truncated per-bus history. These are bounded samples, not complete trips.
 
-The frontend defaults replay to all retained time, keeps the report table's
-24-hour default, and reloads replay on explicit history/selection actions, not
-contact polls. Its all/none controls distinguish all terminals from no selected
-terminals; the no-selection view masks report data and never requests
-all-terminal logs. GPS-time replay preserves the existing clock correction,
-quality flags and segment boundaries. Optional gap skipping changes the shared
-clock only across intervals without selected-bus samples; it does not create
-coordinates or align observations from different dates.
+The frontend requests `playback=window` by default with its 24-hour report
+window. Applying a report period resets an explicit `playback=all` override.
+The API's window filter is receive-time based; the browser additionally clips
+corrected GPS timestamps to those same inclusive bounds in `HistoryTrack`.
+The JSON report evidence is not discarded by that browser interpretation.
+An all-time Report window removes both bounds even with `playback=window`.
+Explicit history/selection actions reload replay; contact polls do not.
+See [Report periods, replay and refreshes](#report-periods-replay-and-refreshes)
+for empty periods, all-time overrides, gap skipping and reference markers.
 
 All playback reads use the existing read-only SQLite connection and location
 sanitizer. Ingestion, acknowledgements, schema and protocol support are unchanged.
+
+Evidence: [`dashboard.py:55-111`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard.py#L55-L111)
+and [`dashboard.py:487-520`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard.py#L487-L520);
+bounded-query/pagination cases are in
+[`test_dashboard_per_bus_replay.py`](../tests/test_dashboard_per_bus_replay.py).
 
 ## Opt-in observed-bus inventory (6 September 2026)
 
@@ -680,6 +647,15 @@ excluded. Inventory status is loaded once and the selected subset is derived
 from it. Omitting `fleet` or supplying an empty value preserves the prior
 response shape and selected-only status reads. Other nonempty values are
 rejected; existing query and replay limits remain unchanged.
+
+The API still interprets omitted `terminal_id` values as all known terminals.
+For **Deselect all**, the frontend keeps fetching the sanitized fleet inventory,
+omits replay, masks selected fields/counts to empty and skips all-terminal event
+requests. Do not implement an API client by assuming an empty terminal list
+means none. Evidence:
+[`dashboard.py:129-138`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard.py#L129-L138),
+[`dashboard.js:612-628`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard_assets/dashboard.js#L612-L628),
+and [`test_dashboard_fleet_inventory.py`](../tests/test_dashboard_fleet_inventory.py).
 
 ## TLS modes and rotation
 

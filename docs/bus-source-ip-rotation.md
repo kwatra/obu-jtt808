@@ -1,10 +1,10 @@
 # Bus source-IP discovery and firewall rotation
 
-> **Current-state and authorization notice (5 September 2026):** the one-source
+> **Current-state and authorization notice:** the one-source
 > values and three-rule JSON examples below record the earlier one-bus rotation,
 > not the current complete allow-list. The
-> [handoff checkpoint](handoff.md#resume-checkpoint-5-september-2026) records the
-> latest verified seven-source TCP6807 baseline. Read back and preserve every
+> [current handoff state](handoff.md#current-state) records the
+> last verified runtime and complete firewall baseline. Read back and preserve every
 > current rule before any authorized action; never replace it with a historical
 > example.
 >
@@ -20,7 +20,7 @@ This runbook discovers a changed public source IPv4 address for the physical
 pilot OBU without changing the OBU or any regulatory/AIS 140 destination. It
 temporarily relaxes only the JT/T 808 listener firewall rule, observes the
 source of a frame that identifies as the approved bus terminal, and then
-restores a `/32` allow-list.
+restores the approved restricted allow-list, preserving other approved sources.
 
 ## Quick invocation
 
@@ -30,11 +30,14 @@ This means: follow this runbook using the `obu-pilot` AWS profile; read back the
 account, Region, instance, and exact proposed firewall changes; and stop for
 explicit human approval before changing AWS. After approval, temporarily open
 TCP 6807 for no more than 15 minutes, identify only terminal `009217030975`,
-restrict TCP 6807 to the newly observed `/32`, preserve HTTPS and SSH, update
-only that terminal's registry CIDR, verify accepted traffic, and append the
-evidence to this file.
+replace only that bus's approved source entry with the newly approved `/32`,
+preserve other approved TCP6807 sources, HTTPS and SSH, update only that
+terminal's registry CIDR, verify accepted traffic, and append the evidence to
+this file. The independent cloud-side restoration watchdog must be armed and
+verified before opening. This invocation does not authorize IAM changes or new
+paid resources; if a compliant watchdog is unavailable, do not open discovery.
 
-## Pilot identifiers and current recorded state
+## Pilot identifiers and historical source observations
 
 - AWS CLI profile: `obu-pilot`
 - AWS account: `048364544825`
@@ -43,13 +46,14 @@ evidence to this file.
 - Static IPv4 address: `13.234.212.151`
 - JT/T 808 listener: TCP `6807`
 - Physical bus terminal: `009217030975`
-- Current bus source: `223.237.28.90/32`, discovered 28 August 2026
+- Bus source discovered on 28 August 2026: `223.237.28.90/32`
 - Previous bus source: `117.98.25.229/32`, last seen 27 August 2026
-- Separate simulator/operator source: `49.207.196.235/32`; it remains the SSH
-  administration source but is not currently allowed on TCP 6807
+- Separate simulator/operator source at that checkpoint: `49.207.196.235/32`;
+  it remained the SSH administration source but was removed from TCP 6807
 
-Treat addresses in this section as observations, not permanent configuration.
-Always repeat the readback below before changing a rule.
+The source notes describe the 28 August rotation only; they are not the current
+complete firewall. Read [the handoff](handoff.md#current-state), then repeat the
+live readback below before any approved rule change.
 
 ## Safety properties
 
@@ -61,14 +65,17 @@ Always repeat the readback below before changing a rule.
 - `put-instance-public-ports` replaces the complete Lightsail port set. Every
   intended rule must be present in each request.
 - Opening TCP 6807 to `0.0.0.0/0` is temporary discovery only. Use a fixed
-  observation deadline and restore the recorded rules if no valid bus frame
-  arrives.
+  observation deadline of at most 15 minutes and an independently verified,
+  always-on cloud-side AWS restoration watchdog armed before opening. Restore
+  the recorded full rules if no qualifying bus frame arrives.
 - A changed source will initially fail the device-registry CIDR check. The
   server still retains the arrival as rejected raw provenance, allowing its
   terminal identity and peer IP to be inspected. Never acknowledge that frame
   as successful until the source has been approved and configured.
 - Do not infer the bus IP from arbitrary connection attempts. Accept only the
   peer IP attached to a parseable frame whose terminal ID is `009217030975`.
+  A claimed terminal ID alone is not authentication; require explicit candidate
+  approval and accepted authenticated traffic during final verification.
 
 ## 1. Read back and record the exact target
 
@@ -90,7 +97,17 @@ record its SHA-256 digest on the VM.
 
 ## 2. Temporarily open only TCP 6807
 
-Build a JSON file containing the complete intended temporary port set:
+Derive the complete temporary port set from the fresh readback, changing only
+TCP6807 discovery exposure. Preserve all other ports, source lists and aliases
+exactly. Record the opening deadline and exact restore payload outside Git.
+Arm and verify the independent cloud-side watchdog before applying the change;
+do not rely on the operator laptop remaining awake or connected.
+
+<details>
+<summary>Historical 28 August three-rule example — not a current restore payload</summary>
+
+This example records the earlier one-bus configuration. It must not replace a
+freshly read complete firewall:
 
 ```json
 [
@@ -116,7 +133,10 @@ Build a JSON file containing the complete intended temporary port set:
 ]
 ```
 
-Apply it only after the approval readback:
+</details>
+
+Apply the newly reviewed complete payload only after the approval readback and
+watchdog verification:
 
 ```powershell
 aws lightsail put-instance-public-ports `
@@ -125,8 +145,10 @@ aws lightsail put-instance-public-ports `
   --profile $profile --region $region
 ```
 
-Immediately read the rules back. Start a 15-minute deadline; do not leave the
-listener globally open while waiting indefinitely.
+Immediately read the rules back against the approved payload. Enforce the
+already armed deadline; do not leave the listener globally open while waiting
+indefinitely. If verification or controller access fails, restoration must not
+depend on this session recovering.
 
 ## 3. Identify the new bus peer
 
@@ -160,14 +182,15 @@ After approving `<NEW_BUS_IP>`:
 3. Validate the registry using `python3 -m jtt808_server --check-config` under
    the service account.
 4. Restart `obu-jtt808` so the registry is reloaded.
-5. Replace the Lightsail rules again, changing TCP 6807 from `0.0.0.0/0` to
-   the approved final list. For a strict one-bus listener use only
-   `<NEW_BUS_IP>/32`. Add `49.207.196.235/32` only when simulator access is
-   deliberately required.
+5. Replace the Lightsail rules again, changing TCP6807 from `0.0.0.0/0` to
+   the approved final list derived from the pre-change baseline. Replace only
+   the target bus source entry; retain every other approved source unless
+   its removal was separately approved. Do not infer source ownership from
+   an old document or add a simulator/operator address without approval.
 6. Read the firewall back and verify TCP 6807 is no longer public.
 
-Keep the unchanged 443 and SSH objects from the temporary JSON in the final
-request.
+Keep every unaffected rule from the fresh baseline in the final request,
+including unchanged HTTPS and SSH sources/aliases.
 
 ## 5. Verify and record evidence
 
@@ -175,18 +198,26 @@ request.
 - `/readyz` reports the database open and the plain listener ready.
 - TCP 9108 and 9110 listen only on `127.0.0.1`.
 - Public HTTPS still returns an authentication challenge.
-- The device registry contains the same two enabled records and no secret was
-  printed or copied.
+- The device registry retains the baseline identities, enabled states and
+  authentication material, with only the approved target source-CIDR change;
+  no secret was printed or exported.
 - A new frame from the physical terminal is accepted after the registry change.
 - Received-frame counts never decrease and the discovery frame remains stored.
 - Record opening time, closing time, old IP, new IP, AWS operation IDs,
   registry hashes, and final firewall readback.
+- Retire the discovery watchdog only after verifying the complete restricted
+  firewall; record the restoration and retirement evidence.
 
 The quickest rollback is to restore the backed-up registry, restart the
 service, and reapply the exact pre-change Lightsail port JSON. Never alter or
 delete the SQLite database or raw-frame evidence during rollback.
 
 ## Completed rotation: 28 August 2026
+
+**Historical evidence, not the current firewall or a new authorization.**
+The original observations below are preserved. They do not establish that an
+always-on cloud-side watchdog was used in that earlier operation; every future
+global discovery opening must satisfy the current prerequisite above.
 
 - Target: account `048364544825`, Region `ap-south-1`, instance
   `obu-jtt808-pilot`, static IP `13.234.212.151`.

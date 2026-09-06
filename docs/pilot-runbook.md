@@ -5,6 +5,12 @@ must not overwrite, redirect, proxy, or otherwise modify any AIS 140 regulatory
 destination. The pilot is successful only if our feed works **and** the bus
 remains visible on the regulatory/state backend.
 
+For the existing pilot, start with [the current handoff](handoff.md#current-state)
+for dated runtime/firewall evidence and limitations. Preparation steps below
+describe an approved one-bus rollout, not permission to overwrite existing live
+configuration. Never use the simulator-first `deploy/aws/provision.ps1` as a
+generic update for the running bus instance; it replaces the complete firewall.
+
 ## 1. Go/no-go prerequisites
 
 Record the bus registration, OBU terminal identity, SIM/operator, firmware
@@ -81,11 +87,18 @@ must never be used on a bus.
   egress address/range for this pilot.
 - TLS TCP: open only if the test OBU supports TLS and this is the chosen mode.
 - Metrics/health: management network or loopback only.
+- Dashboard: loopback 9110; only an approved authenticated HTTPS proxy on 443
+  may be public. Keep 9108/9110 private and preserve approved SSH rules.
 - Deny all other inbound access. Preserve outbound return traffic on established
   device connections.
 - Verify that no rule affects the existing regulatory destinations or routes.
 
 Capture the firewall change ticket and effective rule set as evidence.
+For cellular source-IP changes, use the separately approved
+[source-IP rotation procedure](bus-source-ip-rotation.md). Historical single-IP
+examples are not the current complete allow-list. Global TCP6807 discovery
+requires a bounded, independent always-on cloud-side restoration watchdog armed
+before opening; a local controller timer is not sufficient.
 
 ## 5. Change one OBU
 
@@ -127,6 +140,37 @@ A duplicate location should still have a raw row and a success acknowledgement.
 If duplicates persist after verified acknowledgements, preserve the evidence as
 a firmware finding rather than changing the de-duplication key to serial/socket.
 
+### Interpreting dashboard evidence
+
+The dashboard is read-only management evidence, not a physical-bus control.
+Green contact can come from a rejected retained ping; it proves neither
+authentication, an active socket nor GPS freshness. Live markers represent
+latest accepted usable reports and may be stale. A latest invalid fix is not
+replaced with an older one. An unchecked bus remains available in the observed
+rail but is excluded from maps, replay, report rows/counts and events.
+
+The Report window is **receive-time** based. Replay defaults to that period,
+loads bounded history separately per bus, and additionally clips corrected
+GPS/body times inclusively to those bounds. Partial history is not a complete
+route. Old buffered reports may remain table evidence without extending the
+windowed replay clock. An explicit all-time replay override is labelled and is
+reset by applying a report period.
+
+Fit uses selected period/trim observations only, not latest-only or outside-range
+references. No qualifying tracks means no fit: the current viewport is unchanged
+with a prominent notice. No fixes disables Play; an initially neutral map is not
+a successful fit or proof that no physical bus exists. Ordinary contact polls
+freeze inspected history and replay. See
+[the current operator contract](server.md#operator-dashboard).
+
+Readiness, authenticated HTTPS, UI acceptance and synthetic browser regressions
+are separate from fresh physical ingest. If no arrivals occur during an approved
+quiet-fleet deployment window, record **ingest continuity unverified**, including
+the observation interval, rather than claiming success or diagnosing power,
+parking or network state. Regulatory portal continuity requires its own evidence.
+Dashboard maintenance never authorizes a physical OBU or regulatory destination
+change.
+
 ## 7. Evidence package
 
 Retain, under the pilot's access and retention controls:
@@ -142,6 +186,12 @@ Retain, under the pilot's access and retention controls:
 - screenshots/reference IDs proving regulatory continuity;
 - a short result noting coordinates, cadence, live/zero fields, duplicates,
   rejection counts, and unresolved Chemito extensions.
+
+For a separately approved dashboard overlay, record source/release/manifest and
+served-asset hashes, exact previous-release rollback, verified online SQLite
+backup and protected-file backup, and restored full firewall. Keep operational
+payloads, credentials and generated deployment state out of Git/chat. Same-VM
+encrypted backups with same-VM keys are not off-host disaster recovery.
 
 ## 8. Rollback
 
