@@ -1,5 +1,52 @@
 # Project handoff and resume guide
 
+## Latest checkpoint: playback follows the period, 6 September 2026
+
+Source
+[`5e7fb9f17f959bd3bbe22cff272794b61b51e853`](https://github.com/kwatra/obu-jtt808/commit/5e7fb9f17f959bd3bbe22cff272794b61b51e853)
+was published to `main`, with all seven changed files read back byte-for-byte.
+Only dashboard JavaScript and HTML changed in the runtime. Finalization was
+observed at `2026-09-06T10:57:33Z` (16:27 IST).
+
+Playback previously defaulted to all retained history independently of the
+24-hour Report window, explaining the August start date. It now defaults to
+Use report window; applying a period resets any explicit all-time override.
+Windowed playback also clips GPS timestamps to the selected bounds, inclusively,
+so a buffered old report received recently cannot extend the playback clock.
+The original received report remains in the snapshot/report evidence. All
+selected buses still load separate bounded histories independently of the
+report page. Empty periods disable playback rather than falling back to old
+fixes. All-time replay remains an explicitly labelled override, or follows an
+all-time Report window. Existing fit and empty-period-view behavior remains.
+
+| Item | Observed value |
+|---|---|
+| Active release | `/opt/obu-jtt808/releases/live-5e7fb9f17f959bd3bbe22cff272794b61b51e853-20260906T105431Z` |
+| Manifest SHA-256 | `6a5c959bdc961c2a2a664e6f744b032c0c4ff84bb333d5dd3f8a283b9e24f7db` |
+| Served JavaScript SHA-256 | `cda2c204a4f3bf49f2ec9ae52e8a53d9f48cffab32823d19bce2316596b67a9c` |
+| Served HTML SHA-256 | `77ef2a218946c80556ace199280a5825bd059ea982993868453e93e59fa17394` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-6b9fb9b2d2ce84923aaef1c7a8758bcf4236135c-20260906T103931Z` |
+| Encrypted backup / rollback directory | `/var/backups/obu-jtt808/live-dashboard-5e7fb9f17f95-20260906T105431Z` |
+
+`python -m unittest tests.test_dashboard_playback_period
+tests.test_dashboard_fit_period tests.test_dashboard_zoom tests.test_dashboard_ux
+tests.test_dashboard_rewrite tests.test_dashboard_viewport_browser
+tests.test_dashboard_live tests.test_dashboard_per_bus_replay -q` passed
+23 tests in 30.424 seconds without skips. Four new cases reproduced the old
+behavior before the fix. Coverage includes per-bus playback, explicit overrides,
+GPS boundary/old-buffered/future reports, empty periods and existing fitting.
+Served assets passed 27 real Leaflet cases with zero browser errors; browser
+assertions include the default windowed request and resetting an older replay
+after selecting 24 hours.
+
+Live `playback=window` readback used `2026-09-05T10:57:31.903Z` through
+`2026-09-06T10:57:31.903Z` and returned zero reports/eligible GPS observations,
+not an August replay range. Backend, CSS/vendor assets, protected configuration,
+schema and old rows were unchanged. No traffic arrived during the 120-second
+observation, so physical ingest continuity remains unverified. The original
+firewall was restored exactly, temporary SSH closed, and the independent
+watchdog retired. This supersedes the all-time playback defaults below.
+
 ## Latest checkpoint: empty-period view, 6 September 2026
 
 Source
