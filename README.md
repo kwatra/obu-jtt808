@@ -337,3 +337,13 @@ include reference markers outside a trimmed playback range, even when those
 reports arrived inside the report window. References can remain visible without
 changing the fitted extent. If no usable tracks fall in the chosen period,
 the neutral view is intentional; old bus positions do not substitute for them.
+
+### Empty-period view (supersedes the neutral-fit fallback above)
+
+When the chosen period contains no usable tracks, automatic fitting, **Fit
+selected range**, and Live/Playback switches leave the current map view
+unchanged. A prominent notice explains that no zoom fit was performed. Older
+latest/replay markers remain available for inspection but do not set the zoom.
+On a fresh page without any eligible tracks, the initial map view remains;
+this is not a fitted extent. Selecting a period with usable tracks restores
+normal fitting and hides the notice.

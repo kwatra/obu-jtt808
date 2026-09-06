@@ -265,38 +265,39 @@ class MapScene {
   }
   fit(points, preserveView = false) {
     this.referencePoints = points;
+    el("fit-empty-notice").hidden = points.length > 0;
+    if (!points.length) {
+      const center = this.map.getCenter();
+      this.reference = {center: [center.lat, center.lng], zoom: this.map.getZoom()};
+      put("view-note", "No tracks in selected period / view unchanged");
+      return;
+    }
     if (preserveView) {
-      if (points.length) {
-        const bounds = L.latLngBounds(points.map(point => [point.latitude, point.longitude])).pad(0.05);
-        const zoom = Math.min(16, this.map.getBoundsZoom(bounds));
-        const midpoint = this.map.project(bounds.getNorthEast(), zoom).add(this.map.project(bounds.getSouthWest(), zoom)).divideBy(2);
-        // Match a fresh Leaflet fit's rounded pixel origin, including odd-sized map containers.
-        const halfSize = this.map.getSize().divideBy(2);
-        const center = this.map.unproject(midpoint.subtract(halfSize).round().add(halfSize), zoom);
-        this.reference = {center: [center.lat, center.lng], zoom};
-      } else {
-        const halfSize = this.map.getSize().divideBy(2);
-        const center = this.map.unproject(this.map.project([20, 78], 4).subtract(halfSize).round().add(halfSize), 4);
-        this.reference = {center: [center.lat, center.lng], zoom: 4};
-      }
+      const bounds = L.latLngBounds(points.map(point => [point.latitude, point.longitude])).pad(0.05);
+      const zoom = Math.min(16, this.map.getBoundsZoom(bounds));
+      const midpoint = this.map.project(bounds.getNorthEast(), zoom).add(this.map.project(bounds.getSouthWest(), zoom)).divideBy(2);
+      // Match a fresh Leaflet fit's rounded pixel origin, including odd-sized map containers.
+      const halfSize = this.map.getSize().divideBy(2);
+      const center = this.map.unproject(midpoint.subtract(halfSize).round().add(halfSize), zoom);
+      this.reference = {center: [center.lat, center.lng], zoom};
       put("view-note", "Manual inspection retained / mode buttons restore new range");
       return;
     }
     this.internalMove = true;
-    if (points.length) this.map.fitBounds(L.latLngBounds(points.map(point => [point.latitude, point.longitude])).pad(0.05), {maxZoom: 16, animate: false, reset: true});
-    else this.map.setView([20, 78], 4, {animate: false, reset: true});
+    this.map.fitBounds(L.latLngBounds(points.map(point => [point.latitude, point.longitude])).pad(0.05), {maxZoom: 16, animate: false, reset: true});
     this.map.invalidateSize({pan: false});
     const center = this.map.getCenter();
     this.reference = {center: [center.lat, center.lng], zoom: this.map.getZoom()};
     this.internalMove = false;
-    put("view-note", points.length ? "Selected report-window tracks" : "No tracks in selected period / neutral view");
+    put("view-note", "Selected report-window tracks");
   }
   restore() {
     if (!this.reference) return;
+    if (!this.referencePoints.length) { this.fit([]); return; }
     this.internalMove = true;
     this.map.setView(this.reference.center, this.reference.zoom, {animate: false, reset: true});
     this.internalMove = false;
-    put("view-note", this.referencePoints.length ? "Selected report-window tracks" : "No tracks in selected period / neutral view");
+    put("view-note", "Selected report-window tracks");
   }
   drawHistory() {
     this.lines.clearLayers();

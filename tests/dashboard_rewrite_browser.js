@@ -248,6 +248,19 @@ async function markers() {
     if(layer instanceof L.Marker) out.push({text:layer.getElement()?.textContent,
       latitude:layer.getLatLng().lat,longitude:layer.getLatLng().lng});});return out;})()`);
 }
+async function unchangedView(label, expected) {
+  await settled();
+  const actual = await evaluate(viewExpression);
+  sameView(actual, expected, label);
+  assert.deepEqual(actual.size, expected.size, `${label}: unchanged map size`);
+  assert.equal(await evaluate("operatorConsole.scene.referencePoints.length"), 0);
+  assert.equal(await evaluate(`(() => {const notice=document.getElementById("fit-empty-notice");
+    return !notice.hidden && notice.getBoundingClientRect().height > 0;})()`), true);
+  assert.match(await evaluate('document.getElementById("fit-empty-notice").textContent'), /No zoom fit performed/);
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), true);
+  evidence.push({label, actual, expected, points: [], leaflet: await evaluate("L.version"),
+    empty_period_view_preserved: true});
+}
 async function applyWindow(value) {
   await change("history-window", value);
   await click("apply-history");
@@ -757,22 +770,24 @@ async function selectBus(id) {
   await click("mode-live");
   await fitMatches("mobile Live shares complete Playback viewport");
 
+  const viewBeforeNoTracks = await evaluate(viewExpression);
   historyShape = "none";
   invalidLatest = false;
   await click("history-reload");
   await settled();
   assert.equal(await evaluate("operatorConsole.replay.times.length"), 0);
-  await fitMatches("no period tracks ignore valid latest-only positions", "neutral");
+  await unchangedView("no period tracks preserve view despite valid latest-only positions", viewBeforeNoTracks);
   historyShape = "neutral";
   await click("history-reload");
   await settled();
-  await fitMatches("no history and no latest use neutral viewport", "neutral");
+  await unchangedView("no history and no latest preserve the same viewport", viewBeforeNoTracks);
   assert.equal((await markers()).length, 0);
   historyShape = "singleton";
   await click("history-reload");
   await settled();
   await click("mode-playback");
   const singleton = await fitMatches("one historical bus determines fit despite reference-only selected buses");
+  assert.equal(await evaluate('document.getElementById("fit-empty-notice").hidden'), true);
   assert.equal(singleton.points.length, 1, "only the loaded track determines the fit");
   assert.equal(await evaluate("operatorConsole.replay.pointsInRange().length"), 1);
   assert.equal(await evaluate('document.getElementById("replay-play").disabled'), true);
@@ -819,9 +834,9 @@ async function selectBus(id) {
   assert.equal(await evaluate('document.getElementById("replay-play").disabled'), true);
   assert.equal(await evaluate('document.getElementById("replay-reset").disabled'), true);
   await click("mode-live");
-  await fitMatches("empty terminal inventory restores neutral reference after pending filter", "neutral");
+  await unchangedView("empty terminal inventory preserves inspection after pending filter", pendingEmptyManualView);
   await click("mode-playback");
-  await fitMatches("empty terminal inventory keeps same neutral playback viewport", "neutral");
+  await unchangedView("empty terminal inventory keeps the same playback viewport", pendingEmptyManualView);
   assert.equal(await evaluate("globalThis.injectionExecuted===true"), false);
   assert.deepEqual(await evaluate("window.__cspViolations"), []);
   assert.deepEqual(errors, []);

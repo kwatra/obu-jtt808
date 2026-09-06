@@ -107,6 +107,7 @@ main { max-width: 1600px; margin: auto; padding: 18px 28px 0; }
 .history-toolbar select { min-height: 36px; font-size: 12px; min-width: 180px; }
 .history-toolbar #fit-view { margin-left: auto; }
 .map-history-scope { padding: 0 20px 12px; color: var(--muted); font-size: 10px; }
+.fit-empty-notice { margin: 0 20px 12px; background: var(--warning-soft); color: var(--warning); border: 1px solid currentColor; font-size: 12px; }
 .custom-window { display: flex; flex-wrap: wrap; gap: 8px; }
 .custom-window input { font-size: 11px; min-height: 36px; }
 .map-stage { position: relative; isolation: isolate; border-block: 1px solid #d8e0e1; }

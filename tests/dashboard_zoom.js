@@ -102,7 +102,8 @@ const narrow = [point(-120000, 12), point(-60000, 12.002)];
   assert.equal(fallback.map.getZoom(), 4, "a latest-only position cannot determine the track viewport");
   fallback.userView([30, 86], 8);
   fallback.app.chooseMode("playback");
-  assert.equal(fallback.map.getZoom(), 4);
+  assert.equal(fallback.map.getZoom(), 8, "an empty period preserves manual zoom across mode switches");
+  assert.deepEqual(fallback.map.getCenter(), {lat: 30, lng: 86});
 
   const neutral = dashboardHarness(assets, now);
   neutral.respond(snapshot([], null, 4));
@@ -112,7 +113,8 @@ const narrow = [point(-120000, 12), point(-60000, 12.002)];
   assert.equal(neutral.map.getZoom(), 4, "no history and no valid current fix use neutral zoom 4");
   neutral.userView([30, 86], 10);
   neutral.app.chooseMode("playback");
-  assert.equal(neutral.map.getZoom(), 4, "mode action restores neutral reference");
+  assert.equal(neutral.map.getZoom(), 10, "an empty period performs no viewport reset");
+  assert.deepEqual(neutral.map.getCenter(), {lat: 30, lng: 86});
 
   const windowed = dashboardHarness(assets, now);
   const oldTerminal = "000000000002";
@@ -138,9 +140,11 @@ const narrow = [point(-120000, 12), point(-60000, 12.002)];
   onlyRecent.filters.from = iso(-3600000);
   windowed.app.accept(onlyRecent, true);
   assert.deepEqual(receivedTimes(), [recent, receivedRecently, reportOnly].map(item => item.received_at).sort());
+  const beforeOldOnly = {center: windowed.map.getCenter(), zoom: windowed.map.getZoom()};
   windowed.app.selection = new Set([oldTerminal]); windowed.app.fitRange();
   assert.equal(windowed.app.scene.referencePoints.length, 0, "an old-only selection has no tracks in this period");
-  assert.equal(windowed.map.getZoom(), 4);
+  assert.deepEqual({center: windowed.map.getCenter(), zoom: windowed.map.getZoom()}, beforeOldOnly,
+    "an old-only selection preserves the current extent rather than substituting a neutral fit");
   windowed.app.selection.clear();
   const allTime = structuredClone(payloadWithWindow); allTime.filters.scope = "all";
   windowed.app.accept(allTime, true);

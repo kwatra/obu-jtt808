@@ -28,3 +28,6 @@ class DashboardFitPeriodTests(unittest.TestCase):
 
     def test_pending_period_respects_newer_manual_inspection(self):
         self.run_case("pending")
+
+    def test_empty_period_keeps_view_and_explains_why(self):
+        self.run_case("empty")

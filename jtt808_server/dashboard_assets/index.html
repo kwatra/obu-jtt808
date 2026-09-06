@@ -47,6 +47,7 @@
           <button id="fit-view" class="quiet compact" type="button">Fit selected range</button>
         </form>
         <p id="map-history-scope" class="map-history-scope">Replay loads history per bus. Report rows use their own time window and page.</p>
+        <div id="fit-empty-notice" class="notice fit-empty-notice" role="status" hidden><p><strong>No usable tracks in the selected period. No zoom fit performed.</strong><br>The current view is unchanged. Older latest/replay positions may still be shown for inspection; they do not determine the zoom. Choose a wider report window to fit older tracks.</p></div>
         <div class="map-stage">
           <div class="map-label"><span class="mode-bullet" aria-hidden="true"></span><strong id="map-mode-label">LATEST ACCEPTED REPORTS</strong><span id="map-position-count">Waiting for positions</span></div>
           <div id="map-canvas" role="region" aria-label="Interactive map of reported positions" tabindex="0"></div>

@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const path = require("node:path");
 const {dashboardHarness} = require("./dashboard_unit_support");
 const assets = path.resolve(process.argv[2]);
@@ -42,6 +43,33 @@ async function setup(points = [...recent, ...old]) {
 }
 
 const cases = {
+  async empty() {
+    const h = await setup(old);
+    h.userView([28.5, 77.2], 12);
+    const before = {center: h.map.getCenter(), zoom: h.map.getZoom()};
+    h.get("history-window").value = "24";
+    h.get("history-window").dispatchEvent({type: "change"});
+    await h.app.flight;
+    assert.equal(h.app.scene.referencePoints.length, 0);
+    assert.deepEqual({center: h.map.getCenter(), zoom: h.map.getZoom()}, before,
+      "an empty 24h period must not reset to an India-wide view");
+    assert.equal(h.get("fit-empty-notice").hidden, false);
+    const noticeHTML = fs.readFileSync(path.join(assets, "index.html"), "utf8")
+      .match(/<div id="fit-empty-notice"[\s\S]*?<\/div>/)?.[0];
+    assert.match(noticeHTML ?? "", /No usable tracks/);
+    const moves = h.mutations.length;
+    h.get("fit-view").click();
+    h.app.chooseMode("playback");
+    h.app.chooseMode("live");
+    assert.equal(h.mutations.length, moves, "empty Fit and mode switches perform no map movement");
+    assert.deepEqual({center: h.map.getCenter(), zoom: h.map.getZoom()}, before);
+    assert.ok(h.app.scene.markers.has(ids[1]), "old positions remain available for inspection, not fitting");
+    h.get("history-window").value = "all";
+    h.get("history-window").dispatchEvent({type: "change"});
+    await h.app.flight;
+    assert.equal(h.get("fit-empty-notice").hidden, true);
+    assert.equal(h.app.scene.referencePoints.length, 2, "a period containing tracks resumes fitting");
+  },
   async pending() {
     const h = await setup();
     let release;

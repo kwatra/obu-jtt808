@@ -127,7 +127,7 @@ async function usability() {
   assert.match(h.get("replay-summary").textContent, /No positioned fixes/);
   assert.equal(h.get("range-first").textContent, "No fixes");
   h.get("fit-view").click();
-  assert.equal(h.app.scene.referencePoints.length, 0, "empty fit explicitly restores neutral view");
+  assert.equal(h.app.scene.referencePoints.length, 0, "empty fit has no track anchors");
   h.get("diagnostics-open").click(); assert.equal(h.get("diagnostics-dialog").open, true);
 }
 

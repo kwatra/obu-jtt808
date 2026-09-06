@@ -208,6 +208,18 @@ async function applyWindow(value) {
   await click("apply-history");
   await settled();
 }
+async function unchangedView(label, expected) {
+  await settled();
+  const actual = await evaluate(viewExpression);
+  sameView(actual, expected, label);
+  assert.deepEqual(actual.size, expected.size, `${label}: unchanged map size`);
+  assert.equal(await evaluate("operatorConsole.scene.referencePoints.length"), 0);
+  assert.equal(await evaluate(`(() => {const notice=document.getElementById("fit-empty-notice");
+    return !notice.hidden && notice.getBoundingClientRect().height > 0;})()`), true);
+  assert.match(await evaluate('document.getElementById("fit-empty-notice").textContent'), /No zoom fit performed/);
+  evidence.push({label, actual, expected, points: [], leaflet: await evaluate("L.version"),
+    empty_period_view_preserved: true});
+}
 async function selectBus(id) {
   await evaluate(`document.querySelectorAll("#fleet-list .bus-select").forEach(input=>{
     if(input.checked !== (input.value===${JSON.stringify(id)})) input.click();
@@ -310,15 +322,16 @@ async function selectBus(id) {
   await click("mode-live");
   await fitMatches("mobile Live shares complete Playback viewport");
 
+  const viewBeforeNoTracks = await evaluate(viewExpression);
   historyShape = "none";
   invalidLatest = false;
   await click("history-reload");
   await settled();
-  await fitMatches("no period tracks ignore valid latest-only positions", "neutral");
+  await unchangedView("no period tracks preserve view despite valid latest-only positions", viewBeforeNoTracks);
   historyShape = "neutral";
   await click("history-reload");
   await settled();
-  await fitMatches("no history and no latest use neutral viewport", "neutral");
+  await unchangedView("no history and no latest preserve the same viewport", viewBeforeNoTracks);
   historyShape = "singleton";
   await click("history-reload");
   await settled();
@@ -339,9 +352,9 @@ async function selectBus(id) {
   sameView(await evaluate(viewExpression), pendingEmptyManual,
     "pending empty response preserves newer manual inspection");
   await click("mode-live");
-  await fitMatches("empty inventory restores neutral reference after pending filter", "neutral");
+  await unchangedView("empty inventory preserves inspection after pending filter", pendingEmptyManual);
   await click("mode-playback");
-  await fitMatches("empty inventory keeps same neutral Playback viewport", "neutral");
+  await unchangedView("empty inventory keeps the same Playback viewport", pendingEmptyManual);
 
   assert.equal(evidence.length, 23, "all 23 independent real-viewport scenarios must run");
   assert.deepEqual(browser.errors, []);
