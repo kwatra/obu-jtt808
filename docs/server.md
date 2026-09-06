@@ -631,6 +631,35 @@ The browser test uses Node.js 22+ built-ins and an installed Edge/Chrome binary;
 browser, npm package, external tiles, live API data, or dashboard credentials.
 Runtime changes are limited to `dashboard.js` and the explanatory HTML help text.
 
+## Per-bus replay history (6 September 2026)
+
+`GET /api/dashboard?playback=all` optionally adds a `playback` object without
+changing the existing report fields or their pagination. `playback=window`
+instead applies the report's receive-time bounds; when the report scope is
+`all`, those bounds are absent too. Omitting `playback` preserves the prior
+response shape and avoids the extra reads.
+
+The object contains `scope`, `from`, `to`, `per_bus_limit`, sanitized `locations`,
+segmented `trails`, and `buses` metadata (`terminal_id`, `loaded_reports`,
+`has_more`). Each selected terminal gets its own newest
+`min(200, JTT808_DASHBOARD_MAX_LOCATIONS)` reports, unaffected by the global
+`limit` or `before_id`. At most 50 terminals can be loaded in one replay;
+larger requests must select a smaller subset. Buses with no reports have a
+zero count rather than invented positions. `has_more` explicitly marks
+truncated per-bus history. These are bounded samples, not complete trips.
+
+The frontend defaults replay to all retained time, keeps the report table's
+24-hour default, and reloads replay on explicit history/selection actions, not
+contact polls. Its all/none controls distinguish all terminals from no selected
+terminals; the no-selection view masks report data and never requests
+all-terminal logs. GPS-time replay preserves the existing clock correction,
+quality flags and segment boundaries. Optional gap skipping changes the shared
+clock only across intervals without selected-bus samples; it does not create
+coordinates or align observations from different dates.
+
+All playback reads use the existing read-only SQLite connection and location
+sanitizer. Ingestion, acknowledgements, schema and protocol support are unchanged.
+
 ## TLS modes and rotation
 
 With `JTT808_TLS_CLIENT_AUTH=none`, the OBU validates the server certificate if

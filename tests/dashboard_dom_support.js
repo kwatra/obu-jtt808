@@ -125,6 +125,10 @@ function harness(assets, now = Date.parse("2026-08-27T12:00:00Z")) {
     fetch: async (url, options) => {
       requests.push({url: new URL(url, "http://localhost"), options});
       const payload = await responder(url);
+      if (new URL(url, "http://localhost").searchParams.has("playback") && !Object.hasOwn(payload, "playback")) {
+        payload.playback = {scope: "all", per_bus_limit: 200, locations: payload.locations || [],
+          trails: payload.trails || [], buses: []};
+      }
       return {ok: true, json: async () => payload};
     },
   };

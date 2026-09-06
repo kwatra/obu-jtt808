@@ -75,7 +75,7 @@ const referenceKinds = new Set(["upcoming", "outside-range", "latest-only"]);
 const referenceText = kind => ({
   upcoming: "First report is after the replay clock",
   "outside-range": "Report is outside the selected replay range",
-  "latest-only": "Latest report only / no usable fix in this history page",
+  "latest-only": "Latest report only / no usable fix in the selected replay history",
 })[kind];
 
 class HistoryTrack {
@@ -83,14 +83,18 @@ class HistoryTrack {
     this.segments = [];
     this.byBus = new Map();
     const knownTimes = new Map();
+    const observations = new Map();
+    for (const point of snapshot.locations || []) {
+      const key = JSON.stringify([point.terminal_id, point.gps_time, point.received_at]);
+      if (!observations.has(key)) observations.set(key, point);
+    }
     for (const trail of snapshot.trails || []) {
       const points = (trail.points || []).filter(point => Number.isFinite(stamp(point.gps_time))
         && Number.isFinite(point.latitude) && Math.abs(point.latitude) <= 90
         && Number.isFinite(point.longitude) && Math.abs(point.longitude) <= 180
         && (point.latitude !== 0 || point.longitude !== 0))
         .map(point => ({
-          ...(snapshot.locations || []).find(item => item.terminal_id === trail.terminal_id
-            && item.gps_time === point.gps_time && item.received_at === point.received_at),
+          ...observations.get(JSON.stringify([trail.terminal_id, point.gps_time, point.received_at])),
           positioned: true, ...point, terminal_id: trail.terminal_id, route_number: point.route_number ?? trail.route_number,
         }))
         .sort((a, b) => stamp(a.gps_time) - stamp(b.gps_time));
@@ -139,6 +143,19 @@ class HistoryTrack {
     const upcoming = points.find(point => stamp(point.gps_time) >= lower && stamp(point.gps_time) <= upper);
     const point = upcoming || points.filter(point => stamp(point.gps_time) < lower).at(-1) || points[0];
     return point ? {terminal_id, point, observation: point, kind: upcoming ? "upcoming" : "outside-range"} : null;
+  }
+  step(elapsed, skipGaps, gapMilliseconds) {
+    const times = this.times.slice(this.start, this.end + 1);
+    if (!times.length) return 0;
+    const next = times.find(time => time > this.cursor);
+    const previous = times.findLast(time => time <= this.cursor);
+    if (skipGaps && next != null && previous != null && next - previous > gapMilliseconds) {
+      const skipped = next - this.cursor;
+      this.cursor = next;
+      return skipped;
+    }
+    this.cursor = Math.min(times[times.length - 1], this.cursor + Math.max(0, elapsed));
+    return 0;
   }
   positions(at) {
     if (!this.times.length) return [];
@@ -295,7 +312,7 @@ class MapScene {
       }
     }
     if (el("quality-markers").checked) {
-      for (const point of history.locations || []) {
+      for (const point of (this.owner.replayData || history).locations || []) {
         if (!this.owner.isSelected(point.terminal_id)) continue;
         if (!usableFix(point) || stamp(point.gps_time) < replay.times[replay.start] || stamp(point.gps_time) > replay.times[replay.end]) continue;
         const warnings = quality(point, stamp(history.generated_at), history.thresholds);
@@ -368,10 +385,14 @@ class OperatorConsole {
   constructor() {
     this.data = null;
     this.history = null;
+    this.replayData = null;
     this.replay = null;
     this.scene = null;
     this.labels = new Map();
     this.selection = new Set();
+    this.noneSelected = false;
+    this.selectAllDraft = false;
+    this.replayScope = "all";
     this.mode = "live";
     this.query = {window: "24", from: "", to: ""};
     this.cursors = [null];
@@ -396,7 +417,17 @@ class OperatorConsole {
     return node;
   }
   now() { return this.clock ? this.clock.server + performance.now() - this.clock.monotonic : NaN; }
-  isSelected(id) { return !this.selection.size || this.selection.has(id); }
+  isSelected(id) { return !this.noneSelected && (!this.selection.size || this.selection.has(id)); }
+  selectionText() { return this.noneSelected ? "No buses selected" : this.selection.size ? `${this.selection.size} selected terminals` : "All observed terminals"; }
+  emptySnapshot(snapshot) {
+    return {...snapshot, bus_status: [], locations: [], trails: [], device_details: [], message_breakdown: [],
+      latest_observed_location: null, latest_valid_location: null,
+      counts: Object.fromEntries(Object.entries(snapshot.counts || {}).map(([key, value]) =>
+        [key, Array.isArray(value) ? [] : typeof value === "number" ? 0 : null])),
+      device_activity: Object.fromEntries(Object.keys(snapshot.device_activity || {}).map(key => [key, null])),
+      pagination: {has_more: false, next_before_id: null, page_count: 0},
+      playback: {scope: this.replayScope, locations: [], trails: [], buses: []}};
+  }
   selectedBuses() { return (this.data?.bus_status || []).filter(bus => this.isSelected(bus.terminal_id)); }
   playbackPositions() {
     const observed = new Map((this.replay?.positions(this.replay.cursor) || []).map(position => [position.terminal_id, position]));
@@ -427,6 +458,10 @@ class OperatorConsole {
     click("retry-request", () => this.request({history: this.wantHistory}));
     el("auto-sync").addEventListener("change", () => this.syncStatus());
     el("history-window").addEventListener("change", () => { el("custom-window").hidden = el("history-window").value !== "custom"; });
+    el("replay-window").addEventListener("change", () => {
+      this.replayScope = el("replay-window").value;
+      this.request({history: true});
+    });
     el("history-form").addEventListener("submit", event => { event.preventDefault(); this.applyHistory(); });
     click("history-reload", () => { this.cursors = [null]; this.page = 0; this.pageWindow = null; this.request({history: true}); });
     click("history-older", () => {
@@ -472,7 +507,16 @@ class OperatorConsole {
     el("quality-markers").addEventListener("change", () => this.scene.drawHistory());
     for (const id of ["fleet-sort", "fleet-order"]) el(id).addEventListener("change", () => this.renderFleet());
     click("selection-open", () => this.openSelection());
-    click("selection-all", () => { el("selection-options").querySelectorAll("input").forEach(input => { input.checked = false; }); this.selectionNote(); });
+    click("selection-all", () => {
+      this.selectAllDraft = true;
+      el("selection-options").querySelectorAll("input").forEach(input => { input.checked = true; });
+      this.selectionNote();
+    });
+    click("selection-none", () => {
+      this.selectAllDraft = false;
+      el("selection-options").querySelectorAll("input").forEach(input => { input.checked = false; });
+      this.selectionNote();
+    });
     click("selection-apply", () => this.applySelection());
     click("diagnostics-open", () => { this.renderDiagnostics(); el("diagnostics-dialog").showModal(); });
     click("logs-open", () => { el("events-dialog").showModal(); this.loadEvents(true); });
@@ -531,12 +575,19 @@ class OperatorConsole {
       this.syncStatus();
       try {
         const params = this.parameters();
+        const includePlayback = (this.wantHistory || !this.history) && !this.noneSelected;
+        if (includePlayback) params.set("playback", this.replayScope);
+        if (this.noneSelected) params.set("limit", "1");
         const response = await fetch(`/api/dashboard?${params}`, {credentials: "same-origin",
           headers: {Accept: "application/json"}, signal: AbortSignal.timeout(15000)});
         if (revision !== this.revision) continue;
         const snapshot = await response.json();
         if (revision !== this.revision) continue;
         if (!response.ok) throw new Error(snapshot.error || `Dashboard unavailable (HTTP ${response.status}).`);
+        if (includePlayback && (!Array.isArray(snapshot.playback?.locations)
+          || !Array.isArray(snapshot.playback?.trails) || !Array.isArray(snapshot.playback?.buses))) {
+          throw new Error("Per-bus playback history is missing from the server response.");
+        }
         this.accept(snapshot, this.wantHistory || !this.history, inspectionRevision !== this.scene.inspectionRevision);
         this.wantHistory = false;
         this.failed = false;
@@ -562,6 +613,7 @@ class OperatorConsole {
     this.pageButtons();
   }
   accept(snapshot, replaceHistory, preserveView = false) {
+    if (this.noneSelected) snapshot = this.emptySnapshot(snapshot);
     this.data = snapshot;
     this.clock = {server: stamp(snapshot.generated_at), monotonic: performance.now()};
     const ids = [...new Set((snapshot.terminals || []).map(item => item.terminal_id))].sort();
@@ -581,8 +633,10 @@ class OperatorConsole {
     this.scene.configure(snapshot.map);
     if (replaceHistory) {
       this.history = snapshot;
+      this.replayData = snapshot.playback || snapshot;
       this.displayPage = this.page;
-      this.replay = new HistoryTrack(snapshot);
+      this.replay = new HistoryTrack(this.replayData);
+      put("replay-gap-note", "");
       this.renderHistory();
       this.renderTimeline();
       this.fitRange(preserveView);
@@ -595,13 +649,15 @@ class OperatorConsole {
     const buses = this.selectedBuses(), now = this.now();
     const order = [...buses].sort((a, b) => busOrder(a, b, el("fleet-sort").value, el("fleet-order").value, this.labels, now));
     put("known-count", number(this.data.terminals?.length, "", 0));
-    put("selected-summary", this.selection.size ? `${buses.length} in this workspace` : "All observed identities");
+    put("selected-summary", this.noneSelected ? "No buses selected" : this.selection.size ? `${buses.length} in this workspace` : "All observed identities");
     put("recent-count", number(buses.filter(bus => recentContact(bus.last_ping, now)).length, "", 0));
     put("no-fix-count", number(buses.filter(bus => !usableFix(bus.latest_location)).length, "", 0));
     const ids = new Set(order.map(bus => bus.terminal_id));
     for (const [id, card] of this.cards) if (!ids.has(id)) { card.remove(); this.cards.delete(id); }
     if (!order.length) {
-      el("fleet-list").replaceChildren(element("div", "empty", "No retained terminal activity. This does not establish a physical bus's state."));
+      el("fleet-list").replaceChildren(element("div", "empty", this.noneSelected
+        ? "No buses selected. Use Select buses to choose a bus or Select all."
+        : "No retained terminal activity. This does not establish a physical bus's state."));
       return;
     }
     el("fleet-list").querySelectorAll(".empty").forEach(node => node.remove());
@@ -684,9 +740,9 @@ class OperatorConsole {
     put("range-start-time", Number.isFinite(start) ? formatIST(start) : "No fixes");
     put("range-end-time", Number.isFinite(end) ? formatIST(end) : "No fixes");
     put("replay-time", track.times.length ? formatIST(track.cursor) : "No fixes");
-    put("replay-summary", !track.times.length ? "No positioned fixes in this history page."
+    put("replay-summary", !track.times.length ? this.noneSelected ? "No buses selected." : "No positioned fixes in the selected replay history."
       : track.times.length === 1 ? "One GPS instant / observation only, no animation."
-        : `${this.selectedBuses().length} selected buses / ${[...track.byBus.keys()].filter(id => this.isSelected(id)).length} with loaded history / ${track.pointsInRange().filter(point => this.isSelected(point.terminal_id)).length} actual fixes in the selected range / page only`);
+        : `${this.selectedBuses().length} selected buses / ${[...track.byBus.keys()].filter(id => this.isSelected(id)).length} with loaded history / ${track.pointsInRange().filter(point => this.isSelected(point.terminal_id)).length} actual fixes in the selected range`);
   }
   renderReplayObservations(positions) {
     el("replay-observations").hidden = this.mode !== "playback";
@@ -726,7 +782,9 @@ class OperatorConsole {
     const advance = now => {
       const delta = Math.max(0, now - previous);
       previous = now;
-      this.replay.cursor = Math.min(this.replay.times[this.replay.end], this.replay.cursor + delta * Number(el("replay-rate").value));
+      const skipped = this.replay.step(delta * Number(el("replay-rate").value), el("replay-skip-gaps").checked,
+        (this.history?.thresholds?.route_gap_seconds ?? 300) * 1000);
+      if (skipped) put("replay-gap-note", `Skipped ${number(skipped / 60000, "minutes")} with no reports from any selected bus. The clock moved to the next actual observation.`);
       this.renderTimeline(); this.scene.renderPositions();
       if (this.replay.cursor >= this.replay.times[this.replay.end]) this.pause();
       else this.animation = requestAnimationFrame(advance);
@@ -735,16 +793,19 @@ class OperatorConsole {
   }
   renderHistory() {
     const data = this.history, counts = data.counts || {}, filter = data.filters || {};
-    put("history-scope", `${this.selection.size ? `${this.selection.size} selected terminals` : "All observed terminals"} / ${filter.scope === "all" ? "All retained receive time"
+    put("history-scope", `${this.selectionText()} / ${filter.scope === "all" ? "All retained receive time"
       : `${formatIST(filter.from)} to ${formatIST(filter.to)}`} / counts cover the full window, not just this page.`);
     el("window-counts").replaceChildren(...[["received", "Frames received"], ["accepted", "Frames accepted"], ["rejected", "Frames rejected"],
       ["locations", "Distinct location reports"], ["duplicates", "Duplicate arrivals"], ["timestamp_conflicts", "Timestamp conflicts"]].map(([key, label]) => {
       const item = element("div"); item.append(element("strong", "", number(counts[key], "", 0)), element("span", "", label)); return item;
     }));
     const rows = data.locations || [];
-    put("map-history-scope", `Replay / viewport: ${rows.length} of ${number(counts.locations, "", 0)} retained reports in this window${data.pagination?.has_more || this.page ? " / partial history" : ""}. Live reports are independent.`);
+    const replay = data.playback;
+    put("map-history-scope", this.noneSelected ? "No buses selected."
+      : replay ? `Replay: ${replay.scope === "all" ? "all retained time" : "report time window"} / ${replay.locations.length} reports loaded separately per bus / newest ${replay.per_bus_limit} maximum per bus${replay.buses.some(bus => bus.has_more) ? " / partial history" : ""}. Report-table pagination does not restrict replay.`
+        : `Replay / viewport: ${rows.length} of ${number(counts.locations, "", 0)} retained reports in this window${data.pagination?.has_more || this.page ? " / partial history" : ""}. Live reports are independent.`);
     put("history-page-note", `${rows.length} of ${number(counts.locations, "", 0)} reports / ${data.pagination?.has_more ? "more pages available" : "end of this result"} / not a complete trip`);
-    put("history-frozen-note", `History snapshot ${formatIST(data.generated_at)}. Map trails, replay and report rows use this bounded page; contact updates do not replace it.`);
+    put("history-frozen-note", `Snapshot ${formatIST(data.generated_at)}. Report rows use this bounded page; replay uses separate per-bus history. Contact updates do not replace either.`);
     const rowNodes = rows.map((point, index) => {
       const row = element("div", "report-row");
       for (const [label, value] of [["Bus", this.label(point.terminal_id)], ["GPS / IST", formatIST(point.gps_time)],
@@ -767,9 +828,10 @@ class OperatorConsole {
     put("page-number", `Page ${this.displayPage + 1}`);
   }
   openSelection() {
+    this.selectAllDraft = false;
     const nodes = (this.data?.terminals || []).map(terminal => {
-      const label = element("label"), input = element("input"); input.type = "checkbox"; input.value = terminal.terminal_id; input.checked = this.selection.has(terminal.terminal_id);
-      input.addEventListener("change", () => this.selectionNote());
+      const label = element("label"), input = element("input"); input.type = "checkbox"; input.value = terminal.terminal_id; input.checked = this.isSelected(terminal.terminal_id);
+      input.addEventListener("change", () => { this.selectAllDraft = false; this.selectionNote(); });
       const text = element("span");
       text.append(this.labelNode(terminal.terminal_id));
       text.append(element("small", "", terminal.terminal_id)); label.append(input, text); return label;
@@ -779,13 +841,17 @@ class OperatorConsole {
   }
   selectionNote() {
     const count = el("selection-options").querySelectorAll("input:checked").length;
-    put("selection-draft-note", count ? `${count} specific terminals` : "All observed terminals / no filter");
+    put("selection-draft-note", count ? `${count} buses selected` : this.selectAllDraft ? "All observed terminals, including future arrivals" : "No buses selected");
   }
   applySelection() {
-    this.selection = new Set([...el("selection-options").querySelectorAll("input:checked")].map(input => input.value));
+    const checked = new Set([...el("selection-options").querySelectorAll("input:checked")].map(input => input.value));
+    this.noneSelected = !checked.size && !this.selectAllDraft;
+    this.selection = this.selectAllDraft || (checked.size && checked.size === el("selection-options").querySelectorAll("input").length)
+      ? new Set() : checked;
     this.cursors = [null]; this.page = 0; this.pageWindow = null;
     el("selection-dialog").close();
     if (this.data) {
+      if (this.noneSelected) this.accept(this.emptySnapshot(this.data), true);
       this.renderFleet();
       this.renderTimeline();
       this.scene.drawHistory();
@@ -961,14 +1027,18 @@ class OperatorConsole {
       el("events-newer").disabled = true; el("events-older").disabled = true;
       put("events-page", "Loading sanitized events...");
       try {
-        const response = await fetch(`/api/logs?${params}`, {credentials: "same-origin", headers: {Accept: "application/json"}, signal: AbortSignal.timeout(15000)});
-        const payload = await response.json();
+        let payload;
+        if (this.noneSelected) payload = {entries: [], pagination: {has_older: false, next_before_id: null}};
+        else {
+          const response = await fetch(`/api/logs?${params}`, {credentials: "same-origin", headers: {Accept: "application/json"}, signal: AbortSignal.timeout(15000)});
+          payload = await response.json();
+          if (!response.ok) throw new Error(payload.error || `Event request failed (HTTP ${response.status}).`);
+        }
         if (revision !== this.events.revision) continue;
-        if (!response.ok) throw new Error(payload.error || `Event request failed (HTTP ${response.status}).`);
         this.events.data = payload;
         el("events-error").hidden = true;
         put("events-lines", payload.entries.length ? payload.entries.map(item => JSON.stringify(item)).join("\n") : "No retained events match these filters.");
-        put("events-scope", `${this.selection.size ? `${this.selection.size} selected terminals` : "All observed terminals"} / all retained time. The history time window does NOT filter this viewer.`);
+        put("events-scope", `${this.selectionText()} / all retained time. The history time window does NOT filter this viewer.`);
         put("events-page", `Page ${this.events.page + 1} / ${payload.entries.length} safe envelopes / original UTC-qualified timestamps`);
         put("events-redaction", `Fields withheld by API: ${(payload.redacted_fields || []).join(", ")}. No raw protocol bytes or authentication material are shown.`);
       } catch (error) {

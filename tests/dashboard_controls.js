@@ -25,6 +25,7 @@ async function queries() {
   h.app.openSelection();
   let boxes = h.get("selection-options").querySelectorAll("input");
   assert.match(h.get("selection-options").textContent, /Bus 1.*000000000001.*Bus 2.*000000000002/);
+  boxes.forEach(box => { box.checked = false; });
   boxes[1].checked = true;
   h.get("selection-apply").click(); await h.app.flight;
   assert.deepEqual(h.requests.at(-1).url.searchParams.getAll("terminal_id"), [terminals[1]]);
@@ -34,13 +35,13 @@ async function queries() {
   h.app.cursors = [null, 9]; h.app.page = 1;
   boxes.forEach(box => { box.checked = true; });
   h.get("selection-apply").click(); await h.app.flight;
-  assert.deepEqual(h.requests.at(-1).url.searchParams.getAll("terminal_id"), terminals);
+  assert.deepEqual(h.requests.at(-1).url.searchParams.getAll("terminal_id"), []);
   assert.equal(h.requests.at(-1).url.searchParams.has("before_id"), false);
   assert.equal(h.app.page, 0);
   h.respond(async () => ({entries: [], pagination: {has_older: false}, redacted_fields: []}));
   await h.app.loadEvents(true);
   assert.equal(h.requests.at(-1).url.pathname, "/api/logs");
-  assert.deepEqual(h.requests.at(-1).url.searchParams.getAll("terminal_id"), terminals);
+  assert.deepEqual(h.requests.at(-1).url.searchParams.getAll("terminal_id"), []);
   assert.equal(h.requests.at(-1).url.searchParams.has("from"), false);
   h.app.openSelection(); h.get("selection-all").click(); h.get("selection-apply").click(); await h.app.flight;
   assert.deepEqual(h.requests.at(-1).url.searchParams.getAll("terminal_id"), []);
@@ -61,7 +62,7 @@ async function queries() {
   h.get("selection-options").querySelectorAll("input").forEach(box => { box.checked = true; });
   h.get("selection-apply").click();
   h.app.openSelection(); h.get("selection-all").click(); h.get("selection-apply").click();
-  h.app.openSelection(); h.get("selection-options").querySelectorAll("input")[0].checked = true; h.get("selection-apply").click();
+  h.app.openSelection(); h.get("selection-none").click(); h.get("selection-options").querySelectorAll("input")[0].checked = true; h.get("selection-apply").click();
   held = false; release(); await inFlight; await flush();
   assert.equal(h.renders.length, before + 1, "superseded payload never reaches rendering");
   assert.deepEqual(h.requests.at(-1).url.searchParams.getAll("terminal_id"), [terminals[0]]);

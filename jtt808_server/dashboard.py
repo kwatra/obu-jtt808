@@ -51,6 +51,9 @@ class DashboardQueries:
         if scope not in {"window", "all"}:
             raise DashboardQueryError("scope must be window or all")
         terminal_ids = _terminal_ids(query)
+        playback_scope = _one(query, "playback") or None
+        if playback_scope not in {None, "all", "window"}:
+            raise DashboardQueryError("playback must be all or window")
 
         if scope == "all":
             from_time = to_time = None
@@ -90,6 +93,16 @@ class DashboardQueries:
             known_terminal_ids = {item["terminal_id"] for item in terminals}
             if any(terminal_id not in known_terminal_ids for terminal_id in terminal_ids):
                 raise DashboardQueryError("terminal_id is not present in dashboard data")
+            playback = None
+            if playback_scope:
+                playback = self._playback(
+                    connection,
+                    terminal_ids or sorted(known_terminal_ids),
+                    from_time if playback_scope == "window" else None,
+                    to_time if playback_scope == "window" else None,
+                    current,
+                    playback_scope,
+                )
             counts = self._counts(connection, terminal_ids, from_time, to_time)
             locations, pagination = self._locations(
                 connection,
@@ -159,6 +172,7 @@ class DashboardQueries:
             "locations": locations,
             "trails": trails,
             "pagination": pagination,
+            **({"playback": playback} if playback_scope else {}),
             "map": {
                 "tile_url": self.config.tile_url,
                 "tile_attribution": self.config.tile_attribution,
@@ -455,6 +469,42 @@ class DashboardQueries:
             "has_more": has_more,
             "next_before_id": next_before_id,
             "page_count": len(locations),
+        }
+
+    def _playback(
+        self,
+        connection: sqlite3.Connection,
+        terminal_ids: list[str],
+        from_time: datetime | None,
+        to_time: datetime | None,
+        now: datetime,
+        scope: str,
+    ) -> dict[str, Any]:
+        if len(terminal_ids) > 50:
+            raise DashboardQueryError("select at most 50 buses for playback")
+        per_bus_limit = min(200, self.config.max_locations)
+        locations = []
+        buses = []
+        for terminal_id in terminal_ids:
+            rows, page = self._locations(
+                connection, [terminal_id], from_time, to_time, per_bus_limit, now, None
+            )
+            locations.extend(rows)
+            buses.append({
+                "terminal_id": terminal_id,
+                "loaded_reports": len(rows),
+                "has_more": page["has_more"],
+            })
+        return {
+            "scope": scope,
+            "from": _format_time(from_time) if from_time else None,
+            "to": _format_time(to_time) if to_time else None,
+            "per_bus_limit": per_bus_limit,
+            "buses": buses,
+            "locations": locations,
+            "trails": build_route_trails(
+                locations, gap_seconds=self.config.route_gap_seconds
+            ),
         }
 
     def _latest_locations(

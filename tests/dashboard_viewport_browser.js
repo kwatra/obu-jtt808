@@ -85,6 +85,8 @@ function snapshot(url) {
     server: {ready: true}, filters: {terminal_ids: selected, scope: url.searchParams.get("scope") || "window", from, to},
     terminals: inventory.map(terminal_id => ({terminal_id})),
     bus_status, locations, trails,
+    playback: {scope: url.searchParams.get("playback") || "all", per_bus_limit: 200, locations, trails,
+      buses: bus_status.map(bus => ({terminal_id: bus.terminal_id, has_more: false}))},
     counts: {locations: locations.length + (older ? 0 : 10)},
     pagination: {has_more: historyShape === "normal" && !older, next_before_id: older ? null : 100},
     map: {external_tiles_enabled: false},

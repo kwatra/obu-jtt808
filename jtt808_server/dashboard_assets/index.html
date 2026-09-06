@@ -39,12 +39,13 @@
       <section class="location-workspace" aria-labelledby="map-heading">
         <div class="map-topline"><div><p class="overline">LOCATION WORKSPACE</p><h2 id="map-heading">Latest reported positions</h2></div><div class="segmented" aria-label="Location mode"><button id="mode-live" aria-pressed="true" type="button">Live</button><button id="mode-playback" aria-pressed="false" type="button">Playback</button></div></div>
         <form id="history-form" class="history-toolbar">
-          <label>History received<select id="history-window"><option value="0.25">Last 15 minutes</option><option value="1">Last hour</option><option value="6">Last 6 hours</option><option value="24" selected>Last 24 hours</option><option value="168">Last 7 days</option><option value="720">Last 30 days</option><option value="all">All retained / paginated</option><option value="custom">Custom IST range</option></select></label>
+          <label>Report window<select id="history-window"><option value="0.25">Last 15 minutes</option><option value="1">Last hour</option><option value="6">Last 6 hours</option><option value="24" selected>Last 24 hours</option><option value="168">Last 7 days</option><option value="720">Last 30 days</option><option value="all">All retained / paginated</option><option value="custom">Custom IST range</option></select></label>
+          <label>Replay history<select id="replay-window"><option value="all" selected>All retained / per bus</option><option value="window">Use report window</option></select></label>
           <div id="custom-window" class="custom-window" hidden><label>From / IST<input id="history-from" type="datetime-local" step="1"></label><label>To / IST<input id="history-to" type="datetime-local" step="1"></label></div>
           <button id="apply-history" class="outline compact" type="submit">Apply</button>
           <button id="fit-view" class="quiet compact" type="button">Fit selected range</button>
         </form>
-        <p id="map-history-scope" class="map-history-scope">History is a bounded page. Live reports are independent of this window.</p>
+        <p id="map-history-scope" class="map-history-scope">Replay loads history per bus. Report rows use their own time window and page.</p>
         <div class="map-stage">
           <div class="map-label"><span class="mode-bullet" aria-hidden="true"></span><strong id="map-mode-label">LATEST ACCEPTED REPORTS</strong><span id="map-position-count">Waiting for positions</span></div>
           <div id="map-canvas" role="region" aria-label="Interactive map of reported positions" tabindex="0"></div>
@@ -54,13 +55,15 @@
         </div>
         <div class="map-caption"><p id="mode-explanation">Live markers use each bus's latest accepted report, not the history cursor. A usable fix may still be stale.</p><label class="check-label"><input id="quality-markers" type="checkbox">History warning dots</label></div>
         <div class="replay-workspace">
-          <div class="replay-heading"><div><span class="overline">GPS-TIME REPLAY</span><p id="replay-summary">Preparing the bounded history page...</p></div><button id="replay-play" type="button" disabled>Play</button></div>
+          <div class="replay-heading"><div><span class="overline">GPS-TIME REPLAY</span><p id="replay-summary">Preparing per-bus playback history...</p></div><button id="replay-play" type="button" disabled>Play</button></div>
           <label class="timeline-label" for="replay-cursor">Shared playback time <output id="replay-time">No fixes</output></label>
           <input id="replay-cursor" class="timeline" type="range" min="0" max="0" value="0" step="1" disabled>
           <div class="timeline-endpoints"><span id="range-first">No fixes</span><span id="range-last">No fixes</span></div>
           <div class="replay-options"><details id="replay-range"><summary>Trim playback range</summary><div class="range-fields"><label>Start <output id="range-start-time"></output><input id="replay-start" type="range" min="0" max="0" value="0" disabled></label><label>End <output id="range-end-time"></output><input id="replay-end" type="range" min="0" max="0" value="0" disabled></label><button id="replay-reset" class="outline compact" type="button" disabled>Reset range</button></div></details><label class="speed-picker">Replay speed<select id="replay-rate"><option value="10">10x</option><option value="60" selected>60x</option><option value="300">300x</option></select></label></div>
           <div id="replay-observations" class="replay-observations" hidden></div>
-          <p class="micro">One shared GPS clock. Interpolation stays inside a reported segment; gaps hold the last observation, never an invented journey.</p>
+          <label class="check-label"><input id="replay-skip-gaps" type="checkbox" checked>Skip periods with no reports from any selected bus</label>
+          <p id="replay-gap-note" class="micro" role="status"></p>
+          <p class="micro">One shared GPS clock. Each bus follows its own timestamped history. Interpolation stays inside reported segments; no motion is invented across gaps.</p>
         </div>
       </section>
     </div>
@@ -75,8 +78,8 @@
   </main>
   <dialog id="selection-dialog" aria-labelledby="selection-title">
     <div class="dialog-heading"><div><p class="overline">WORKSPACE SCOPE</p><h2 id="selection-title">Choose observed buses</h2></div><button class="close-button" type="button" data-close="selection-dialog" aria-label="Close bus selection">Close</button></div>
-    <p>Apply a subset to current reports, history and events. <strong>No specific selection means all observed terminals</strong>, including future arrivals.</p>
-    <button id="selection-all" type="button" class="outline">Use all observed terminals</button><div id="selection-options" class="selection-options"></div>
+    <p>Apply the same selection to the bus list, maps, history and events. Select all includes new observed terminals. Deselect all shows no buses.</p>
+    <div class="selection-actions"><button id="selection-all" type="button" class="outline">Select all</button><button id="selection-none" type="button" class="outline">Deselect all</button></div><div id="selection-options" class="selection-options"></div>
     <div class="dialog-footer"><span id="selection-draft-note"></span><button id="selection-apply" type="button">Apply selection</button></div>
   </dialog>
   <dialog id="report-dialog" class="report-dialog" aria-labelledby="report-title">

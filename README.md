@@ -278,3 +278,25 @@ line. Buses without usable coordinates remain explicitly listed as **unplaced**.
 The shared fitted viewport includes these reference positions so selected buses
 do not disappear off-screen. History is still paginated, not a complete trip.
 See [the handoff](docs/handoff.md) for the actual deployed revision.
+
+### Per-bus replay and explicit selection (6 September 2026)
+
+This extends the visibility-only behavior above: playback now loads separate
+timestamped history for every selected bus, independently of the report table's
+global page. **Replay history** defaults to **All retained / per bus** so buses
+last heard from more than 24 hours ago can replay too. It loads the newest 200
+reports per bus (or the lower configured cap), not every retained report;
+truncation is marked **partial history**. **Use report window** restricts replay
+to the report table's receive-time window instead.
+
+All buses share the actual GPS clock. They do not move simultaneously if their
+observations occurred on different dates. The optional **Skip periods with no
+reports** control jumps global gaps longer than the configured route-gap
+threshold to the next recorded observation. Buses with no usable location
+history cannot be animated. Contact polling preserves the loaded replay.
+
+**Select all** checks all buses and includes future arrivals; **Deselect all**
+clears all checkboxes. Applying an empty selection now means **no buses** across
+the list, maps, reports and events, superseding the earlier empty-means-all
+behavior. The read-only API contract is described in
+[`docs/server.md`](docs/server.md#per-bus-replay-history-6-september-2026).

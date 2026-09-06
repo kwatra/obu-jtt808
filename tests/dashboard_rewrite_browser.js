@@ -95,6 +95,8 @@ function snapshot(url) {
     filters: {terminal_ids: selected, scope: url.searchParams.get("scope") || "window", from, to},
     terminals: inventory.map(terminal_id => ({terminal_id, accepted_frames: 8, rejected_frames: 1, last_received_at: iso(0)})),
     bus_status, locations, trails,
+    playback: {scope: url.searchParams.get("playback") || "all", per_bus_limit: 200, locations, trails,
+      buses: bus_status.map(bus => ({terminal_id: bus.terminal_id, has_more: false}))},
     latest_valid_location: point(ids[0], -3600000, 11, 76),
     latest_observed_location: locations[locations.length - 1] || null,
     device_details: [{terminal_id: ids[0], registration: {manufacturer: untrusted, terminal_model: "Synthetic", received_at: iso(-3600000)}}],
