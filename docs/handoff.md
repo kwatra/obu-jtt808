@@ -1,5 +1,46 @@
 # Project handoff and resume guide
 
+## Latest checkpoint: period-control fitting fix, 6 September 2026
+
+Source
+[`7884bbf5e23fa77ceb9716611bf6a75084414ab3`](https://github.com/kwatra/obu-jtt808/commit/7884bbf5e23fa77ceb9716611bf6a75084414ab3)
+was published to `main`, with all five changed files read back byte-for-byte.
+Only `jtt808_server/dashboard_assets/dashboard.js` changed in the runtime.
+Finalization was observed at `2026-09-06T10:30:15Z` (16:00 IST).
+
+Two reproduced fitting bugs are corrected: choosing a Report window preset
+previously left the old applied window active until Apply, and reference-only
+positions could widen a trimmed range. Presets now apply immediately; Fit also
+applies edited custom IST dates and surfaces invalid bounds. Fit anchors are
+selected buses' usable track observations in the applied receive-time period
+and playback trim, never outside-range reference markers. Reference markers
+and all-retained replay remain available independently. A period without usable
+tracks intentionally retains the neutral view rather than fitting old positions.
+Queued filter responses preserve manual inspection performed after the filter
+action, including when a preset change is followed by Apply.
+
+| Item | Observed value |
+|---|---|
+| Active release | `/opt/obu-jtt808/releases/live-7884bbf5e23fa77ceb9716611bf6a75084414ab3-20260906T102718Z` |
+| Manifest SHA-256 | `4647e00600f81992efdf237fb68b2defb216e0b06d3a853e3a0b6bc3826663ce` |
+| Served JavaScript SHA-256 | `a1447a384fef718b2ad4663e7e8ba44e6d4e41f0478e3fdd99d8a9869b91f02a` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-b19de807e0ed41ded1947b32b47cbde3ca69a862-20260906T095454Z` |
+| Encrypted backup / rollback directory | `/var/backups/obu-jtt808/live-dashboard-7884bbf5e23f-20260906T102718Z` |
+
+`python -m unittest tests.test_dashboard_fit_period tests.test_dashboard_zoom
+tests.test_dashboard_ux tests.test_dashboard_rewrite
+tests.test_dashboard_viewport_browser tests.test_dashboard_live -q` passed
+14 tests in 30.071 seconds without skips. The new period/custom/trim cases
+failed before the runtime fix; existing assertions were preserved. Committed
+and served assets passed 27 exact real Leaflet viewport cases, including the
+new preset-only and out-of-range-reference scenarios, with zero browser errors.
+Backend, vendor assets, HTML/CSS, protected configuration, schema and old
+database rows were unchanged. The API remained ready. No traffic arrived during
+the 120-second observation, so physical ingest continuity remains unverified.
+The original firewall was restored exactly, temporary SSH access closed, and
+the independent watchdog retired. This supersedes the earlier deployed source
+and period-control behavior below; inline card selection remains unchanged.
+
 ## Latest checkpoint: inline bus selection, 6 September 2026
 
 Source
