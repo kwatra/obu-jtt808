@@ -15,6 +15,16 @@ cleanup, full testing and redeployment on 6 September 2026. The current
 [server reference](server.md#operator-dashboard) describe the implemented
 behavior without the sequence of obsolete defaults.
 
+That maintenance is now published and redeployed. Source
+[`ade5c6d746effff1ac421b5df2c4fa913b3e1fb3`](https://github.com/kwatra/obu-jtt808/commit/ade5c6d746effff1ac421b5df2c4fa913b3e1fb3)
+consolidates eight documentation files and removes dead branches from two
+browser test helpers. All ten changed files were read back byte-for-byte from
+`main`. The new release manifest records
+`dashboard_documentation_maintenance_redeployment` with
+`runtime_changed_files: []`: the approved runtime remains byte-identical to
+the preceding `5e7fb9f` deployment. No backend, frontend, vendor, configuration
+or deployment-source changes were introduced by this cleanup.
+
 ### Last finalized deployment
 
 These are recorded observations, not a perpetual health claim. A newer
@@ -24,12 +34,12 @@ an authorized update.
 
 | Item | Last confirmed value |
 |---|---|
-| Source commit | `5e7fb9f17f959bd3bbe22cff272794b61b51e853` |
-| Finalized UTC / IST | `2026-09-06T10:57:33Z` / 16:27 IST |
-| Active release | `/opt/obu-jtt808/releases/live-5e7fb9f17f959bd3bbe22cff272794b61b51e853-20260906T105431Z` |
-| Manifest SHA-256 | `6a5c959bdc961c2a2a664e6f744b032c0c4ff84bb333d5dd3f8a283b9e24f7db` |
-| Previous release / rollback target | `/opt/obu-jtt808/releases/live-6b9fb9b2d2ce84923aaef1c7a8758bcf4236135c-20260906T103931Z` |
-| Encrypted backup / rollback directory | `/var/backups/obu-jtt808/live-dashboard-5e7fb9f17f95-20260906T105431Z` |
+| Source commit | `ade5c6d746effff1ac421b5df2c4fa913b3e1fb3` |
+| Finalized UTC / IST | `2026-09-06T11:27:20Z` / 16:57:20 IST |
+| Active release | `/opt/obu-jtt808/releases/live-ade5c6d746effff1ac421b5df2c4fa913b3e1fb3-20260906T112415Z` |
+| Manifest SHA-256 | `babd90b192d4ff9a1ae56ca0b6dab2561d7a7d0ba79ee51e69afb25f23cc840e` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-5e7fb9f17f959bd3bbe22cff272794b61b51e853-20260906T105431Z` |
+| Encrypted backup / rollback directory | `/var/backups/obu-jtt808/live-dashboard-ade5c6d746ef-20260906T112415Z` |
 | Served JavaScript SHA-256 | `cda2c204a4f3bf49f2ec9ae52e8a53d9f48cffab32823d19bce2316596b67a9c` |
 | Served HTML SHA-256 | `77ef2a218946c80556ace199280a5825bd059ea982993868453e93e59fa17394` |
 | Served CSS SHA-256 | `9795a4ca8021b1f26e3feccf6fdd3f644b01465cb35e094addf639d3c8edb364` |
@@ -62,7 +72,9 @@ the AWS identity and the complete firewall before any authorized change.
 ### Evidence and limitations
 
 The last deployment's default 24-hour playback query returned no reports or
-eligible GPS observations. No traffic arrived during its 120-second
+eligible GPS observations, for the inclusive receive bounds
+`2026-09-05T11:27:18.447Z` through `2026-09-06T11:27:18.447Z`.
+No traffic arrived during its 120-second
 post-restart observation: **physical ingest continuity remains unverified**,
 not failed or proven healthy. No cause for bus silence was inferred.
 Regulatory portal continuity and physical TLS support were not independently
@@ -86,6 +98,14 @@ expected capture skip**, in 42.937 seconds. Both real Chromium suites ran.
 The cleanup removes unused latest-position/neutral-fit oracle branches and
 keeps all 27 broad and 23 focused viewport scenarios and exact tolerances.
 The approved runtime files were not changed.
+
+The maintenance rollout also exercised the downloaded served static assets
+against the committed synthetic real-Leaflet harness: 27 viewport cases,
+zero browser errors and at most one concurrent dashboard request. This was
+not a browser test against live vehicle payloads. VM readiness and authenticated
+HTTPS were confirmed; the rollback timer was disarmed on finalization, the
+complete original firewall was read back after closing temporary SSH, and
+the SSH restoration watchdog exited after retirement.
 
 ### Resume safely
 
