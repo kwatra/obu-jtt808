@@ -1,5 +1,52 @@
 # Project handoff and resume guide
 
+## Latest checkpoint: empty-period view, 6 September 2026
+
+Source
+[`6b9fb9b2d2ce84923aaef1c7a8758bcf4236135c`](https://github.com/kwatra/obu-jtt808/commit/6b9fb9b2d2ce84923aaef1c7a8758bcf4236135c)
+was published to `main`, with all ten changed files read back byte-for-byte.
+Only the three frontend assets changed in the live runtime. Finalization was
+observed at `2026-09-06T10:42:30Z` (16:12 IST).
+
+The operator's screenshot showed the empty-period fallback, not Bus 2
+contributing fit anchors: the footer read "No tracks in selected period /
+neutral view". The fixed zoom-4 India view, with old markers still visible,
+made the fitting result misleading. Empty periods now preserve the exact
+current viewport during automatic fitting, explicit Fit, and mode switches.
+A prominent notice states that no fit was performed and that older positions
+are inspection-only, not zoom anchors. On an initially empty page the startup
+view remains; it is not presented as a fitted extent. A wider period containing
+usable tracks resumes fitting and hides the notice. Receive-time bounds and
+GPS-time playback semantics are unchanged; the window is never silently widened.
+
+| Item | Observed value |
+|---|---|
+| Active release | `/opt/obu-jtt808/releases/live-6b9fb9b2d2ce84923aaef1c7a8758bcf4236135c-20260906T103931Z` |
+| Manifest SHA-256 | `684b05463243a3c0be7113823cc19eab607e6b7940b83944d7251f1066d52a2c` |
+| Served JavaScript SHA-256 | `e2061b1e6e0a239ebe29214bd468b4fd42f871c134aa3c562cfbb0ef19265c96` |
+| Served CSS SHA-256 | `9795a4ca8021b1f26e3feccf6fdd3f644b01465cb35e094addf639d3c8edb364` |
+| Served HTML SHA-256 | `f52b898009b57f69d0d057957ed7d90ddb3ca4d2bd2fa434c5a92c5d7e96dc55` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-7884bbf5e23fa77ceb9716611bf6a75084414ab3-20260906T102718Z` |
+| Encrypted backup / rollback directory | `/var/backups/obu-jtt808/live-dashboard-6b9fb9b2d2ce-20260906T103931Z` |
+
+`python -m unittest tests.test_dashboard_fit_period tests.test_dashboard_zoom
+tests.test_dashboard_ux tests.test_dashboard_rewrite
+tests.test_dashboard_viewport_browser tests.test_dashboard_live
+tests.test_dashboard tests.test_bus_status tests.test_dashboard_rewrite_http -q`
+passed 44 tests in 34.048 seconds without skips. The new empty-period regression
+first reproduced a reset from zoom 12 to zoom 4. Existing empty-result cases now
+assert the exact pre-action viewport rather than the superseded neutral view;
+scenario counts and strict geometric tolerances remain. Served assets passed
+27 real Leaflet cases, including four empty-view preservation cases, with a
+rendered visible notice and zero browser errors.
+
+Live readback showed seven observed buses but no report row in the default
+24-hour query. Backend/vendor files, protected configuration, schema and old
+rows were unchanged. No traffic arrived during the 120-second observation;
+physical ingest continuity remains unverified. The exact original firewall
+was restored, temporary SSH closed, and watchdog retirement acknowledged.
+This supersedes the neutral-fit fallback described in earlier checkpoints.
+
 ## Latest checkpoint: period-control fitting fix, 6 September 2026
 
 Source
