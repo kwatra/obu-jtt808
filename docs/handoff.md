@@ -192,6 +192,31 @@ passed. The repository-owned checker found **86 inline local links across
 10 Markdown files**, with no missing local targets/anchors. No external URL
 or live AWS validation is implied by those results.
 
+### Source update: active-only playback fitting (not deployed)
+
+Playback now has a checked-by-default **Fit only active buses** checkbox beside
+Fit selected range. It fits current replay positions of selected buses with
+usable, reported movement in the trailing ten corrected-GPS minutes, clipped
+to the period/trim. Seeking and checkbox actions fit immediately; animation
+camera work is capped at five updates per second. No qualifying activity leaves
+the exact viewport unchanged. Unchecked fitting and Live retain the whole-range
+behavior. This is loaded-history evidence, not proof of complete fleet activity.
+See [the operator guide](../README.md#active-only-playback-fitting).
+
+Only the three HTML/CSS/JS runtime assets changed. Backend, vendor assets,
+deployment code, configuration and protocol behavior remain unchanged.
+This source update is **not an AWS activation**; the last deployed source
+remains `ddbae457434274a276908cc3db85f7e69fc5ea74`.
+
+Local result: `python -m unittest discover -s tests -v` ran **160 tests:
+159 passed, one expected optional-capture skip**, in 61.750 seconds.
+All five real Chromium harnesses ran, including the new desktop/mobile
+native-checkbox and independent Leaflet-camera cases. Existing full-range
+fixtures explicitly uncheck the new option; all original geometry assertions
+and tolerances remain. The new browser oracle initially omitted Leaflet's
+`invalidateSize({pan:false})` and disagreed on pixel-rounded center while bounds
+matched; it now uses the existing oracle lifecycle without relaxing tolerances.
+
 ## Historical checkpoint archive
 
 <details>

@@ -1,5 +1,23 @@
 # Dashboard UI regression migration
 
+## Active-only playback fitting
+
+Playback now defaults to **Fit only active buses**, using a trailing ten-minute
+corrected-GPS movement window. Existing full-range geometry cases explicitly
+uncheck it in `dashboard_dom_support.js`, `dashboard_unit_support.js` and the
+shared `preset24` browser preload. They retain every original geometry
+assertion and tolerance. The actual-default harness leaves it checked, and
+the unit helper exposes `fitActive: true` for dedicated camera cases.
+
+`python -m unittest tests.test_dashboard_active_fit -v` runs new controller
+coverage in three timezones and an independent real-Chromium/Leaflet harness
+at desktop and mobile widths. It checks the native checked default,
+keyboard/touch checkbox activation, exact zoom/center/four bounds, immediate
+seeking, overlapping activity, expiration, empty-camera preservation,
+unchecked/Live compatibility, polling, selection, buffered reports,
+period/trim bounds and animation throttling. Fixtures are synthetic and
+external requests are rejected; no AWS or vehicle data is used.
+
 ## Activity-default migration
 
 The requested **Last active >3bus** default intentionally supersedes the

@@ -511,11 +511,12 @@ class MapScene {
   }
   fit(points, preserveView = false) {
     this.referencePoints = points;
-    el("fit-empty-notice").hidden = points.length > 0;
+    const active = this.owner.activeFitEnabled();
+    el("fit-empty-notice").hidden = points.length > 0 || active;
     if (!points.length) {
       const center = this.map.getCenter();
       this.reference = {center: [center.lat, center.lng], zoom: this.map.getZoom()};
-      put("view-note", "No tracks in selected period / view unchanged");
+      put("view-note", active ? "No active buses / view unchanged" : "No tracks in selected period / view unchanged");
       return;
     }
     if (preserveView) {
@@ -535,7 +536,7 @@ class MapScene {
     const center = this.map.getCenter();
     this.reference = {center: [center.lat, center.lng], zoom: this.map.getZoom()};
     this.internalMove = false;
-    put("view-note", "Selected report-window tracks");
+    put("view-note", active ? "Following active buses / trailing 10 replay minutes" : "Selected report-window tracks");
   }
   restore() {
     if (!this.reference) return;
@@ -616,6 +617,7 @@ class MapScene {
       entry.label.title = title;
       entry.marker.getElement()?.setAttribute("aria-label", title);
     }
+    owner.followActivePlayback(positions);
     const absent = statuses.length - positions.length;
     put("map-position-count", owner.mode === "live"
       ? `${positions.length} shown${absent ? ` / ${absent} without a usable latest fix` : ""}`
@@ -659,6 +661,8 @@ class OperatorConsole {
     this.cardControls = new Map();
     this.cardAnimations = new Map();
     this.animation = null;
+    this.activeFitCursor = null;
+    this.activeFitAt = -Infinity;
     this.report = null;
     this.events = {revision: 0, busy: false, pending: false, cursors: [null], page: 0, data: null};
   }
@@ -717,6 +721,29 @@ class OperatorConsole {
     }
     return [...unique.values()];
   }
+  activeFitEnabled() { return this.mode === "playback" && el("fit-active-only").checked; }
+  activeRangePoints(positions = this.playbackPositions()) {
+    const at = this.replay?.cursor, snapshotTime = stamp(this.history?.generated_at);
+    if (!Number.isFinite(at) || !Number.isFinite(snapshotTime) || this.history?.filters?.scope === "empty") return [];
+    const lower = Math.max(at - ACTIVITY_BIN, this.replay.times[this.replay.start]);
+    const key = point => JSON.stringify([point.terminal_id, point.gps_time, point.received_at]);
+    const eligible = this.rangePoints().filter(point => stamp(point.gps_time) <= snapshotTime
+      && stamp(point.received_at) <= snapshotTime);
+    const observations = new Set(eligible.map(key));
+    const active = new Set(eligible.filter(point => {
+      const time = stamp(point.gps_time);
+      return time >= lower && time <= at
+        && point.speed_source !== "inferred" && Number.isFinite(point.speed_kph) && point.speed_kph > 0;
+    }).map(point => point.terminal_id));
+    return positions.filter(position => active.has(position.terminal_id) && !referenceKinds.has(position.kind)
+      && observations.has(key(position.observation || position.point))).map(position => position.point);
+  }
+  followActivePlayback(positions) {
+    if (!this.activeFitEnabled() || !this.replay || this.activeFitCursor === this.replay.cursor) return;
+    // Cap camera work at five updates per second, but always fit the final replay instant.
+    if (performance.now() - this.activeFitAt < 200 && this.replay.cursor !== this.replay.times[this.replay.end]) return;
+    this.fitRange(false, positions);
+  }
   start() {
     this.scene = new MapScene(this);
     this.customWindow = new CustomReportWindow(this);
@@ -763,25 +790,26 @@ class OperatorConsole {
         this.fitRange();
       }
     });
+    el("fit-active-only").addEventListener("change", () => this.fitRange());
     click("replay-play", () => this.togglePlay());
     click("replay-reset", () => {
       if (!this.replay) return;
       this.pause(); this.replay.setRange(0, this.replay.times.length - 1); this.rangeChanged();
     });
     el("replay-cursor").addEventListener("input", () => {
-      this.pause(); this.chooseMode("playback"); this.replay.cursor = Number(el("replay-cursor").value); this.renderTimeline(); this.scene.renderPositions();
+      this.pause(); this.replay.cursor = Number(el("replay-cursor").value); this.chooseMode("playback"); this.renderTimeline();
     });
     el("replay-cursor").addEventListener("keydown", event => {
       const keys = ["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", "Home", "End", "PageUp", "PageDown"];
       if (!keys.includes(event.key) || !this.replay?.times.length) return;
       event.preventDefault();
-      this.pause(); this.chooseMode("playback");
+      this.pause();
       const times = this.replay.times.slice(this.replay.start, this.replay.end + 1);
       const ahead = ["ArrowRight", "ArrowUp", "PageUp"].includes(event.key);
       const candidates = times.filter(time => ahead ? time > this.replay.cursor : time < this.replay.cursor);
       this.replay.cursor = event.key === "Home" ? times[0] : event.key === "End" ? times[times.length - 1]
         : ahead ? candidates[0] ?? times[times.length - 1] : candidates[candidates.length - 1] ?? times[0];
-      this.renderTimeline(); this.scene.renderPositions();
+      this.chooseMode("playback"); this.renderTimeline();
     });
     for (const [id, isStart] of [["replay-start", true], ["replay-end", false]]) {
       el(id).addEventListener("input", () => {
@@ -1048,21 +1076,40 @@ class OperatorConsole {
     this.cardAnimations.clear();
     this.cards.forEach(card => { card.style.zIndex = ""; });
   }
-  fitRange(preserveView = false) {
+  fitRange(preserveView = false, positions) {
     if (!this.scene) return;
-    this.scene.fit(this.rangePoints(), preserveView);
+    const active = this.activeFitEnabled();
+    const points = active ? this.activeRangePoints(positions) : this.rangePoints();
+    this.scene.fit(points, preserveView);
+    this.activeFitCursor = active ? this.replay?.cursor : null;
+    this.activeFitAt = performance.now();
+    el("active-fit-note").hidden = !active;
+    const note = `${points.length ? `Following ${points.length} active ${points.length === 1 ? "bus" : "buses"}.`
+      : "No active buses in the trailing window. View unchanged."} Active means a usable OBU moving report in the previous 10 replay minutes, including this instant. Loaded history only; partial routes can miss activity. Uncheck to fit the whole selected range.`;
+    if (el("active-fit-note").textContent !== note) put("active-fit-note", note);
+    this.describeMode();
+  }
+  describeMode() {
+    put("mode-explanation", this.mode === "live"
+      ? "Live markers use each bus's latest accepted report, not the history cursor. A usable fix may still be stale."
+      : (this.activeFitEnabled()
+        ? "The camera follows current replay positions of buses with loaded moving reports in the previous 10 GPS minutes. Other selected buses remain available for inspection and may be off-screen. "
+        : "Zoom fits tracks received in the selected report window; older replay positions may be off-screen. ")
+      + "Blue-grey dashed labels are reference only, not positions at the replay clock; brown labels hold observations across gaps. Lines: grey <1, blue <20, teal <40, orange 40+ km/h (reported/inferred speed, not current motion).");
   }
   chooseMode(mode) {
+    const wasActive = this.activeFitEnabled();
     if (mode === "live") this.pause();
     this.mode = mode;
     el("mode-live").setAttribute("aria-pressed", String(mode === "live"));
     el("mode-playback").setAttribute("aria-pressed", String(mode === "playback"));
+    el("fit-active-control").hidden = mode !== "playback";
+    el("active-fit-note").hidden = !this.activeFitEnabled();
     put("map-heading", mode === "live" ? "Latest reported positions" : "Replay the reported trail");
     put("map-mode-label", mode === "live" ? "LATEST ACCEPTED REPORTS" : "HISTORICAL PLAYBACK");
-    put("mode-explanation", mode === "live"
-      ? "Live markers use each bus's latest accepted report, not the history cursor. A usable fix may still be stale."
-      : "Zoom fits tracks received in the selected report window; older replay positions may be off-screen. Blue-grey dashed labels are reference only, not positions at the replay clock; brown labels hold observations across gaps. Lines: grey <1, blue <20, teal <40, orange 40+ km/h (reported/inferred speed, not current motion).");
-    this.scene.restore();
+    this.describeMode();
+    if (wasActive || this.activeFitEnabled()) this.fitRange();
+    else this.scene.restore();
     this.scene.drawHistory();
     this.scene.renderPositions();
     this.syncStatus();
@@ -1133,7 +1180,10 @@ class OperatorConsole {
     if (this.animation != null) { this.pause(); return; }
     if (!this.replay || this.replay.times.length < 2 || this.replay.start === this.replay.end) return;
     this.chooseMode("playback");
-    if (this.replay.cursor >= this.replay.times[this.replay.end]) this.replay.cursor = this.replay.times[this.replay.start];
+    if (this.replay.cursor >= this.replay.times[this.replay.end]) {
+      this.replay.cursor = this.replay.times[this.replay.start];
+      if (this.activeFitEnabled()) this.fitRange();
+    }
     let previous = performance.now();
     put("replay-play", "Pause");
     const advance = now => {

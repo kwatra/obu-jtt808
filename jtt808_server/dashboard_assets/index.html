@@ -61,8 +61,12 @@
             </fieldset>
           </div>
           <button id="apply-history" class="outline compact" type="submit">Apply</button>
-          <button id="fit-view" class="quiet compact" type="button">Fit selected range</button>
+          <div class="fit-controls">
+            <button id="fit-view" class="quiet compact" type="button">Fit selected range</button>
+            <label id="fit-active-control" class="check-label" hidden><input id="fit-active-only" type="checkbox" checked aria-describedby="active-fit-note">Fit only active buses</label>
+          </div>
         </form>
+        <p id="active-fit-note" class="map-history-scope" role="status" hidden></p>
         <p id="activity-period-note" class="map-history-scope" role="status">Finding the latest period with at least 3 selected buses reporting movement...</p>
         <div class="activity-legend" aria-label="Distinct buses with moving reports per ten-minute bucket"><span class="activity-zero">0 / no moving reports</span><span class="activity-one">1 bus</span><span class="activity-two">2 buses</span><span class="activity-three">3 buses</span><span class="activity-many">4+ buses</span><span class="activity-unknown">Unavailable / not zero</span></div>
         <p id="activity-help" class="micro activity-help">Ten-minute UTC-aligned buckets, displayed in IST. &gt;Nbus means at least N selected buses with usable positioned reports and reported speed &gt;0. Custom track: receive time. Replay track: corrected GPS time within the chosen receive window (or explicit all-time replay). Not continuous or simultaneous motion; gray is not proof of parking. Focus either activity strip and use Arrow keys / Home / End for exact counts and times. Counts use retained reports independently of the sampled routes.</p>

@@ -373,6 +373,10 @@ external tile requests and is not physical-device, Safari or Firefox evidence.
 
 ### Shared fit and empty-period behavior
 
+This describes the whole-range fitter: Live and Playback with
+**Fit only active buses** unchecked. The new default-on Playback option
+adds the rolling activity filter described below.
+
 Fit uses only selected buses' usable loaded track observations received within
 the applied report window, including endpoints, and the active playback trim.
 Eligible report-page observations also contribute. Outside-range and latest-only
@@ -399,6 +403,28 @@ Source evidence:
 [`rangePoints:450-467`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard_assets/dashboard.js#L450-L467).
 The [regression guide](dashboard-ui-test-migration.md) separates controller
 stubs from exact real-Leaflet geometry and historical migration evidence.
+
+### Active-only playback camera
+
+For the active-only camera, see
+[the operator's active-fitting guide](../README.md#active-only-playback-fitting).
+The feature is entirely browser-side: no query, schema, ingest or listener
+change. `OperatorConsole.activeRangePoints` filters usable selected/period
+observations to reported movement in the trailing ten corrected-GPS minutes,
+clipped at the current replay start. It excludes inferred speed and future
+snapshot timestamps. `followActivePlayback` follows qualifying current replay
+positions at most five times per wall-clock second during animation; explicit
+seeks/Fit act immediately, and the final instant bypasses that throttle.
+`fitRange` retains a newer manual view across delayed history responses.
+
+The per-bus replay limit is unchanged. Unlike retained activity aggregates,
+camera membership can only use loaded reports; a sparse/partial sample may
+miss active buses. No match preserves the view without falling back to old
+latest positions. The rolling activity interval is not a UTC-aligned color
+bucket, and it does not change bus selection or route drawing.
+Implementation: [`dashboard.js:725-746`](../jtt808_server/dashboard_assets/dashboard.js#L725-L746)
+and [`dashboard.js:1079-1118`](../jtt808_server/dashboard_assets/dashboard.js#L1079-L1118);
+regressions: [`test_dashboard_active_fit.py`](../tests/test_dashboard_active_fit.py).
 
 ### GPS quality and route segmentation
 

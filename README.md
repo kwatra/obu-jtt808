@@ -317,6 +317,10 @@ more than 31 days, but the selected request still must be ordered and at most
 
 ### Fitting and empty periods
 
+The full-range behavior below applies to Live and to Playback with
+**Fit only active buses** unchecked. Playback enables the active-only option
+by default; its additional behavior is described next.
+
 Fit uses selected buses' usable loaded track observations received within the
 applied report window and active playback trim. Eligible report-page points
 also contribute. Outside-range and latest-only reference markers never widen
@@ -328,6 +332,29 @@ tracks exist, fitting and mode changes leave the current view unchanged and
 show **No usable tracks in the selected period. No zoom fit performed.**
 On an initially empty page, the initial map view is not a fitted result.
 Older markers can remain visible for inspection without determining the zoom.
+
+### Active-only playback fitting
+
+In Playback, **Fit only active buses** appears beside **Fit selected range**
+and starts checked. The camera follows current replay positions of selected
+buses that have a usable report with OBU-reported speed above zero in the
+preceding **10 corrected-GPS minutes**, including both endpoints. The rolling
+window is clipped to the playback period/trim; receive-window restrictions still
+apply. This is not the UTC-aligned bucket used to color the timeline.
+
+Scrubbing, keyboard seeking and Fit update immediately. During Play, camera
+updates are capped at five per second; the final instant is always handled.
+Stationary, inferred-speed-only, future, invalid and reference-only evidence
+cannot establish activity. Other selected buses remain available on the map
+and in the observed table; the checkbox changes fitting, not selection.
+With no qualifying activity, the current viewport stays unchanged and a notice
+explains why. Uncheck to restore whole-range fitting; Live is unchanged.
+
+This uses **loaded history**, not every retained location. Partial replay
+samples can miss movement, so absence is not proof a bus was parked. An active
+bus's displayed position can still be interpolated or held under the existing
+replay rules. Contact polling does not re-fit a paused cursor. To inspect freely
+while the replay clock advances, uncheck active-only fitting.
 
 ### Refreshes, diagnostics and evidence
 

@@ -1,8 +1,9 @@
 "use strict";
 
-// Existing temporal fixtures explicitly exercise 24h, not the activity-default resolver.
+// Existing temporal/geometry fixtures exercise 24h and the whole-range (unchecked) fitter.
 const preset24 = `document.addEventListener("DOMContentLoaded", () => {
   operatorConsole.query.window="24"; document.getElementById("history-window").value="24";
+  document.getElementById("fit-active-only").checked=false;
 });`;
 function withActivity(payload, url) {
   if (!url.searchParams.has("activity") || payload.activity) return payload;

@@ -141,7 +141,7 @@ class FakeMap {
   eachLayer(callback) { this.layers.forEach(callback); }
 }
 
-function dashboardHarness(assets, now = Date.parse("2026-09-05T12:00:00Z"), {actualDefault = false} = {}) {
+function dashboardHarness(assets, now = Date.parse("2026-09-05T12:00:00Z"), {actualDefault = false, fitActive = actualDefault} = {}) {
   const {get, root} = createDocument(assets);
   const source = fs.readFileSync(path.join(assets, "dashboard.js"), "utf8");
   const timers = [], requests = [], mutations = [], resizeObservers = [], timeouts = [];
@@ -226,6 +226,7 @@ function dashboardHarness(assets, now = Date.parse("2026-09-05T12:00:00Z"), {act
   const run = code => vm.runInContext(code, context);
   const app = run("operatorConsole");
   if (!actualDefault) { app.query.window = "24"; get("history-window").value = "24"; }
+  get("fit-active-only").checked = fitActive;
   return {
     app, context, get, run, timers, requests, mutations, resizeObservers, timeouts,
     get map() { return map; },

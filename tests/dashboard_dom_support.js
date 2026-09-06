@@ -148,6 +148,7 @@ function harness(assets, now = Date.parse("2026-08-27T12:00:00Z")) {
   }`);
   const app = run("operatorConsole");
   app.query.window = "24"; get("history-window").value = "24";
+  get("fit-active-only").checked = false;
   return {html, get, run, app, timers, requests, renders, root, initialize: () => initialize(),
     advance: ms => { elapsed = ms; }, respond: callback => { responder = callback; },
     stubSnapshots: () => { app.accept = (data, replaceHistory) => { renders.push({data, replaceHistory}); }; }};
