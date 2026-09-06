@@ -1,5 +1,61 @@
 # Project handoff and resume guide
 
+## Latest checkpoint: per-bus replay, 6 September 2026
+
+This checkpoint supersedes the deployment identities and empty-selection
+behavior below. Source
+[`9e4b58d07358bdb1726717630f7696f5a305bb31`](https://github.com/kwatra/obu-jtt808/commit/9e4b58d07358bdb1726717630f7696f5a305bb31)
+was pushed to `main`; all 14 changed files were read back from `main` and matched
+their committed bytes. The read-only `dashboard.py` API and three frontend
+assets were deployed together. Finalization was observed at
+`2026-09-06T06:29:09Z` (11:59 IST).
+
+Playback now loads bounded history separately for each selected bus, defaulting
+to all retained receive time rather than the report table's 24-hour/global-page
+limit. Each bus advances on its recorded GPS timestamps. Optional global gap
+skipping jumps to the next actual observation; no motion across unreported
+segments or different dates is invented. The newest 200 reports per bus are
+loaded, with partial-history disclosure. Select all and Deselect all are
+explicit controls; applying no checked buses produces an empty workspace,
+including maps, report counts and events.
+
+| Item | Observed value |
+|---|---|
+| AWS target | Account `048364544825`, `ap-south-1`, `obu-jtt808-pilot`, `13.234.212.151` |
+| Active release | `/opt/obu-jtt808/releases/live-9e4b58d07358bdb1726717630f7696f5a305bb31-20260906T062608Z` |
+| Manifest SHA-256 | `febc8cc5f1e03e171388533b24faa6dbf88a39aaa577ef06f5b56695f5371803` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-3e57e9f8d7a14ccb10d9a51f86d30f9fdfd1d08f-20260906T025407Z` |
+| Encrypted backup / rollback directory | `/var/backups/obu-jtt808/live-dashboard-9e4b58d07358-20260906T062608Z` |
+| Deployed dashboard API SHA-256 | `bbe63e146ebb90a7879be73a126ab08d510c202e1401c9f8f5997ea4351567fd` |
+| Served HTML SHA-256 | `bc89ee0b64e798fb5455973397fcff0c866e8c27410f348ac3e1674a8fef507f` |
+| Served CSS SHA-256 | `8f964d9fe0e346489240d7d20b1ad71bcdb5d8d89996cfd33df598f38da6684c` |
+| Served JavaScript SHA-256 | `dac0d0b5055457380d103a7c7c06828cc59e17a6039fb4a5c796b77252546c4d` |
+
+The on-VM `/api/dashboard?limit=1&playback=all` readback returned one report-table
+row but 1,025 separate replay reports: Bus 2 had 25, and Buses 3 through 7 had
+200 each. Every one of those six buses had multiple usable GPS timestamps and
+distinct reported coordinates. Bus 1 had no location history and cannot be
+animated. Only counts were exported for this live coverage check, not coordinates
+or live payloads. The API was ready, `preview=false`, with external tiles enabled.
+
+`python -m unittest discover -s tests -q` ran 87 tests in 41.202 seconds,
+`OK (skipped=1)`; the skip remains the optional operator-supplied reference
+capture. Coverage includes per-bus query bounds and pagination independence,
+two buses moving under a shared clock, true empty selection, missing-playback
+response errors, and gap skipping. The deployed static bytes also passed the
+committed real Chromium/Leaflet harness: 23 exact viewport scenarios, zero
+browser/CSP errors, and at most one dashboard request in flight.
+
+All other backend/vendor files, protected configuration, schema and old
+database rows were unchanged. No traffic arrived during the 120-second
+post-restart observation, so physical ingest continuity remains unverified under
+the approved quiet-fleet pilot exception. The deployment finalized successfully;
+a subsequent controller-side network interruption affected the final public
+probe, not activation. A fresh AWS/firewall/HTTPS readback then confirmed the
+exact original firewall, closed temporary SSH, and working authenticated HTTPS.
+The independent restoration watchdog completed and its retirement was acknowledged.
+No physical OBU or regulatory destination was changed.
+
 ## Latest checkpoint: shared bus visibility, 6 September 2026
 
 This checkpoint supersedes the earlier deployment identities below. Dashboard
