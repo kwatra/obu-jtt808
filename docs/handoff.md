@@ -137,10 +137,13 @@ the SSH restoration watchdog exited after retirement.
    controller awake and restore/read back the original firewall afterward.
 4. Do not use generic `deploy/aws/provision.ps1` against this live pilot: it can
    replace the complete firewall and interrupt the approved bus sources.
-   Root-only prior overlay recipes are under
-   `/var/backups/obu-jtt808/controller-<source-prefix>/` on the VM; review and
-   repin them before reuse. Session-generated recipes/evidence are not supplied
-   by a fresh clone and must not be committed with secrets or deployment state.
+   Use the tracked code in `deploy/aws/dashboard/` and follow
+   [the dashboard deployment guide](dashboard-deployment.md).
+   Supply reviewed private local settings and fresh deployment evidence;
+   a fresh clone includes reusable tools, not credentials or generated state.
+   Root-only prior recipes under
+   `/var/backups/obu-jtt808/controller-<source-prefix>/` remain historical
+   evidence, not automatically safe source-pinned commands to rerun.
 5. For renewed physical traffic, use sanitized on-VM accepted/raw aggregates
    and the [pilot runbook](pilot-runbook.md). Source-IP discovery is a separate
    approved operation governed by [the rotation runbook](bus-source-ip-rotation.md);
@@ -151,6 +154,43 @@ CAN support, vendor voltage meanings and route availability remain
 evidence-limited; see the server reference and historical inventory below.
 Never enable a physical OBU feature or alter a regulatory destination as part
 of dashboard maintenance.
+
+### Repository tooling maintenance after the activity release
+
+The session-only deployment/inspection/packaging/main-readback recipes are now
+maintained under `deploy/aws/dashboard/`. The
+[new guide](dashboard-deployment.md) documents settings, source pins,
+admission, watchdogs, backup, rollback and recovery. The original scratch
+recipes and generated payloads have not been copied into Git. In particular,
+credentials, SSH trust files, local target settings, baselines, archives,
+prepared/served trees, browser profiles and deployment logs remain private
+ignored state. Existing tracked browser fixtures remain the authoritative
+test sources rather than copies harvested from a served directory.
+
+Current guidance now consistently uses Last active >3bus, explicit none/empty
+scopes, receive-time custom colors and GPS-time playback colors. Historical
+records below retain their then-current defaults and observations.
+`tools/check_doc_links.js` replaces the scratch documentation-link helper and
+checks inline local Markdown links offline, with its own regression tests.
+
+This is a **repository publication only**, not another AWS rollout. The last
+activated runtime remains `ddbae457434274a276908cc3db85f7e69fc5ea74` as recorded
+above. Local/mock coverage of the promoted tooling must not be described as
+an AWS execution; the recorded AWS evidence applies to its session predecessors.
+
+Local publication validation: `python -m unittest discover -s tests -v`
+ran **158 tests: 157 passed and one expected optional-capture skip**, in
+57.701 seconds, with installed Edge and all four real Chromium harnesses.
+The 37 deployment/documentation-tool tests also passed together. An initial
+integrated run exposed six new documentation-fixture setup errors:
+`git init` exited 128 because the browser-discovery test's `patch.dict(os.environ)`
+round trip removed an empty native Windows `GIT_CONFIG_VALUE_2`. The new test
+now substitutes only the environment mapping without clearing/repopulating
+native variables. No application behavior or assertion was relaxed.
+Python compilation, existing PowerShell/Bash syntax checks and `git diff --check`
+passed. The repository-owned checker found **86 inline local links across
+10 Markdown files**, with no missing local targets/anchors. No external URL
+or live AWS validation is implied by those results.
 
 ## Historical checkpoint archive
 

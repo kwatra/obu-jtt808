@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "reviewed": false,
+  "profile": "REPLACE-profile",
+  "region": "REPLACE-region",
+  "account": "REPLACE-account",
+  "instance": "REPLACE-instance",
+  "staticIpResource": "REPLACE-static-ip-resource",
+  "instanceArn": "REPLACE-exact-instance-ARN",
+  "ip": "192.0.2.10",
+  "sshUser": "ubuntu",
+  "keyPath": "%USERPROFILE%\\.ssh\\REPLACE-private-key",
+  "knownHostsPath": "%USERPROFILE%\\.ssh\\REPLACE-reviewed-known-hosts",
+  "knownHostsSha256": "REPLACE-out-of-band-verified-file-SHA256",
+  "browserPath": "",
+  "expectedPrevious": {
+    "release": "REPLACE-freshly-observed-immutable-release",
+    "sourceCommit": "REPLACE-40-hex-source-commit",
+    "manifestSha256": "REPLACE-64-hex-manifest-SHA256"
+  },
+  "reviewedFirewall": [
+    {"fromPort": 22, "toPort": 22, "protocol": "tcp", "cidrs": ["192.0.2.20/32"], "ipv6Cidrs": [], "cidrListAliases": ["lightsail-connect"]},
+    {"fromPort": 443, "toPort": 443, "protocol": "tcp", "cidrs": ["0.0.0.0/0"], "ipv6Cidrs": [], "cidrListAliases": []},
+    {"fromPort": 6807, "toPort": 6807, "protocol": "tcp", "cidrs": ["198.51.100.20/32"], "ipv6Cidrs": [], "cidrListAliases": []}
+  ]
+}

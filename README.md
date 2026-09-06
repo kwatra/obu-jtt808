@@ -1,17 +1,5 @@
 # JT/T 808 pilot server and OBU simulator
 
-> **Activity-aware dashboard update:** the browser now starts in Live with
-> **Last active >3bus**, not the earlier Last 24 hours default described below.
-> The three new presets mean **at least** 1, 2 or 3 selected buses with moving
-> reports in each consecutive ten-minute receive-time bucket. Custom and
-> playback tracks have count-colored activity strips: gray 0, blue 1, green 2,
-> purple 3, orange 4+. Exact counts/times are available by pointer, touch or
-> keyboard inspection. These are moving-report counts, not continuous or
-> simultaneous movement and not proof of parking when gray.
-> See [the activity contract](docs/server.md#ten-minute-movement-activity-and-last-active-presets)
-> for clock bases, no-match behavior, coverage and frozen windows. This source
-> update is not evidence of deployment; the handoff remains the release record.
-
 This is a self-contained, deployable JT/T 808 ingest service and OBU client
 simulator, built for the observed Chemito-style bus traffic. The server exposes
 independently configurable plain TCP and TLS-wrapped listeners, validates and
@@ -56,7 +44,10 @@ See [server protocol and operations](docs/server.md) for the exact boundaries.
 | `docs/pilot-runbook.md` | One-bus rollout, evidence, regulatory continuity and rollback |
 | `docs/handoff.md` | Cross-machine project state, verified results and exact next actions |
 | `docs/aws-lightsail-deployment.md` | AWS account/IAM setup and one-command Lightsail deployment |
-| `deploy/aws/` | AWS CLI, cloud-init and host installation automation |
+| `docs/dashboard-deployment.md` | Existing-pilot overlay, SSH guard, backup, rollback and local state |
+| `deploy/aws/` | Simulator-first AWS CLI, cloud-init and host installation automation |
+| `deploy/aws/dashboard/` | Reusable guarded dashboard deployment and main-readback tools |
+| `tools/check_doc_links.js` | Offline inline Markdown link/heading checker |
 | `Dockerfile`, `compose.yaml` | Unprivileged container deployment and simulator profile |
 
 ## Resume on another machine
@@ -65,8 +56,9 @@ Start with [`AGENTS.md`](AGENTS.md) and [`docs/handoff.md`](docs/handoff.md).
 Together they record the required reading order, non-negotiable regulatory/TLS
 safety boundaries, last verification results, AWS deployment status, exact
 first-run commands, known limitations, and the next pilot actions. A fresh clone
-is sufficient; no required deployment secret or generated state is stored in
-Git.
+contains the reusable code, not operator credentials or deployment state.
+For the existing pilot, follow [the dashboard deployment guide](docs/dashboard-deployment.md)
+to supply reviewed local settings, SSH trust material and a fresh baseline.
 
 ## Current dashboard and handoff checkpoint
 
@@ -76,7 +68,7 @@ deployment record: source commit, release/rollback paths, firewall, dated
 observations and limitations. A newer Git commit alone does not prove deployment.
 Historical checkpoints preserve evidence, not current operating instructions.
 
-The Fieldnotes dashboard starts in **Live**, **Last 24 hours**, and
+The Fieldnotes dashboard starts in **Live**, **Last active >3bus**, and
 **Use report window** for playback. All times and custom inputs use IST.
 Inline bus-card checkboxes select map, playback, report and event data.
 Read the [operator guide](#dashboard-operator-guide) below for periods,
@@ -84,12 +76,21 @@ empty results, all-time overrides and fitting.
 Refresh an already-open browser after an asset deployment; API polling does
 not reload its JavaScript.
 
+The latest-active presets mean **at least** 1, 2 or 3 selected buses reporting
+movement in each consecutive ten-minute receive-time bucket. Both custom and
+playback timelines show gray 0, blue 1, green 2, purple 3 and orange 4+, with
+exact counts accessible by pointer, touch or keyboard. These count distinct
+buses with movement reports, not continuous/simultaneous movement or proof of parking.
+See [activity semantics](docs/server.md#ten-minute-movement-activity-and-last-active-presets)
+for the separate clock bases, empty results and coverage limits.
+
 For focused dashboard work:
 
 ```powershell
 node --check jtt808_server\dashboard_assets\dashboard.js
 python -m unittest tests.test_dashboard tests.test_bus_status tests.test_dashboard_live tests.test_dashboard_zoom tests.test_dashboard_viewport_browser -v
 python -m unittest tests.test_dashboard_fit_period tests.test_dashboard_playback_period tests.test_dashboard_selection tests.test_dashboard_rewrite tests.test_dashboard_rewrite_http -v
+python -m unittest tests.test_dashboard_report_window tests.test_dashboard_activity -v
 ```
 
 The real-browser regression uses Node.js 22+ and installed Edge/Chrome, with
@@ -103,6 +104,9 @@ Do not use the generic provisioner to update this live pilot. Recent rollouts
 preserved old rows/schema and restored the exact firewall, but **physical ingest
 continuity remains unverified during quiet-fleet observations**. UI acceptance
 is not evidence of fresh bus traffic or regulatory portal continuity.
+The reusable tools now live in `deploy\aws\dashboard`; generated packages,
+baselines, logs and watchdog records remain local and ignored. This tooling
+promotion is not another AWS deployment.
 
 ## Local server and client
 
@@ -155,11 +159,16 @@ retained history using bounded pages. Configuration, data-quality rules,
 tile-provider options, and the opt-in Caddy HTTPS deployment plan are in
 [`docs/server.md`](docs/server.md#operator-dashboard).
 
+With only one simulated bus, the three-bus default can legitimately have no
+matching period. Select **Last active >1bus** or **Last 24 hours** to inspect
+that simulator; this is not evidence of an ingest failure.
+
 ## Tests
 
 ```powershell
 python -m pip install -r requirements-dev.txt
 python -m unittest discover -s tests -v
+node tools\check_doc_links.js
 ```
 
 The normal suite is self-contained. It uses sanitized committed frame constants
@@ -174,6 +183,12 @@ python -m unittest tests.test_capture_replay -v
 Raw vehicle captures can contain location and identity data. They are excluded
 from this repository and must remain under the pilot's access and retention
 controls.
+
+The documentation checker runs offline with the existing Node.js installation.
+It checks inline local file/heading links in tracked and new non-ignored
+Markdown files; it does not fetch external URLs or validate reference-style
+or HTML links. It derives the repository from its own path rather than the
+caller directory. Use `--help` for its optional `--root` argument.
 
 ## Local dashboard design preview
 

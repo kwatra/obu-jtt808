@@ -23,3 +23,23 @@ deploy/aws/.state/
 *.sqlite3
 *.sqlite3-wal
 *.sqlite3-shm
+
+# Dashboard controller settings/trust/artifacts are never source.
+deploy/aws/dashboard/local-settings*.json
+deploy/aws/dashboard/*.json
+!deploy/aws/dashboard/local-settings.example.json
+deploy/aws/dashboard/*.local.json
+deploy/aws/dashboard/known_hosts*
+deploy/aws/dashboard/*.key
+deploy/aws/dashboard/*.pem
+deploy/aws/dashboard/*.tar*
+deploy/aws/dashboard/*.jsonl
+deploy/aws/dashboard/*.log
+deploy/aws/dashboard/*.crt
+deploy/aws/dashboard/*.cer
+deploy/aws/dashboard/*.pfx
+deploy/aws/dashboard/*.p12
+deploy/aws/dashboard/prepared-*/
+deploy/aws/dashboard/served-*/
+.dashboard-cdp-*/
+.dashboard-rewrite-*/

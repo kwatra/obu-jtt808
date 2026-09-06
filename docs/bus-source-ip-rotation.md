@@ -16,6 +16,11 @@
 > operation and does not authorize global TCP6807 access. Nothing in this
 > runbook or the latest dashboard deployment authorizes an OBU/regulatory change.
 
+The repository now includes [dashboard SSH maintenance tools](dashboard-deployment.md)
+under `deploy/aws/dashboard/`. Their controller watchdog is for a temporary
+TCP22 `/32` only. It is **not** the always-on cloud-side TCP6807 discovery
+watchdog required here, and publishing those tools does not authorize a rotation.
+
 This runbook discovers a changed public source IPv4 address for the physical
 pilot OBU without changing the OBU or any regulatory/AIS 140 destination. It
 temporarily relaxes only the JT/T 808 listener firewall rule, observes the

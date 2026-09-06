@@ -285,6 +285,13 @@ review does not authorize exporting live/production locations. If the provider
 is unavailable, report the missing basemap rather than claiming the grid-only
 view is a completed map review.
 
+The dashboard starts with **Last active >3bus**: the latest consecutive
+ten-minute receive buckets containing movement reports from at least three
+selected buses. This is not a request for the latest three contacts. A
+single-bus socket smoke test may have no matching default period; choose
+**Last active >1bus** or **Last 24 hours** to inspect it. The preview's
+subsequent stationary reports update contact, not moving-bus counts.
+
 Use [the operator guide](../README.md#dashboard-operator-guide) for the current
 interaction contract. A concise review checklist:
 
@@ -300,8 +307,16 @@ interaction contract. A concise review checklist:
 4. Fit a populated period/trim in both modes. Latest-only/outside-range references
    cannot widen it. Contact polls update current cards/Live positions without
    replacing historical tracks, replay or the viewport.
+5. Inspect the ten-minute activity strips on Custom and Playback: gray 0,
+   blue 1, green 2, purple 3, orange 4+. Pointer/touch/keyboard gives exact
+   counts. The custom strip uses receive time; playback uses corrected GPS time.
+   Unchecked buses do not count, and unavailable coverage is not displayed as zero.
 
 This visual review is separate from deterministic browser fixtures and real
 socket tests. Run the focused suites documented in the
 [regression guide](dashboard-ui-test-migration.md#reproduction); report actual
 results and skips rather than inferring them from a working preview.
+
+Deployment helpers are documented separately in
+[the dashboard deployment guide](dashboard-deployment.md). A simulator run or
+local preview does not authorize an AWS operation.

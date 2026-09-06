@@ -1,0 +1,358 @@
+# Dashboard deployment and inspection
+
+These tools maintain the **existing pilot**, not a new server. They can overlay
+only a nonempty subset of `dashboard.py`, `index.html`, `dashboard.js` and
+`dashboard.css`. **Documentation/tooling-only publication needs no rollout.**
+Do not manufacture runtime changes to satisfy an old four-file recipe.
+Read [the handoff](handoff.md#current-state), [server reference](server.md)
+and [pilot safety runbook](pilot-runbook.md) first.
+
+This promotion descends from the session recipes used for source
+[`ddbae457434274a276908cc3db85f7e69fc5ea74`](https://github.com/kwatra/obu-jtt808/commit/ddbae457434274a276908cc3db85f7e69fc5ea74).
+The originals remain historical engineering evidence. **The refactored,
+repository-owned tools have local/mock validation, not a verified AWS run.**
+Their publication does not deploy anything. The last finalized runtime remains
+the handoff's dated observation, not whichever Git commit is newest.
+
+## Safety contract
+
+- No new resources, IAM changes, full-firewall replacement, public TCP6807
+  opening, registry edit, migration, device command or AIS 140/state/regulatory
+  destination change is implemented.
+- Only a fresh controller IPv4 `/32` can be added to existing TCP22. Complete
+  reviewed firewall and AWS account/Region/instance ARN/static-IP attachment
+  must match. Restoration removes **only that owned delta**, reads back the
+  entire baseline, and reports unrelated drift instead of replacing other rules.
+- A Windows controller watchdog provides a 720-second independent restoration
+  deadline. PID **and creation identity**, heartbeat age below 15 seconds,
+  remaining time, baseline hash and unique run ID are checked. Prior watchdogs
+  must acknowledge retirement/completion before a new opening.
+- The VM requires a fresh SQLite online backup plus inspected protected-file
+  archive, encrypted and verified by decryption. Keys and archives remain
+  root-only on that VM. **This is not off-host disaster recovery.**
+- Every inherited runtime byte outside the selected overlay stays unchanged,
+  including backend Python and vendored Leaflet. All inherited backend Python
+  hashes must match the reviewed source after LF normalization. The inherited
+  annotated deployed marker is preserved, not rewritten to the new Git SHA.
+- Activation switches an immutable release symlink atomically with an independent
+  **480-second systemd rollback timer**. A lifecycle lock and deadline guard
+  finalization. The finalization marker is atomically installed and fsynced
+  **before** stopping the rollback timer. Backup freshness is bounded to 900 seconds.
+- Four verifications, each after a 30-second observation interval, separate
+  fresh accepted/raw fleet growth from mere service readiness. A quiet-fleet
+  exception must be explicitly approved for that attempt. No arrivals means
+  **physical ingest continuity unverified**, not proven healthy or diagnosed.
+- Mutations are not blindly retried, including AWS CLI retries
+  (`AWS_MAX_ATTEMPTS=1`). Limited SSH retries apply only to readback.
+  After ambiguous activation/finalization, inspect recovery before retrying.
+
+Code anchors: [cloud guard](../deploy/aws/dashboard/cloud_guard.py),
+[controller](../deploy/aws/dashboard/deploy_window.py),
+[root-only remote helper](../deploy/aws/dashboard/remote_release.py).
+The remote helper is a standalone standard-library script for Linux/systemd;
+the controller watchdog is intentionally **Windows-only**. Never use `python -O`
+or `PYTHONOPTIMIZE`: safety assertions are mandatory and optimized CLI execution
+is rejected. Generic [provisioning](aws-lightsail-deployment.md) is a different,
+simulator-first operation and is not an existing-pilot update path.
+
+## Fresh clone: private settings and trust
+
+Prerequisites: Python 3.11+, Git, AWS CLI, OpenSSH, GitHub CLI and authenticated
+access to the canonical private repository. Browser preparation additionally
+needs the existing Node.js 22+ and installed Edge/Chrome/Chromium. These tools do
+not install software, obtain credentials, discover SSH keys or enroll host trust.
+Use the AWS identity procedure in the [AWS guide](aws-lightsail-deployment.md);
+never copy access keys into a repository, command line, chat or artifact.
+
+From the clone root, establish explicit paths:
+
+```powershell
+$Repo = (git rev-parse --show-toplevel).Trim()
+$Tool = Join-Path $Repo 'deploy\aws\dashboard'
+$Settings = Join-Path $Tool 'local-settings.json'
+$State = Join-Path $Repo 'deploy\aws\.state\dashboard'
+Copy-Item (Join-Path $Tool 'local-settings.example.json') $Settings
+```
+
+Edit the private copy, never the example. The example uses documentation IP
+ranges, placeholder pins and `reviewed: false`; it is deliberately unusable.
+The strict schema in [settings.py](../deploy/aws/dashboard/settings.py) rejects
+unknown fields, missing pins and unreviewed settings. It accepts no embedded
+AWS credentials, SSH key contents, OBU credentials or HTTPS passwords.
+
+| Setting | Required operator input |
+|---|---|
+| `schemaVersion`, `reviewed` | `1`, then `true` only after reviewing all actual values |
+| `profile`, `region`, `account` | Existing authenticated AWS profile, exact Region and 12-digit account |
+| `instance`, `staticIpResource`, `instanceArn`, `ip` | Exact existing target, static-IP resource, full immutable ARN and IPv4 |
+| `sshUser` | Existing SSH account, normally `ubuntu`; no new account is created |
+| `keyPath` | Existing private key outside the repository; it is never copied or printed |
+| `knownHostsPath`, `knownHostsSha256` | Existing out-of-band-verified OpenSSH trust file outside the repository and its SHA-256 |
+| `browserPath` | Optional installed Chromium executable; empty uses `JTT808_TEST_BROWSER`, conventional Windows installations, then PATH |
+| `expectedPrevious.release` | Freshly reviewed immutable VM release path |
+| `expectedPrevious.sourceCommit` | Its full 40-hex manifest source SHA, **not** a newer docs-only main SHA |
+| `expectedPrevious.manifestSha256` | SHA-256 of that immutable release's manifest |
+| `reviewedFirewall` | Entire reviewed AWS rule list: TCP22 host sources plus `lightsail-connect`, existing public 443, approved TCP6807 host sources; no IPv6 |
+
+Relative filesystem paths resolve beside the settings file, independently of
+the invoking directory. Home/environment expansion is supported. Artifact
+locations are fixed under this clone's ignored `deploy\aws\.state\dashboard`;
+they are never written beside reusable source. Settings may instead live
+outside the repository and be selected with `--settings`.
+
+Provision host trust **out of band**: compare the server's ED25519 fingerprint
+through an independently trusted channel before constructing `knownHostsPath`.
+Do not use blind `ssh-keyscan`, `StrictHostKeyChecking=no` or trust-on-first-use
+as verification. The handoff fingerprint is historical evidence, not permission
+to accept a changed key. Compute the reviewed file pin locally:
+
+```powershell
+(Get-FileHash 'D:\secure\pilot-known-hosts' -Algorithm SHA256).Hash.ToLowerInvariant()
+python "$Tool\settings.py" --settings $Settings
+```
+
+Validation reads private settings locally and prints only status and a settings
+digest. It does not contact AWS, read the key, or validate live release state.
+`--help` and module imports also do not load settings or perform operations.
+
+## Source admission and local preparation
+
+All Git commands inside the helpers run at the root derived from their source
+location, not the shell's current directory. Scripts can be invoked by absolute
+path from another directory. The following network commands are examples for
+a separately authorized future operation, **not actions taken by this promotion**.
+
+After review/publication, explicitly fetch and read back the intended `main`:
+
+```powershell
+$Base = '<40-hex reviewed previous deployed source>'
+$Commit = '<40-hex reviewed published source>'
+git -C $Repo fetch origin main
+python "$Tool\verify_main.py" $Base $Commit --allow-network
+python "$Tool\package_release.py" $Commit --base $Base --settings $Settings
+python "$Tool\deploy_window.py" $Commit --prepare --settings $Settings
+```
+
+`verify_main.py` is **read-only with respect to Git/GitHub**. It checks main's SHA
+at both start and end and byte-compares every added/modified path through the
+GitHub contents API with `ref=main`. It writes only ignored verification evidence.
+Renames, deletions and type changes are explicitly rejected; handle such a
+publication through a separately reviewed verifier rather than ignoring paths.
+The repository identity is defined once in `settings.py`.
+
+Packaging requires that readback cover the reviewed deployed-source-to-new-main
+range, and local `origin/main` must name the new commit. It archives committed
+blobs using command-scoped LF Git options, never changing Git configuration,
+the index or working files. Runtime additions/deletions and changes outside the
+four-file dashboard allow-list are rejected. Server, simulator, runtime config,
+container and packaging configuration are protected. Docs/tests/controller-tool
+changes may accompany the overlay; they are **not** copied into the live release.
+With no dashboard runtime change, packaging reports `deployment_required: false`
+and creates no deployment archive. Stop there for a docs/tooling-only update.
+
+Archives/specs are immutable per source commit. Do not overwrite artifacts after
+a failed run. Inspect their provenance; retain old attempt evidence before using
+a separately reviewed new artifact directory/clone if preparation must be repeated.
+
+Preparation copies **every committed JavaScript test dependency**, including
+`dashboard_activity_fixture.js`, and the five static assets into ignored state.
+It runs the synthetic core under UTC, Los Angeles and Tokyo, the broad real
+Leaflet harness (at least 27 viewports, zero errors/CSP violations, maximum one
+dashboard request), eight native custom-window checks, and the activity
+controller (`active3`, maximum one request). It requires browser execution
+within the bounded deployment budget. Prepared membership/hashes are checked
+again against committed files before deployment; served static bytes later run
+the same harness. No live vehicle payload is exported for browser testing.
+Preparation uses synthetic loopback test servers, not the preview service or AWS.
+
+Do all slow source/browser work **before** arming a watchdog. If browser
+preparation fails, fix or investigate locally; do not weaken assertions or
+extend safety windows to accommodate it.
+
+## Fresh baseline, independent watchdog and inspection
+
+Obtain explicit approval of the account, Region, exact existing resource
+names/ARN/IP, original firewall, proposed controller TCP22 `/32` addition and
+deadline before any mutation. Publication approval does not provide this.
+
+Capture is read-only network activity: AWS identity/target/firewall reads, public
+HTTPS/port probes, and controller IPv4 from `checkip.amazonaws.com`. It is not
+an application or firewall change:
+
+```powershell
+$Window = [guid]::NewGuid().ToString('N')
+$Run = [guid]::NewGuid().ToString('N')
+python "$Tool\cloud_guard.py" capture --window $Window --settings $Settings --allow-network
+```
+
+Capture never overwrites a baseline. It must exactly match the private reviewed
+firewall, have closed SSH from this controller, and be at most 900 seconds old
+when a window opens. A changed controller IPv4, target or settings requires
+fresh review and a new window. Do not edit an armed window's settings/baseline.
+Restoration can use an older baseline only to remove its already-owned SSH delta;
+the freshness limit must not prevent cleanup.
+
+Start the watchdog in an **independent normal Windows process** from a trusted
+PowerShell console, not a session-attached agent tool process:
+
+```powershell
+$Python = (Get-Command python).Source
+$WindowState = Join-Path $State "windows\$Window"
+$WatchdogArgs = @(
+  "`"$Tool\cloud_guard.py`"", 'watchdog', '--seconds', '720',
+  '--run-id', $Run, '--window', $Window, '--settings', "`"$Settings`"",
+  '--allow-network', '--authorize-change'
+)
+$Watchdog = Start-Process -FilePath $Python -ArgumentList $WatchdogArgs -PassThru `
+  -RedirectStandardOutput (Join-Path $WindowState 'watchdog.stdout.log') `
+  -RedirectStandardError (Join-Path $WindowState 'watchdog.stderr.log')
+Start-Sleep -Seconds 2
+python "$Tool\cloud_guard.py" status --run-id $Run --window $Window --settings $Settings
+```
+
+Confirm that the process is running and its `watchdog-<run>.json` is armed with
+a fresh heartbeat before continuing. `status` is local-only and requires at
+least 600 seconds remaining. The opening command independently checks
+PID creation identity and heartbeat; merely seeing a PID is insufficient.
+`Start-Process` on Windows permits survival after this invoking CLI/session exits,
+but **not** laptop sleep, power loss, OS shutdown, lost AWS credentials or network.
+Keep the controller powered, awake and connected for the whole window. For
+unattended execution, use an approved always-on Windows controller; don't mistake
+this for a cloud-side watchdog. Global TCP6807 discovery has a different
+[always-on cloud-side restoration requirement](bus-source-ip-rotation.md).
+
+To inspect the release without activation, use the freshly armed window:
+
+```powershell
+python "$Tool\inspect_window.py" --settings $Settings --window $Window `
+  --watchdog-run $Run --allow-network --authorize-change
+python "$Tool\cloud_guard.py" retire --run-id $Run --window $Window `
+  --settings $Settings --allow-network --authorize-change
+```
+
+Inspection opens/restores only bounded SSH; it emits sanitized release,
+manifest, backend/static hashes, aggregate fleet counts, readiness/listeners
+and protection metadata. It saves root-only inspection evidence on the VM,
+but does not modify the app, services, registry or database. Compare observed
+release/source/manifest to the reviewed pins. A discrepancy is a stop/review
+condition, not permission to silently substitute a new baseline.
+
+If inspection changes the expected previous pins, update the private settings
+**after** retiring its watchdog. Repeat source admission/preparation as needed.
+Deployment uses a new capture, window and watchdog; don't reuse a consumed or
+retired run. Never copy session baselines or historical restoration payloads
+into a new clone to bypass these reads.
+
+## Authorized deployment and retirement
+
+After local preparation and fresh live inspection, capture a new baseline and
+start its independent watchdog using the commands above. Then:
+
+```powershell
+python "$Tool\deploy_window.py" $Commit --settings $Settings --window $Window `
+  --watchdog-run $Run --allow-network --authorize-change
+```
+
+Only when an explicit quiet-fleet exception was approved for this attempt:
+
+```powershell
+python "$Tool\deploy_window.py" $Commit --settings $Settings --window $Window `
+  --watchdog-run $Run --allow-network --authorize-change --allow-quiet-fleet
+```
+
+These are **alternative commands**, not two attempts to run consecutively.
+The controller checks published main again, then opens the bounded SSH delta,
+transfers only the standalone remote script, committed-blob archive and
+allow-listed admission spec. It never transfers private settings, AWS credentials,
+SSH private keys or trust files. Stage verifies the exact previous
+release/source/manifest, backend compatibility, root-only encrypted backup,
+old-row preservation, complete runtime tree and new immutable release.
+
+Before activation, inherited Leaflet served bytes must equal the prior runtime
+hash and Git after CRLF normalization; their exact inherited bytes are preserved.
+Activation arms VM rollback before switching the symlink. The controller checks
+served asset hashes, reruns frozen synthetic harnesses, observes four 30-second
+intervals, and checks health/firewall/deadlines before finalizing. Plain listener,
+schema, registry/authentication, Caddy and management loopback bindings remain
+unchanged. A same-VM encrypted backup is not proof of off-host recovery.
+
+The controller always attempts SSH restoration in `finally`. After success
+**or failure**, independently verify exact restoration and retire the watchdog:
+
+```powershell
+python "$Tool\cloud_guard.py" check --window $Window --settings $Settings --allow-network
+python "$Tool\cloud_guard.py" public --window $Window --settings $Settings --allow-network
+python "$Tool\cloud_guard.py" retire --run-id $Run --window $Window `
+  --settings $Settings --allow-network --authorize-change
+```
+
+Require closed TCP22 from the controller, unchanged complete firewall, authenticated
+HTTPS (`401` without credentials), closed public 80/9108/9110, and acknowledged
+watchdog retirement/completion. Keep operation IDs and sanitized results in the
+ignored artifact evidence. Reload an already-open dashboard browser after an
+asset update; API polling cannot replace its JavaScript.
+
+## Failure and recovery
+
+Do not retry a cloud mutation merely because the client timed out. Check the
+firewall and existing attempt evidence first. If SSH restoration is unconfirmed:
+
+```powershell
+python "$Tool\cloud_guard.py" restore --window $Window --settings $Settings `
+  --allow-network --authorize-change
+```
+
+This removes only the originally added controller TCP22 `/32`; it cannot repair
+unrelated drift. If another rule changed, restoration reports failure even after
+closing owned SSH. Escalate that drift rather than replacing the full firewall.
+Do not kill or silently delete an unretired watchdog to reopen a window.
+
+An interrupted controller can leave activation/finalization uncertain. Allow
+the VM rollback timer to act, then use a **new approved inspection window**
+to read the recorded root-only work directory:
+
+```powershell
+$Work = '<exact /var/backups/obu-jtt808/live-dashboard-... attempt directory>'
+python "$Tool\inspect_window.py" --settings $Settings --window $Window `
+  --watchdog-run $Run --recovery-work $Work --allow-network --authorize-change
+```
+
+Recovery distinguishes `rolled_back` from a release with a durable `finalized`
+marker. A finalization response lost after the marker is installed is not
+permission to force rollback. A timer/stop error is not proof that activation
+failed. The attempt's root-only `rollback.sh` targets the exact previous release;
+manual execution needs separately approved access and review. If rollback is
+confirmed, a later authorized deployment can supply `--recovery-work $Work`;
+the controller rejects an unconfirmed/finalized prior outcome. Retirement and
+complete firewall readback remain mandatory after recovery inspection.
+
+## Artifacts, provenance and local validation
+
+The tracked tools are `cloud_guard.py`, `deploy_window.py`, `remote_release.py`,
+`package_release.py`, `inspect_window.py`, `verify_main.py` and their shared
+`settings.py`/package initializer. The eight original guard cases are retained
+in [the migrated tests](../tests/test_dashboard_deployment_guards.py);
+[additional offline tests](../tests/test_dashboard_deployment.py) cover settings,
+permissions, paths, SHA/baseline drift, additive restoration, subset packaging,
+LF checks and main readback.
+
+Never commit local settings, baseline/firewall snapshots, watchdog records,
+known-host trust files, keys/certificates, logs, archives/specs, prepared/served
+trees, browser profiles, live registry/payloads, SQLite or generated state.
+The default artifact tree and local settings patterns are ignored. Ignore rules
+are not encryption or a substitute for restricted local filesystem access.
+Do not move generated artifacts into the code directory or force-add them.
+The helper intentionally keeps original session artifacts untouched.
+
+Offline verification (no cloud, SSH, GitHub or browser execution):
+
+```powershell
+python -m unittest tests.test_dashboard_deployment tests.test_dashboard_deployment_guards -v
+python -m compileall -q deploy\aws\dashboard
+python deploy\aws\dashboard\cloud_guard.py --help
+git diff --check
+```
+
+The parent publication workflow runs the complete repository suite separately.
+Report local results as local, a future cloud execution as cloud, and physical
+traffic/regulatory continuity only when independently observed.

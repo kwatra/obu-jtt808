@@ -109,7 +109,7 @@ an obsolete helper. It is a coverage map, not evidence of an AWS deployment.
 | Existing test method | Former implementation dependency | Migrated responsibility |
 | --- | --- | --- |
 | `test_dashboard.DashboardHttpTests.test_dashboard_and_api_have_security_headers_and_no_cors` | Old title, controls, disclosure markup and helper names | Serve the actual new asset, required controls, initially closed secondary details, same CSP, DENY framing and no CORS. Existing dashboard count, sanitized event page and no-store assertions remain. |
-| `test_dashboard.DashboardJavaScriptTests.test_checkbox_controls_queries_refresh_race_and_24_hour_initialization` | Inline checkbox list, old query and refresh globals | Dedicated `dashboard_controls.js queries` scenario: real controller handlers, default 24 hours, IST in UTC/Kolkata/New York, subset/all semantics, page reset, independently scoped logs, custom/all windows and latest selection intent after a delayed response. |
+| `test_dashboard.DashboardJavaScriptTests.test_checkbox_controls_queries_refresh_race_and_24_hour_initialization` | Inline checkbox list, old query and refresh globals | Dedicated `dashboard_controls.js queries` scenario: real controller handlers, explicit 24-hour fixture, IST in UTC/Kolkata/New York, subset/all semantics, page reset, independently scoped logs, custom/all windows and latest selection intent after a delayed response. Current default startup is covered separately by the activity suite. |
 | `test_dashboard.DashboardJavaScriptTests.test_bus_labels_concurrent_playback_timeline_and_range_helpers` | Old track/map helpers and five decorative tick labels | Actual complete-inventory label assignment and `HistoryTrack`: concurrent bus positions, reported speed, inclusive selected points, GPS-ordered observation instants, held gaps, separate route segments and both range-handle crossing directions. |
 | `test_bus_status.BusStatusAssetTests.test_bus_card_follows_map_and_is_expanded_without_opening_other_cards` | Ten disclosures with map and bus table open in a fixed order | The map and bus rail are outside disclosures/dialogs; secondary views are initially closed and report/diagnostic drill-downs exist. |
 | `test_bus_status.BusStatusAssetTests.test_bus_table_labels_age_timer_missing_data_warnings_and_safe_text` | Table cells, old age formatter and ping-node inventory | Dedicated `dashboard_controls.js bus-status` scenario: inventory-derived labels stable under selection/sorting, monotonic ages, missing/future times, coordinates, stale/skew flags, rejected/invalid latest report, escaped rejection text, report drill-down and empty-state cleanup. |
@@ -150,6 +150,16 @@ zoom and viewport entry points also have separate responsibilities; they are
 not aliases for the new omnibus integration test.
 The counts below distinguish browser scenarios from unittest method counts;
 dated execution results belong in [the handoff](handoff.md#current-state).
+
+Deployment recipe guards are separate from dashboard behavior coverage.
+The [tracked deployment guide](dashboard-deployment.md) lists local/mock
+commands for configuration, packaging, SSH watchdogs and release safety;
+those tests do not open ports, execute SSH or prove an AWS rollout.
+`python -m unittest tests.test_doc_links -v` covers the portable offline
+Markdown helper; `node tools\check_doc_links.js` checks the current repository's
+inline local file/heading links. External, reference-style and HTML links
+remain outside that checker's scope.
+
 `tests/test_dashboard_rewrite.py` is configured to execute independent core checks in
 UTC/Los Angeles/Tokyo and the **27 broad real-Leaflet viewport cases**, four of
 which now assert exact unchanged empty-period views rather than retired

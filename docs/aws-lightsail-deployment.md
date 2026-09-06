@@ -7,6 +7,8 @@
 > for the last verified runtime identity, exact rollback/backup, firewall
 > baseline, guarded SSH workflow, and observed limitations. Do not run
 > the simulator-first provisioning commands below against that instance.
+> Use the repository's [guarded dashboard deployment tools](dashboard-deployment.md)
+> for a separately approved existing-pilot overlay.
 > A docs-only Git update does not require an AWS redeployment.
 
 This guide creates the AWS identity used by the local deployment script and then
@@ -412,6 +414,16 @@ approved [rotation runbook](bus-source-ip-rotation.md).
 
 ### Existing pilot dashboard maintenance
 
+The reusable code is now tracked in `deploy/aws/dashboard/`, rather than
+requiring an agent session directory. Follow
+[Dashboard deployment and inspection](dashboard-deployment.md) for private
+local settings, fresh baseline capture, packaging, watchdog lifecycle,
+activation and recovery. Code is committed; credentials, local target files,
+known-host trust material, archives and generated state are not.
+The promoted/refactored tools have local/mock coverage; their historical
+session predecessors performed the recorded rollouts. Promotion alone is not
+evidence of a new AWS execution.
+
 Treat repository verification, runtime activation and fresh physical traffic as
 three different claims. Read back the active immutable release, its manifest and
 served static hashes before an approved overlay. The inherited `deployed-commit`
@@ -430,7 +442,9 @@ separately approved always-on cloud-side watchdog, not the SSH maintenance timer
 After an asset update, reload the browser; API polls cannot replace already
 loaded JavaScript. Validate selected/unchecked cards, period-aligned replay,
 unchanged empty-period views and shared fitting using synthetic static-asset
-tests before considering live inspection. Use [the operator reference](server.md#operator-dashboard)
+tests before considering live inspection. Include the Last active >3bus
+default, explicit no-match/none behavior and both ten-minute activity clock
+bases. Use [the operator reference](server.md#operator-dashboard)
 and [regression guide](dashboard-ui-test-migration.md), not retired screenshot
 expectations. Record on-VM accepted/raw growth separately: no arrivals during a
 quiet window means ingest continuity is **unverified**, not proven by readiness,

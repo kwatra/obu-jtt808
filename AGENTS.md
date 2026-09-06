@@ -92,6 +92,25 @@ Preserve unrelated user changes. Use the existing `main` branch unless the user
 requests another workflow. Do not rewrite published history. Report exact test
 commands/results and distinguish local validation from a real AWS deployment.
 
+## Repository-owned deployment and documentation tools
+
+For existing-pilot dashboard maintenance, also read
+`docs/dashboard-deployment.md`. Reusable overlay, SSH-guard, inspection,
+packaging and main-readback code belongs in `deploy/aws/dashboard/`; use the
+tracked tools rather than reconstructing a workflow from an agent session.
+The generic `deploy/aws/provision.ps1` remains simulator-first, not a live-pilot
+update command. Tool availability is not authorization to run a cloud mutation.
+
+Keep operator credentials, SSH trust files, local deployment settings and
+generated state out of Git. Read back the current target/release/firewall;
+never reuse an old source pin or a historical restore payload blindly.
+Local/mock validation of a promoted tool is not evidence it ran on AWS.
+
+For documentation changes, run `node tools\check_doc_links.js`. It checks
+inline local file/heading links, including new non-ignored Markdown files,
+without fetching external URLs. Keep dated handoff evidence in its historical
+archive and update the current entry instead of adding competing latest defaults.
+
 ## Local dashboard preview map tiles
 
 Always render basemap tiles when presenting a local synthetic dashboard for UI

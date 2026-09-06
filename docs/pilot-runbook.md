@@ -156,6 +156,15 @@ route. Old buffered reports may remain table evidence without extending the
 windowed replay clock. An explicit all-time replay override is labelled and is
 reset by applying a report period.
 
+The browser's initial period is **Last active >3bus**, meaning movement reports
+from at least three selected buses per consecutive ten-minute bucket. During
+this one-bus pilot, select **Last active >1bus** or an explicit receive window;
+an empty three-bus result does not diagnose a disconnected OBU. Activity counts
+usable positioned reports with speed above zero, not pings. The timeline's
+green means two moving-report buses, whereas a card's green means recent
+contact. Neither proves sustained motion; gray activity means no qualifying
+retained movement reports, not confirmed parking.
+
 Fit uses selected period/trim observations only, not latest-only or outside-range
 references. No qualifying tracks means no fit: the current viewport is unchanged
 with a prominent notice. No fixes disables Play; an initially neutral map is not
@@ -192,6 +201,10 @@ served-asset hashes, exact previous-release rollback, verified online SQLite
 backup and protected-file backup, and restored full firewall. Keep operational
 payloads, credentials and generated deployment state out of Git/chat. Same-VM
 encrypted backups with same-VM keys are not off-host disaster recovery.
+The reusable overlay and inspection tools are in `deploy/aws/dashboard/`;
+follow [their guide](dashboard-deployment.md), supply private local settings
+and preserve generated evidence outside Git. They cannot configure an OBU,
+rotate a bus source, or replace the separately approved discovery watchdog.
 
 ## 8. Rollback
 

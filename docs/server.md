@@ -162,11 +162,10 @@ Important environment settings:
 
 ## Operator dashboard
 
-> **Default update:** Last active >3bus now replaces the browser's earlier
-> 24-hour initial period described in the historical/default text below.
-> It means **at least three**, not strictly more than three, selected buses.
-> The omitted-parameter API default and server configuration are unchanged.
-> See [Ten-minute movement activity](#ten-minute-movement-activity-and-last-active-presets).
+The browser starts with **Last active >3bus**, meaning **at least three**
+selected buses with qualifying movement reports. The API's omitted-bound
+default remains independently configured. See
+[Ten-minute movement activity](#ten-minute-movement-activity-and-last-active-presets).
 
 The dashboard is a management-plane view inside the existing Python process,
 but it is not part of either JT/T 808 listener. It uses a separate SQLite
@@ -188,14 +187,17 @@ python -m jtt808_server
 Open <http://127.0.0.1:9110/>. The same-origin JSON endpoint is
 `GET /api/dashboard`; it accepts repeated optional 12/20-digit `terminal_id`
 parameters (one remains valid for backward compatibility), a
-`scope` of `window` or `all`, timezone-qualified `from`/`to` receive timestamps,
+`scope` of `window`, `all` or `empty`, timezone-qualified `from`/`to` receive timestamps,
 a bounded `limit`, and a positive `before_id` pagination cursor. Interactive
 windows cannot exceed 31 days; `scope=all` browses the complete retained history
 in bounded pages. Optional [`playback=window|all`](#per-bus-replay-history-6-september-2026)
 adds independently bounded per-bus history; optional
 [`fleet=all`](#opt-in-observed-bus-inventory-6-september-2026) adds the complete
-sanitized observed-bus inventory. Omitting terminal IDs means all terminals at
-the API level; the frontend separately implements an explicit empty selection.
+sanitized observed-bus inventory. Optional `activity=1` supplies independent
+ten-minute movement aggregates, and `active_min=1|2|3` resolves the latest
+qualifying receive-time run. `scope=empty` pins a no-match result without an
+all-time fallback. Omitting terminal IDs means all terminals unless
+`selection=none` explicitly requests none; it cannot be combined with IDs.
 It returns only safe aggregates and selected location fields.
 It never returns raw/body bytes, peer addresses/ports,
 authentication material, arbitrary parsed payloads, event digests, or detailed
@@ -278,13 +280,15 @@ and [`dashboard.js:920-966`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17
 
 ### Report periods, replay and refreshes
 
-The browser starts in **Live**, **Last 24 hours**, with replay set to **Use report
-window**. Preset changes apply immediately. Edited custom IST dates require
+The browser starts in **Live**, **Last active >3bus**, with replay set to **Use
+report window**. This selects the latest consecutive ten-minute buckets with
+movement reports from at least three selected buses; no match is explicit empty
+history. Preset changes apply immediately. Edited custom IST dates require
 **Apply** or **Fit selected range**; invalid bounds show an error before requesting
 data. Applying a report period resets any all-time replay override. The API
-default is also 24 hours unless `JTT808_DASHBOARD_DEFAULT_HOURS` overrides a
-request with omitted bounds; that setting does not override the browser's
-explicit range.
+default for an ordinary request with omitted bounds is 24 hours unless
+`JTT808_DASHBOARD_DEFAULT_HOURS` overrides it. That setting does not override
+an explicit browser period or a latest-active request.
 
 The report window filters **receive timestamps**, not GPS time. Counts cover
 that complete selected window; rows use bounded cursor pages with pinned
@@ -653,8 +657,9 @@ larger requests must select a smaller subset. Buses with no reports have a
 zero count rather than invented positions. `has_more` explicitly marks
 truncated per-bus history. These are bounded samples, not complete trips.
 
-The frontend requests `playback=window` by default with its 24-hour report
-window. Applying a report period resets an explicit `playback=all` override.
+The frontend requests `playback=window` by default with its resolved
+**Last active >3bus** report window. Applying a report period resets an
+explicit `playback=all` override.
 The API's window filter is receive-time based; the browser additionally clips
 corrected GPS timestamps to those same inclusive bounds in `HistoryTrack`.
 The JSON report evidence is not discarded by that browser interpretation.
@@ -692,14 +697,19 @@ from it. Omitting `fleet` or supplying an empty value preserves the prior
 response shape and selected-only status reads. Other nonempty values are
 rejected; existing query and replay limits remain unchanged.
 
-The API still interprets omitted `terminal_id` values as all known terminals.
-For **Deselect all**, the frontend keeps fetching the sanitized fleet inventory,
-omits replay, masks selected fields/counts to empty and skips all-terminal event
-requests. Do not implement an API client by assuming an empty terminal list
-means none. Evidence:
+The API interprets omitted `terminal_id` values as all known terminals unless
+`selection=none` is present. For **Deselect all**, the frontend sends that
+explicit parameter, keeps fetching the sanitized fleet inventory, omits replay,
+defensively masks selected fields/counts to empty and skips all-terminal event
+requests. Do not infer none from an empty terminal list alone. The original
+inventory implementation is recorded at:
 [`dashboard.py:129-138`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard.py#L129-L138),
 [`dashboard.js:612-628`](https://github.com/kwatra/obu-jtt808/blob/5e7fb9f17f959bd3bbe22cff272794b61b51e853/jtt808_server/dashboard_assets/dashboard.js#L612-L628),
 and [`test_dashboard_fleet_inventory.py`](../tests/test_dashboard_fleet_inventory.py).
+
+Current explicit-none handling is pinned at
+[`dashboard.py:53-58`](https://github.com/kwatra/obu-jtt808/blob/ddbae457434274a276908cc3db85f7e69fc5ea74/jtt808_server/dashboard.py#L53-L58)
+and [`dashboard.js:816-831`](https://github.com/kwatra/obu-jtt808/blob/ddbae457434274a276908cc3db85f7e69fc5ea74/jtt808_server/dashboard_assets/dashboard.js#L816-L831).
 
 ## Ten-minute movement activity and last-active presets
 
