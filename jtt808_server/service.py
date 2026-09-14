@@ -42,6 +42,7 @@ SUPPORTED_UPLINKS = {
     0x0102,
     0x0107,
     0x0200,
+    0x0705,
     0x0B12,
     0x0FF0,
 }

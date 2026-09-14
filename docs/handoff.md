@@ -34,6 +34,18 @@ configuration and deployment source remain unchanged.
 
 ### Last finalized deployment
 
+**14 September CAN work, not an application deployment:** four approved
+source-IP replacements were activated and successful authentication/location
+ingest was observed for all four terminals. At 19:21:17 IST, 294 retained
+`0x0705` CAN upload arrivals were checksum-valid but rejected as unsupported.
+The local [CAN implementation and operator page](can-data.md) adds bounded
+ingest and read-only historical inspection. Publication and backend activation
+were authorized at 21:07 IST; completion must be established by release evidence.
+The live application
+release below remains the last verified source, not the new CAN code.
+The newer `85e0a3e` main also contains an undeployed active-only playback
+feature; do not bundle it inadvertently into a CAN rollout.
+
 These are recorded observations, not a perpetual health claim. A newer
 documentation/test commit on `main` alone does not establish a new live runtime.
 Read the active symlink, immutable manifest and served hashes together before
@@ -70,6 +82,16 @@ served bytes rather than rewriting vendor files.
 | Public TCP 22 baseline | `49.207.196.235/32` plus `lightsail-connect` |
 | Public TCP 443 | `0.0.0.0/0` |
 | Public TCP 6807 | `106.194.104.5/32`, `106.210.35.120/32`, `223.228.215.143/32`, `223.237.28.136/32`, `223.237.28.90/32`, `223.237.8.91/32`, `49.207.195.160/32` |
+
+**14 September operational supersession:** the TCP6807 row above records
+the 6 September application rollout, not the current source whitelist.
+Following explicit approval, the complete rule was verified as
+`106.194.104.5/32`, `106.210.42.211/32`, `223.228.208.17/32`,
+`223.237.17.246/32`, `223.237.25.52/32`, `223.237.28.90/32`, and
+`49.207.195.160/32`. TCP22/443, management-loopback restrictions and absence
+of public 80/9108/9110 were preserved. Temporary SSH was restored and its
+watchdog retired after the 19:36 IST CAN metadata inspection. Always capture
+a fresh baseline; do not restore the superseded four source addresses.
 
 The last rollout restored that exact firewall, closed the temporary controller
 SSH rule, and retired its restoration watchdog. There were no IPv6 rules or

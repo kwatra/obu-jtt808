@@ -299,10 +299,20 @@ def api_summary(require_playback=False):
     return result
 
 
-def admitted_spec(spec):
+def can_profile_module():
+    try:
+        from . import can_release
+    except ImportError:
+        import can_release
+    return can_release
+
+
+def admitted_spec(spec, *, can_profile=False):
     fields = {"commit", "archive_sha256", "archive_bytes", "files", "baseline_commit",
               "runtime_changed_files", "baseline_backend_sha256_lf", "served_files",
               "expected_previous_release", "expected_previous_source", "expected_previous_manifest"}
+    if can_profile:
+        fields |= {"release_profile", "feature_base", "derivations"}
     assert set(spec) == fields, "Remote admission contains unexpected fields"
     for key in ("commit", "baseline_commit", "expected_previous_source"):
         assert isinstance(spec[key], str) and re.fullmatch(r"[0-9a-f]{40}", spec[key])
@@ -313,7 +323,10 @@ def admitted_spec(spec):
                         + r"-\d{8}T\d{6}Z", spec["expected_previous_release"])
     changed = spec["runtime_changed_files"]
     assert isinstance(changed, list) and changed == sorted(set(changed))
-    assert changed and set(changed) <= set(ASSETS), "No docs-only release or non-dashboard overlay"
+    allowed = can_profile_module().FILES if can_profile else ASSETS
+    assert changed and set(changed) <= set(allowed), "No docs-only release or non-dashboard overlay"
+    if can_profile:
+        can_profile_module().validate_spec(spec)
     assert set(spec["files"]) == set(changed)
     assert type(spec["archive_bytes"]) is int and 0 < spec["archive_bytes"] <= 10 * 1024 * 1024
     for value in spec["files"].values():
@@ -327,6 +340,8 @@ def admitted_spec(spec):
         assert re.fullmatch(r"[0-9a-f]{64}", sha)
     served = {"jtt808_server/dashboard_assets/" + name for name in (
         "dashboard.js", "dashboard.css", "index.html", "leaflet.js", "leaflet.css")}
+    if can_profile:
+        served |= can_profile_module().NEW_FILES
     assert set(spec["served_files"]) == served
     for value in spec["served_files"].values():
         assert set(value) == {"sha256", "bytes"} and re.fullmatch(r"[0-9a-f]{64}", value["sha256"])
@@ -340,7 +355,7 @@ def previous_matches(previous, manifest_sha, manifest_source, spec):
     assert manifest_source == spec["expected_previous_source"], "Previous source drift"
 
 
-def preflight(work, allow_quiet_fleet=False, inspection_only=False, spec=None):
+def preflight(work, allow_quiet_fleet=False, inspection_only=False, spec=None, *, can_profile=False):
     assert os.geteuid() == 0
     assert CURRENT.is_symlink(), "Current release is not a symlink"
     previous = CURRENT.resolve()
@@ -353,7 +368,7 @@ def preflight(work, allow_quiet_fleet=False, inspection_only=False, spec=None):
     assert manifest_source is None or (isinstance(manifest_source, str) and re.fullmatch(r"[0-9a-f]{40}", manifest_source))
     emit("observed_manifest", sha256=manifest_sha, source_commit=manifest_source)
     if not inspection_only:
-        previous_matches(previous, manifest_sha, manifest_source, admitted_spec(spec))
+        previous_matches(previous, manifest_sha, manifest_source, admitted_spec(spec, can_profile=can_profile))
     revision = deployed_marker()
     emit("release_identity", previous_release=str(previous), deployed_marker=revision)
     registry = json.loads(Path("/etc/obu-jtt808/devices.json").read_bytes())
@@ -516,16 +531,19 @@ def backup(work, before):
             path.unlink(missing_ok=True)
 
 
-def stage(commit, archive_path, spec_path, allow_quiet_fleet=False):
+def stage(commit, archive_path, spec_path, allow_quiet_fleet=False, *, can_profile=False):
     assert re.fullmatch(r"[0-9a-f]{40}", commit)
-    spec = admitted_spec(json.loads(Path(spec_path).read_text()))
+    spec = admitted_spec(json.loads(Path(spec_path).read_text()), can_profile=can_profile)
+    assert not (can_profile and allow_quiet_fleet), "CAN deployment needs active physical traffic"
     assert spec["commit"] == commit
     assert Path(archive_path).stat().st_size == spec["archive_bytes"]
     assert digest(archive_path) == spec["archive_sha256"]
     work = BASE / ("live-dashboard-" + commit[:12] + "-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
     work.mkdir(mode=0o700)
     os.chdir(work)
-    before = preflight(work, allow_quiet_fleet, spec=spec)
+    before = preflight(work, allow_quiet_fleet, spec=spec, can_profile=can_profile)
+    if can_profile:
+        can_profile_module().before_stage(work, before, spec)
     previous = Path(before["previous_release"])
     assert spec["baseline_commit"] == before["manifest_source_commit"]
     backend = spec["baseline_backend_sha256_lf"]
@@ -564,12 +582,17 @@ def stage(commit, archive_path, spec_path, allow_quiet_fleet=False):
                 target = new / member.name
                 target.write_bytes(data)
                 target.chmod(0o644)
-        compile((new / "jtt808_server/dashboard.py").read_bytes(), "jtt808_server/dashboard.py", "exec")
+        for name in spec["runtime_changed_files"]:
+            if name.endswith(".py"):
+                compile((new / name).read_bytes(), name, "exec")
+        if can_profile:
+            can_profile_module().candidate(new, previous, spec)
         new_tree = tree(new)
         old_tree = json.loads((work / "previous-tree.json").read_text())
         changed = sorted(name for name in new_tree if new_tree[name] != old_tree.get(name))
         assert changed == spec["runtime_changed_files"], "Only the approved subset may change"
-        assert set(new_tree) == set(old_tree), "Unexpected release file additions"
+        additions = can_profile_module().NEW_FILES if can_profile else set()
+        assert set(new_tree) == set(old_tree) | additions, "Unexpected release file additions"
         assert all(new_tree[name] == value for name, value in old_tree.items() if name not in changed)
         prior_manifest = old_tree.get(MANIFEST)
         manifest = {"release_type": "dashboard_bounded_overlay", "source_commit": commit,
@@ -577,8 +600,11 @@ def stage(commit, archive_path, spec_path, allow_quiet_fleet=False):
                     "base_release": str(previous), "preserved_deployed_commit": before["deployed_commit"],
                     "created_utc": utc(), "archive_sha256": spec["archive_sha256"],
                     "files": spec["files"],
-                    "unchanged_base_file_count": len(old_tree) - len(changed) - int(MANIFEST in old_tree),
+                    "unchanged_base_file_count": sum(name not in changed and name != MANIFEST for name in old_tree),
                     "prior_manifest_sha256": prior_manifest}
+        if can_profile:
+            manifest.update(release_type="can_ingest_v1_overlay", derivations=spec["derivations"],
+                            preserved_location_javascript_sha256=old_tree[can_profile_module().OLD_JS])
         save(new / MANIFEST, manifest)
         (new / MANIFEST).chmod(0o644)
         save(work / "staged-tree.json", tree(new))
@@ -614,6 +640,8 @@ def stage(commit, archive_path, spec_path, allow_quiet_fleet=False):
         state = {"commit": commit, "new_release": str(new), "previous_release": str(previous),
                  "work": str(work), "before": before, "backup": backup_result,
                  "manifest": manifest, "rollback_unit": rollback_unit, "state": "staged"}
+        if can_profile:
+            state["can_spec"] = spec
         save(work / "state.json", state)
         assert CURRENT.resolve() == previous
         emit("staged_not_activated", work=str(work), new_release=str(new), files=changed,
@@ -682,6 +710,8 @@ def activate(work):
 def finalize(work):
     result = verify(work)
     state = json.loads((work / "state.json").read_text())
+    if "can_spec" in state:
+        can_profile_module().require_ingest(result)
     assert state["state"] == "activated"
     marker = work / "finalized"
     pending = work / "finalized.pending"
@@ -730,6 +760,14 @@ def recovery_status(work):
 
 def verify(work):
     state = json.loads((work / "state.json").read_text())
+    can_profile = "can_spec" in state
+    if can_profile:
+        admitted_spec(state["can_spec"], can_profile=True)
+        assert state["can_spec"]["commit"] == state["commit"]
+        assert state["manifest"]["files"] == state["can_spec"]["files"]
+        assert state["manifest"]["release_type"] == "can_ingest_v1_overlay"
+    else:
+        assert state["manifest"].get("release_type") != "can_ingest_v1_overlay"
     previous, new = Path(state["previous_release"]), Path(state["new_release"])
     assert CURRENT.resolve() == new
     assert (work / "backup.key").stat().st_uid == 0
@@ -744,14 +782,16 @@ def verify(work):
     old_tree = json.loads((work / "previous-tree.json").read_text())
     assert all(new_tree[name] == value for name, value in old_tree.items()
                if name not in state["manifest"]["files"] and name != MANIFEST)
-    assert set(new_tree) == set(old_tree) | {MANIFEST}
+    additions = can_profile_module().NEW_FILES if can_profile else set()
+    assert set(new_tree) == set(old_tree) | {MANIFEST} | additions
     hashes = {}
     deployed_hashes = {}
     for name, info in state["manifest"]["files"].items():
         deployed_hashes[name] = digest(new / name)
         assert deployed_hashes[name] == info["sha256"]
         if name.startswith("jtt808_server/dashboard_assets/"):
-            path = "/" if name.endswith("index.html") else "/assets/" + Path(name).name
+            path = ("/" if name.endswith("index.html") else "/can" if name.endswith("/can.html")
+                    else "/assets/" + Path(name).name)
             sha = hashlib.sha256(http_bytes(path)).hexdigest()
             assert sha == info["sha256"]
             hashes[name] = sha
@@ -785,6 +825,9 @@ def verify(work):
               "currently_active_approved_ingest": active_snapshot,
               "approved_fleet_ingest": approved_snapshot,
               "preflight_ingest_state": state["before"]["preflight_ingest_state"]}
+    if can_profile:
+        result["can"] = can_profile_module().summary(work, state)
+        assert digest(new / can_profile_module().OLD_JS) == state["manifest"]["preserved_location_javascript_sha256"]
     initial = state["backup"]["database"]
     result["growth_since_backup"] = {
         "raw_frames": summary["counts"]["raw_frames"] - initial["counts"]["raw_frames"],
@@ -818,6 +861,7 @@ def main():
     parser.add_argument("--spec")
     parser.add_argument("--work")
     parser.add_argument("--allow-quiet-fleet", action="store_true")
+    parser.add_argument("--can-profile", action="store_true", help="Explicit bounded initial CAN overlay")
     parser.add_argument("--authorize-change", action="store_true")
     args = parser.parse_args()
     try:
@@ -834,7 +878,8 @@ def main():
             directory = BASE / ("inspection-" + secrets.token_hex(16))
             directory.mkdir(mode=0o700)
             preflight(directory, allow_quiet_fleet=True, inspection_only=True)
-        elif args.action == "stage": stage(args.commit, args.archive, args.spec, args.allow_quiet_fleet)
+        elif args.action == "stage": stage(args.commit, args.archive, args.spec, args.allow_quiet_fleet,
+                                          can_profile=args.can_profile)
         elif args.action == "activate": activate(Path(args.work))
         elif args.action == "finalize": finalize(Path(args.work))
         elif args.action == "recovery-status": recovery_status(Path(args.work))

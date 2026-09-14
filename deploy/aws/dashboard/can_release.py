@@ -1,0 +1,225 @@
+"""Explicit initial CAN release profile; dashboard-only admission stays separate."""
+import difflib
+import gzip
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+import tarfile
+
+PROFILE = "can-ingest-v1"
+PREFIX = "jtt808_server/dashboard_assets/"
+NEW_FILES = {PREFIX + name for name in ("can.html", "can.js", "can.css")}
+NAV_FILES = {PREFIX + name for name in ("index.html", "dashboard.css")}
+FILES = sorted(NEW_FILES | NAV_FILES | {
+    "jtt808_server/protocol.py", "jtt808_server/service.py", "jtt808_server/dashboard.py",
+})
+OLD_JS = PREFIX + "dashboard.js"
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def nav_lines(path, data):
+    lines = data.decode("utf-8").splitlines(keepends=True)
+    selected = [line for line in lines if (
+        line.startswith(".page-links") if path.endswith(".css")
+        else line.startswith('  <nav class="page-links"')
+    )]
+    assert len(selected) == (2 if path.endswith(".css") else 1), "Unexpected CAN navigation shape"
+    if path.endswith(".html"):
+        assert 'href="/can"' in selected[0] and 'href="/"' in selected[0]
+    return selected
+
+
+def navigation_overlay(path, baseline, feature_base, source):
+    assert path in NAV_FILES
+    added = nav_lines(path, source)
+    differences = list(difflib.ndiff(feature_base.decode().splitlines(keepends=True),
+                                   source.decode().splitlines(keepends=True)))
+    assert not any(line.startswith("- ") for line in differences), "Navigation must be purely additive"
+    assert [line[2:] for line in differences if line.startswith("+ ")] == added, "Unrelated UI change"
+    anchor = (b".masthead button.quiet:hover { color: var(--ink); }\n" if path.endswith(".css")
+              else b'  <main id="workspace" tabindex="-1">\n')
+    assert baseline.count(anchor) == 1
+    insertion = "".join(added).encode()
+    result = baseline.replace(anchor, anchor + insertion if path.endswith(".css") else insertion + anchor, 1)
+    assert strip_navigation(path, result) == baseline
+    return result
+
+
+def strip_navigation(path, data):
+    for line in nav_lines(path, data):
+        assert data.count(line.encode()) == 1
+        data = data.replace(line.encode(), b"", 1)
+    return data
+
+
+def validate_spec(spec):
+    assert spec["release_profile"] == PROFILE
+    assert re.fullmatch(r"[0-9a-f]{40}", spec["feature_base"])
+    assert spec["runtime_changed_files"] == FILES
+    assert set(spec["derivations"]) == NAV_FILES
+    for value in spec["derivations"].values():
+        assert set(value) == {"operation", "baseline_sha256", "feature_base_sha256", "source_sha256"}
+        assert value["operation"] == "add-can-navigation-only"
+        assert all(re.fullmatch(r"[0-9a-f]{64}", value[key])
+                   for key in ("baseline_sha256", "feature_base_sha256", "source_sha256"))
+
+
+def runtime():
+    try:
+        from . import remote_release
+    except ImportError:
+        import remote_release
+    return remote_release
+
+
+def before_stage(work, before, spec):
+    remote = runtime()
+    active = json.loads((work / "active-terminals.json").read_text())
+    with remote.connection() as con:
+        recent = {row[0] for row in con.execute(
+            """SELECT DISTINCT terminal_id FROM raw_frames WHERE message_id=1797 AND valid=1
+               AND julianday(received_at)>=julianday('now','-180 seconds')"""
+        )}
+    targets = sorted(recent.intersection(active))
+    assert targets, "No currently reporting approved CAN terminal; pause deployment"
+    remote.save(work / "can-terminals.json", targets)
+    previous = Path(before["previous_release"])
+    for path, proof in spec["derivations"].items():
+        assert sha((previous / path).read_bytes().replace(b"\r\n", b"\n")) == proof["baseline_sha256"]
+
+
+def candidate(new, previous, spec):
+    remote = runtime()
+    for path, proof in spec["derivations"].items():
+        prior = (previous / path).read_bytes().replace(b"\r\n", b"\n")
+        assert sha(prior) == proof["baseline_sha256"]
+        assert strip_navigation(path, (new / path).read_bytes()) == prior
+    assert remote.digest(new / OLD_JS) == remote.digest(previous / OLD_JS), "Location JavaScript changed"
+    identities = dict(line.split("=", 1) for line in remote.run(
+        "systemctl", "show", "obu-jtt808", "--property=User,Group").decode().splitlines())
+    assert identities["User"] and identities["Group"], "Service identity must be explicit"
+    remote.run(
+        "systemd-run", "--quiet", "--wait", "--collect",
+        "--unit=obu-can-check-" + spec["commit"][:12],
+        "--uid=" + identities["User"], "--gid=" + identities["Group"],
+        "--property=WorkingDirectory=" + str(new),
+        "--property=EnvironmentFile=/etc/obu-jtt808/server.env",
+        "--property=Environment=PYTHONDONTWRITEBYTECODE=1",
+        "/usr/bin/python3", "-m", "jtt808_server", "--check-config",
+    )
+
+
+def summary(work, state):
+    remote = runtime()
+    targets = json.loads((work / "can-terminals.json").read_text())
+    fence = state.get("post_restart_baseline", {}).get("database", state["backup"]["database"])["raw_max"]
+    reports = []
+    with remote.connection() as con:
+        for terminal in targets:
+            can_count, locations = con.execute(
+                """SELECT COALESCE(SUM(message_id=1797),0),COALESCE(SUM(message_id=512),0)
+                   FROM raw_frames WHERE terminal_id=? AND id>? AND accepted=1""",
+                (terminal, fence),
+            ).fetchone()
+            parsed = con.execute(
+                """SELECT m.parsed_json FROM messages m JOIN raw_frames r ON r.id=m.raw_frame_id
+                   WHERE r.terminal_id=? AND r.id>? AND r.message_id=1797 AND r.accepted=1
+                   AND m.name='can_bus_upload' ORDER BY r.id DESC LIMIT 1""", (terminal, fence),
+            ).fetchone()
+            records = None
+            if parsed:
+                data = json.loads(parsed[0])
+                records = data["item_count"]
+                assert 1 <= records == len(data["items"]) <= 84
+                assert all(len(item["data_hex"]) == 16 for item in data["items"])
+            reports.append({"terminal_id": terminal, "new_accepted_uploads": can_count,
+                            "new_accepted_locations": locations, "latest_persisted_record_count": records})
+    api = json.loads(remote.http_bytes("/api/can?scope=all&limit=1"))
+    assert api.get("preview") is not True and len(api["uploads"]) <= 1
+    assert "CAN bus data" in remote.http_bytes("/can").decode()
+    return {"fence_raw_id": fence, "targets": reports, "api_http": 200, "page_http": 200,
+            "retained_uploads": api["counts"]["received"],
+            "retained_accepted_uploads": api["counts"]["accepted"],
+            "retained_rejected_uploads": api["counts"]["rejected"],
+            "can_payload_exported": False}
+
+
+def require_ingest(result):
+    reports = result["can"]["targets"]
+    assert reports and all(row["new_accepted_uploads"] > 0 and row["new_accepted_locations"] > 0
+                           and type(row["latest_persisted_record_count"]) is int
+                           and 1 <= row["latest_persisted_record_count"] <= 84 for row in reports), (
+        "Every preflight-reporting CAN terminal must resume persisted CAN and locations")
+
+
+def build(commit, base, feature_base, config, *, require_readback=True):
+    try:
+        from . import package_release as package, settings
+    except ImportError:
+        import package_release as package
+        import settings
+    git = package.git
+    for pin in (commit, base, feature_base):
+        assert re.fullmatch(r"[0-9a-f]{40}", pin)
+    git("merge-base", "--is-ancestor", base, feature_base)
+    git("merge-base", "--is-ancestor", feature_base, commit)
+    assert base == config["expectedPrevious"]["sourceCommit"]
+    changed = git("diff", "--no-renames", "--name-status", "-z", feature_base, commit,
+                  "--", *package.RUNTIME_PATHS).decode().split("\0")
+    changes = dict(zip(changed[1:-1:2], changed[0:-1:2]))
+    assert changes == {path: "A" if path in NEW_FILES else "M" for path in FILES}, "CAN runtime scope differs"
+    inherited = git("diff", "--no-renames", "--name-only", base, feature_base,
+                    "--", *package.RUNTIME_PATHS).decode().splitlines()
+    assert set(inherited) <= NAV_FILES | {OLD_JS}, "Unreviewed inherited backend/config changes"
+    proof = package.readback(commit) if require_readback else None
+    if proof:
+        assert proof["base"] == base
+        assert git("rev-parse", "origin/main").decode().strip() == commit
+    files, payloads, derivations = {}, {}, {}
+    for path in FILES:
+        source = git("show", commit + ":" + path)
+        assert b"\r" not in source
+        if proof:
+            assert proof["files"][path]["sha256"] == sha(source)
+        payload = source
+        if path in NAV_FILES:
+            baseline = git("show", base + ":" + path)
+            parent = git("show", feature_base + ":" + path)
+            payload = navigation_overlay(path, baseline, parent, source)
+            derivations[path] = {"operation": "add-can-navigation-only", "baseline_sha256": sha(baseline),
+                                 "feature_base_sha256": sha(parent), "source_sha256": sha(source)}
+        payloads[path] = payload
+        files[path] = {"sha256": sha(payload), "bytes": len(payload),
+                       "git_blob": git("rev-parse", commit + ":" + path).decode().strip()}
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        for path, payload in sorted(payloads.items()):
+            member = tarfile.TarInfo(path)
+            member.size, member.mode, member.mtime = len(payload), 0o644, 0
+            archive.addfile(member, io.BytesIO(payload))
+    data = gzip.compress(buffer.getvalue(), mtime=0)
+    backend = {}
+    for path in git("ls-tree", "-r", "--name-only", base, "--", "jtt808_server").decode().splitlines():
+        if path.endswith(".py"):
+            blob = git("show", base + ":" + path)
+            if path not in FILES:
+                assert blob == git("show", commit + ":" + path)
+            backend[path] = sha(blob.replace(b"\r\n", b"\n"))
+    served = {}
+    for path in sorted(set(settings.SERVED) | NEW_FILES):
+        blob = payloads.get(path)
+        if blob is None:
+            blob = git("show", base + ":" + path)
+        served[path] = {"sha256": sha(blob), "bytes": len(blob)}
+    spec = {"commit": commit, "baseline_commit": base, "feature_base": feature_base,
+            "release_profile": PROFILE, "derivations": derivations,
+            "files": files, "runtime_changed_files": FILES,
+            "baseline_backend_sha256_lf": backend, "served_files": served,
+            "archive_bytes": len(data), "archive_sha256": sha(data), **settings.admission(config)}
+    runtime().admitted_spec(spec, can_profile=True)
+    return spec, data, payloads

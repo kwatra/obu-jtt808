@@ -37,6 +37,7 @@ MESSAGE_NAMES = {
     0x0102: "authentication",
     0x0107: "chemito_terminal_properties",
     0x0200: "location_report",
+    0x0705: "can_bus_upload",
     0x0B12: "chemito_json_status",
     0x0FF0: "chemito_time_window",
     0x8001: "platform_common_response",
@@ -353,6 +354,8 @@ def parse_message_body(message: Message) -> dict[str, Any]:
         return {}
     if message_id == 0x0200:
         return parse_location(message.body, message.header)
+    if message_id == 0x0705:
+        return parse_can_upload(message.body, message.header)
     if message_id == 0x0107:
         return parse_chemito_properties(message.body, message.header)
     if message_id == 0x0B12:
@@ -360,6 +363,60 @@ def parse_message_body(message: Message) -> dict[str, Any]:
     if message_id == 0x0FF0:
         return parse_chemito_time_window(message.body, message.header)
     return {"raw_hex": message.body.hex().upper()}
+
+
+def parse_can_upload(body: bytes, header: Header | None = None) -> dict[str, Any]:
+    if not 7 <= len(body) <= MAX_BODY_LENGTH:
+        raise ProtocolError("message_body", "CAN upload must contain a seven-byte prefix within the body limit", header)
+    count = int.from_bytes(body[:2], "big")
+    if not 1 <= count <= (MAX_BODY_LENGTH - 7) // 12 or len(body) != 7 + count * 12:
+        raise ProtocolError("message_body", "CAN upload requires 1-84 matching twelve-byte records", header)
+    items = []
+    for index in range(count):
+        offset = 7 + index * 12
+        word = int.from_bytes(body[offset:offset + 4], "big")
+        identifier = word & 0x1FFFFFFF
+        extended = bool(word & 0x40000000)
+        calculated = bool(word & 0x20000000)
+        # Observed pilot uploads omit the extended flag even for 29-bit IDs.
+        # Keep the declaration and discrepancy; do not silently repair the wire.
+        mismatch = not extended and identifier > 0x7FF
+        items.append({
+            "index": index,
+            "can_id_word_hex": f"{word:08X}",
+            "can_id": identifier,
+            "can_id_hex": f"{identifier:08X}",
+            "channel": (word >> 31) & 1,
+            "frame_format": "extended" if extended else "standard",
+            "collection_method": "calculated" if calculated else "raw",
+            "warnings": ["standard_flag_with_extended_identifier"] if mismatch else [],
+            "data_hex": body[offset + 4:offset + 12].hex().upper(),
+            "j1939": _j1939_candidate(identifier) if not calculated and (extended or mismatch) else None,
+        })
+    return {
+        "item_count": count,
+        "receive_time_raw_hex": body[2:7].hex().upper(),
+        "receive_time_status": "uninterpreted_device_clock",
+        "items": items,
+    }
+
+
+def _j1939_candidate(identifier: int) -> dict[str, Any]:
+    pdu_format = (identifier >> 16) & 0xFF
+    pdu_specific = (identifier >> 8) & 0xFF
+    pgn = (identifier >> 8) & 0x3FFFF
+    if pdu_format < 240:
+        pgn &= 0x3FF00
+    return {
+        "evidence": "identifier_based_inference_not_vendor_verified",
+        "priority": (identifier >> 26) & 7,
+        "pgn": pgn,
+        "pgn_hex": f"{pgn:05X}",
+        "name": "EEC1 - Electronic Engine Controller 1" if pgn == 0xF004 else None,
+        "source_address": identifier & 0xFF,
+        "destination_address": pdu_specific if pdu_format < 240 else None,
+        "signals": [],
+    }
 
 
 def parse_registration(body: bytes, versioned: bool) -> dict[str, Any]:

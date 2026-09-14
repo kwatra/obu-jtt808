@@ -1,0 +1,209 @@
+"""Prepare/deploy the explicitly authorized initial CAN overlay on the existing pilot."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shlex
+import time
+
+try:
+    from . import can_release as profile, cloud_guard as guard, deploy_window as deploy, settings
+except ImportError:
+    import can_release as profile
+    import cloud_guard as guard
+    import deploy_window as deploy
+    import settings
+
+
+def git_blob(commit, path):
+    return deploy.command(["git", "show", commit + ":" + path])
+
+
+def artifact_root(commit):
+    assert settings.sha(commit, 40)
+    return settings.STATE / ("can-" + commit)
+
+
+def can_browser(assets, commit):
+    for path in ("tests/test_can_dashboard.py", "tests/can_dashboard_browser.js",
+                 "jtt808_server/protocol.py", "jtt808_server/dashboard.py"):
+        assert (settings.REPO / path).read_bytes().replace(b"\r\n", b"\n") == git_blob(commit, path)
+    script = (
+        "from pathlib import Path; from unittest.mock import patch; import unittest; "
+        "from jtt808_server import dashboard\n"
+        "with patch.object(dashboard,'ASSET_DIRECTORY',Path(" + repr(str(assets)) + ")):\n"
+        " result=unittest.TextTestRunner(verbosity=1).run("
+        "unittest.defaultTestLoader.loadTestsFromName('tests.test_can_dashboard.CANBrowserTests'))\n"
+        " assert result.wasSuccessful() and result.testsRun==1 and not result.skipped\n"
+    )
+    deploy.command(["python", "-c", script], timeout=120)
+    return {"actual_can_browser": True, "synthetic_only": True}
+
+
+def prepare(commit, base, feature_base, *, published=True):
+    spec, archive, payloads = profile.build(commit, base, feature_base, deploy.CONFIG,
+                                           require_readback=published)
+    root = artifact_root(commit)
+    assert not root.exists(), "CAN preparation is immutable; inspect previous attempt"
+    root.mkdir()
+    assets, tests, helpers = root / "assets", root / "base-tests", root / "helpers"
+    assets.mkdir()
+    tests.mkdir()
+    helpers.mkdir()
+    for path in spec["served_files"]:
+        (assets / Path(path).name).write_bytes(payloads[path] if path in payloads else git_blob(base, path))
+    paths = deploy.command(["git", "ls-tree", "-r", "--name-only", base, "--", "tests"]).decode().splitlines()
+    for path in paths:
+        if path.endswith(".js"):
+            target = tests / Path(path).relative_to("tests")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(git_blob(base, path))
+    for name in ("remote_release.py", "can_release.py"):
+        (helpers / name).write_bytes(git_blob(commit, "deploy/aws/dashboard/" + name))
+    started = time.monotonic()
+    evidence = {"location": deploy.run_browser(tests, assets, 120), "can": can_browser(assets, commit)}
+    evidence["browser_seconds"] = time.monotonic() - started
+    assert evidence["browser_seconds"] < 60, "Browser verification exceeds CAN rollback budget"
+    (root / "payload.tar.gz").write_bytes(archive)
+    (root / "spec.json").write_text(json.dumps(spec, indent=2), encoding="utf-8")
+    evidence["files"] = {path.relative_to(root).as_posix(): profile.sha(path.read_bytes())
+                         for path in root.rglob("*") if path.is_file()}
+    (root / "preparation.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+    print(json.dumps({"kind": "can_prepared", "commit": commit, "artifact_directory": str(root),
+                      "browser_seconds": evidence["browser_seconds"], "runtime_files": profile.FILES}), flush=True)
+
+
+def validate_prepared(commit, base, feature_base):
+    root = artifact_root(commit)
+    spec, archive, _ = profile.build(commit, base, feature_base, deploy.CONFIG)
+    assert json.loads((root / "spec.json").read_text()) == spec
+    assert (root / "payload.tar.gz").read_bytes() == archive, "Prepared archive differs from frozen source"
+    evidence = json.loads((root / "preparation.json").read_text())
+    assert evidence["browser_seconds"] < 60
+    actual = {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()}
+    assert actual == set(evidence["files"]) | {"preparation.json"}
+    for path, expected in evidence["files"].items():
+        assert profile.sha((root / path).read_bytes()) == expected
+    assert evidence["can"]["actual_can_browser"] and evidence["location"]["browser_errors"] == 0
+    return root, spec
+
+
+def served_check(root, spec, previous, deadline):
+    deploy.budget(deadline, 280)
+    folder = guard.ROOT / "served-can-assets"
+    folder.mkdir()
+    inherited = {**previous["inherited_vendor_sha256"], profile.OLD_JS: previous["live_asset_sha256"][profile.OLD_JS]}
+    for path, value in spec["served_files"].items():
+        name = Path(path).name
+        route = "/can" if name == "can.html" else "/" if name == "index.html" else "/assets/" + name
+        code = "import sys,urllib.request;sys.stdout.buffer.write(urllib.request.urlopen(" + repr(
+            "http://127.0.0.1:9110" + route) + ",timeout=15).read())"
+        blob = deploy.read_command(["ssh", *deploy.SSH, deploy.HOST, "python3 -c " + shlex.quote(code)], 30)
+        assert profile.sha(blob) == inherited.get(path, value["sha256"]), "Served asset mismatch: " + name
+        (folder / name).write_bytes(blob)
+    result = {"kind": "can_served_browser_verified",
+              "location": deploy.run_browser(root / "base-tests", folder, 90),
+              "can": can_browser(folder, spec["commit"]), "live_payload_exported": False}
+    (guard.ROOT / "served-browser.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    print(json.dumps({"kind": result["kind"], "location_browser_errors": result["location"]["browser_errors"],
+                      "actual_can_browser": True, "live_payload_exported": False}), flush=True)
+
+
+def execute(commit, base, feature_base, watchdog_run):
+    root, spec = validate_prepared(commit, base, feature_base)
+    deploy.trust_files()
+    assert guard.NETWORK and guard.MUTATIONS
+    assert deploy.command(["gh", "api", "repos/" + settings.REPOSITORY + "/git/ref/heads/main",
+                           "--jq", ".object.sha"]).decode().strip() == commit
+    guard.require_watchdog(watchdog_run)
+    upload = ".can-release-" + commit[:12]
+    controller = "/var/backups/obu-jtt808/controller-can-" + commit[:12]
+    script = controller + "/remote_release.py"
+    work = None
+    attempted_activation = False
+    try:
+        guard.open_window(watchdog_run)
+        deploy.command(["ssh", *deploy.SSH, deploy.HOST, f"umask 077; mkdir {upload}"])
+        deploy.command(["scp", *deploy.SSH, str(root / "helpers" / "remote_release.py"),
+                        str(root / "helpers" / "can_release.py"), str(root / "payload.tar.gz"),
+                        str(root / "spec.json"), deploy.HOST + ":" + upload + "/"])
+        deploy.command(["ssh", *deploy.SSH, deploy.HOST,
+                        f"sudo install -d -m 700 {controller} && "
+                        f"sudo install -m 700 {upload}/remote_release.py {upload}/can_release.py {controller}/ && "
+                        f"sudo install -m 600 {upload}/payload.tar.gz {upload}/spec.json {controller}/"])
+        staged = deploy.remote(
+            f"sudo python3 {script} stage --commit {commit} --archive {controller}/payload.tar.gz "
+            f"--spec {controller}/spec.json --can-profile --authorize-change", timeout=300)
+        work = next(row["work"] for row in staged if row["kind"] == "staged_not_activated")
+        previous = next(row for row in staged if row["kind"] == "preflight")
+        assert work.startswith("/var/backups/obu-jtt808/live-dashboard-" + commit[:12] + "-")
+        guard.check("temporary")
+        guard.require_watchdog(watchdog_run, minimum_remaining=540)
+        deadline = time.monotonic() + 480
+        attempted_activation = True
+        deploy.remote(f"sudo python3 {script} activate --work {work} --authorize-change", timeout=90)
+        served_check(root, spec, previous, deadline)
+        for _ in range(4):
+            deploy.budget(deadline, 70)
+            time.sleep(30)
+            result = deploy.remote(f"sudo python3 {script} verify --work {work}",
+                                   timeout=45, read_only=True)[-1]
+        profile.require_ingest(result)
+        assert deploy.ingest_observed(result, False)
+        deploy.budget(deadline, 80)
+        guard.check("temporary")
+        guard.public_checks()
+        guard.require_watchdog(watchdog_run, minimum_remaining=120)
+        finalized = deploy.remote(f"sudo python3 {script} finalize --work {work} --authorize-change", timeout=60)[-1]
+        (guard.ROOT / "can-finalized.json").write_text(json.dumps(finalized, indent=2), encoding="utf-8")
+        print(json.dumps({"kind": "can_deployment_complete", "commit": commit, "work": work,
+                          "can": finalized["can"], "manifest_sha256": finalized["manifest_sha256"]}), flush=True)
+    except Exception:
+        if attempted_activation and work:
+            try:
+                deploy.command(["ssh", *deploy.SSH, deploy.HOST, f"sudo bash {work}/rollback.sh"], timeout=120)
+                deploy.remote(f"sudo python3 {script} recovery-status --work {work}", timeout=60, read_only=True)
+            except Exception:
+                print(json.dumps({"kind": "can_recovery_unconfirmed", "work": work,
+                                  "action": "Inspect independent VM rollback before retrying"}), flush=True)
+        raise
+    finally:
+        guard.restore()
+        final = guard.public_checks()
+        assert not final["reachable"][22]
+        guard.retire_watchdog(watchdog_run)
+        (guard.ROOT / "can-firewall-final.json").write_text(json.dumps(final, indent=2), encoding="utf-8")
+        print(json.dumps({"kind": "can_firewall_restored", **final}), flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("commit")
+    parser.add_argument("--base", required=True)
+    parser.add_argument("--feature-base", required=True)
+    parser.add_argument("--prepare", action="store_true")
+    parser.add_argument("--local-only-prepare", action="store_true")
+    parser.add_argument("--watchdog-run")
+    settings.arguments(parser, network=True, mutation=True, window=True)
+    args = parser.parse_args()
+    if not args.prepare:
+        settings.permissions(args, mutation=True)
+        assert args.window and args.watchdog_run
+        assert not args.local_only_prepare
+    deploy.configure(settings.load(args.settings), args.window,
+                     network=args.allow_network, mutations=args.authorize_change)
+    deploy.SSH += ["-o", "HostKeyAlgorithms=ssh-ed25519"]
+    if args.prepare:
+        prepare(args.commit, args.base, args.feature_base, published=not args.local_only_prepare)
+    else:
+        execute(args.commit, args.base, args.feature_base, args.watchdog_run)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print(json.dumps({"kind": "can_release_failed", "category": type(error).__name__,
+                          "message": str(error) if isinstance(error, AssertionError) else
+                          "Check retained evidence; do not blindly retry cloud mutations"}), flush=True)
+        raise SystemExit(1)

@@ -11,17 +11,21 @@ import math
 from pathlib import Path
 import sqlite3
 import threading
+import time
 from typing import Any, Callable
 from urllib.parse import parse_qs, quote, urlparse, urlsplit
 
 from .config import DashboardConfig
 from .observability import Metrics
+from .protocol import ProtocolError, parse_can_upload, parse_frame
 
 
 ASSET_DIRECTORY = Path(__file__).with_name("dashboard_assets")
 ASSET_TYPES = {
     "dashboard.css": "text/css; charset=utf-8",
     "dashboard.js": "text/javascript; charset=utf-8",
+    "can.css": "text/css; charset=utf-8",
+    "can.js": "text/javascript; charset=utf-8",
     "leaflet.css": "text/css; charset=utf-8",
     "leaflet.js": "text/javascript; charset=utf-8",
 }
@@ -329,6 +333,125 @@ class DashboardQueries:
         connection.execute("PRAGMA query_only=ON")
         connection.execute("PRAGMA busy_timeout=2000")
         return connection
+
+    def can_snapshot(
+        self, query: dict[str, list[str]], *, now: datetime | None = None,
+    ) -> dict[str, Any]:
+        allowed = {"scope", "hours", "from", "to", "terminal_id", "outcome", "limit", "before_id"}
+        if set(query) - allowed:
+            raise DashboardQueryError("unknown CAN query parameter")
+        current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        scope = _one(query, "scope") or "window"
+        if scope not in {"window", "all"}:
+            raise DashboardQueryError("scope must be window or all")
+        terminal_ids = _terminal_ids(query)
+        outcome = _one(query, "outcome") or "all"
+        if outcome not in {"all", "accepted", "rejected"}:
+            raise DashboardQueryError("outcome must be all, accepted, or rejected")
+        hours = _one(query, "hours")
+        start_value, end_value = _one(query, "from"), _one(query, "to")
+        if hours and (hours not in {"0.25", "1", "24", "168"} or start_value or end_value):
+            raise DashboardQueryError("hours must be 0.25, 1, 24, or 168 without explicit bounds")
+        if scope == "all" and (hours or start_value or end_value):
+            raise DashboardQueryError("all retained scope does not take time bounds")
+        start = end = None
+        if scope == "window":
+            try:
+                end = _parse_time(end_value, "to") if end_value else current
+                start = _parse_time(start_value, "from") if start_value else end - timedelta(hours=float(hours or "24"))
+            except OverflowError as exc:
+                raise DashboardQueryError("CAN time bounds are outside the supported date range") from exc
+            if not start < end or end - start > timedelta(days=31):
+                raise DashboardQueryError("CAN time range must be ordered and at most 31 days")
+        try:
+            limit = int(_one(query, "limit") or "20")
+            before = int(_one(query, "before_id")) if _one(query, "before_id") else None
+        except ValueError as exc:
+            raise DashboardQueryError("limit and before_id must be integers") from exc
+        if not 1 <= limit <= 50:
+            raise DashboardQueryError("CAN limit must be between 1 and 50 uploads")
+        if before is not None and not 1 <= before <= 9223372036854775807:
+            raise DashboardQueryError("before_id must be a positive signed 64-bit integer")
+        clauses, parameters = ["message_id = 1797"], []
+        if terminal_ids:
+            clauses.append("terminal_id IN (" + ",".join("?" for _ in terminal_ids) + ")")
+            parameters.extend(terminal_ids)
+        if start is not None and end is not None:
+            # Historical rows can use either Z or +00:00; compare instants, not suffixes.
+            clauses.append("julianday(received_at) BETWEEN julianday(?) AND julianday(?)")
+            parameters.extend((_database_time(start), _database_time(end)))
+        if outcome != "all":
+            clauses.append("accepted = ?")
+            parameters.append(int(outcome == "accepted"))
+        where = " AND ".join(clauses)
+        with closing(self._connect()) as connection:
+            deadline = time.monotonic() + 2
+            connection.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
+            connection.execute("BEGIN")
+            inventory = connection.execute(
+                """SELECT terminal_id,
+                          SUM(CASE WHEN message_id=1797 THEN 1 ELSE 0 END) AS upload_count,
+                          MAX(CASE WHEN message_id=1797 THEN received_at END) AS last_can_received_at
+                   FROM raw_frames WHERE terminal_id IS NOT NULL
+                   GROUP BY terminal_id ORDER BY terminal_id LIMIT 101"""
+            ).fetchall()
+            totals = connection.execute(
+                f"""SELECT COUNT(*) AS received, COALESCE(SUM(accepted),0) AS accepted,
+                           MAX(received_at) AS last_received_at FROM raw_frames WHERE {where}""",
+                parameters,
+            ).fetchone()
+            cursor_clause = " AND id < ?" if before is not None else ""
+            rows = connection.execute(
+                f"""SELECT id, received_at, terminal_id, serial, protocol_edition,
+                           accepted, valid, error_code,
+                           CASE WHEN length(raw) <= 2100 THEN raw END AS raw
+                    FROM raw_frames WHERE {where}{cursor_clause} ORDER BY id DESC LIMIT ?""",
+                [*parameters, *([before] if before is not None else []), limit + 1],
+            ).fetchall()
+        uploads = []
+        for row in rows[:limit]:
+            entry = {
+                "raw_frame_id": row["id"], "received_at": row["received_at"],
+                "terminal_id": row["terminal_id"], "serial": row["serial"],
+                "protocol_edition": row["protocol_edition"],
+                "accepted": bool(row["accepted"]), "valid": bool(row["valid"]),
+                "error_code": row["error_code"], "decoded": None, "decode_error": None,
+            }
+            try:
+                if not row["valid"] or row["raw"] is None:
+                    raise ProtocolError("invalid_envelope", "retained envelope is invalid or oversized")
+                message = parse_frame(row["raw"])
+                if message.header.message_id != 0x0705 or message.header.terminal_id != row["terminal_id"]:
+                    raise ProtocolError("envelope_mismatch", "stored envelope does not match CAN inventory")
+                if message.header.encryption:
+                    raise ProtocolError("application_encryption_unsupported", "encrypted CAN upload")
+                if message.header.subpackaged:
+                    raise ProtocolError("subpackaging_unsupported", "subpackaged CAN upload")
+                entry["decoded"] = parse_can_upload(message.body, message.header)
+            except ProtocolError as exc:
+                entry["decode_error"] = exc.kind
+            uploads.append(entry)
+        has_more = len(rows) > limit
+        return {
+            "generated_at": _format_time(current),
+            "filters": {
+                "scope": scope, "terminal_ids": terminal_ids, "outcome": outcome,
+                "from": _format_time(start) if start is not None else None,
+                "to": _format_time(end) if end is not None else None,
+            },
+            "terminals": [dict(row) for row in inventory[:100]],
+            "terminals_truncated": len(inventory) > 100,
+            "counts": {
+                "received": totals["received"], "accepted": totals["accepted"],
+                "rejected": totals["received"] - totals["accepted"],
+                "last_received_at": totals["last_received_at"],
+            },
+            "uploads": uploads,
+            "pagination": {
+                "limit": limit, "has_more": has_more,
+                "next_before_id": uploads[-1]["raw_frame_id"] if has_more else None,
+            },
+        }
 
     def event_log(self, query: dict[str, list[str]]) -> dict[str, Any]:
         """Return a bounded, sanitized raw-format ingestion event stream."""
@@ -1059,9 +1182,10 @@ class DashboardServer:
                             send_body=send_body,
                         )
                     return
-                if parsed_url.path == "/api/logs":
+                if parsed_url.path in {"/api/logs", "/api/can"}:
                     try:
-                        payload = queries.event_log(
+                        query = queries.can_snapshot if parsed_url.path == "/api/can" else queries.event_log
+                        payload = query(
                             parse_qs(parsed_url.query, keep_blank_values=True)
                         )
                         body = json.dumps(
@@ -1086,10 +1210,14 @@ class DashboardServer:
                     except sqlite3.Error:
                         self._send(
                             503,
-                            b'{"error":"log data unavailable"}\n',
+                            b'{"error":"CAN data unavailable"}\n' if parsed_url.path == "/api/can"
+                            else b'{"error":"log data unavailable"}\n',
                             "application/json; charset=utf-8",
                             send_body=send_body,
                         )
+                    return
+                if parsed_url.path in {"/can", "/can.html"}:
+                    self._asset("can.html", "text/html; charset=utf-8", send_body)
                     return
                 if parsed_url.path in {"/", "/index.html"}:
                     self._asset("index.html", "text/html; charset=utf-8", send_body)

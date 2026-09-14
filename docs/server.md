@@ -34,6 +34,10 @@ The scope is intentionally explicit:
   `0x0B12`, time-window report `0x0FF0`, and all 17 location extensions present
   in the captures. Known values are decoded; unknown/reserved values remain in
   `raw_hex` and never prevent a location from being accepted.
+- **CAN uploads:** `0x0705` uses bounded batch parsing, existing authenticated
+  persistence/acknowledgement, and the separate `/can` page with `/api/can`.
+  Device-clock bytes remain opaque; inconsistent frame flags are explicitly
+  preserved. See [CAN wire/API and evidence boundaries](can-data.md).
 - **Application encryption:** not supported. A non-zero encryption selector in
   message attributes is persisted and rejected with common-response result
   `0x03` (unsupported). The server never labels encrypted bytes as decoded

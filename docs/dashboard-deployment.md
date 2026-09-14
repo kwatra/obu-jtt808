@@ -7,6 +7,11 @@ Do not manufacture runtime changes to satisfy an old four-file recipe.
 Read [the handoff](handoff.md#current-state), [server reference](server.md)
 and [pilot safety runbook](pilot-runbook.md) first.
 
+The four-file restriction describes the default dashboard workflow. The
+separate [initial CAN release profile](#initial-can-release-profile) below
+admits its specific backend/assets change only when explicitly selected.
+Default packaging and remote admission still reject backend changes.
+
 This promotion descends from the session recipes used for source
 [`ddbae457434274a276908cc3db85f7e69fc5ea74`](https://github.com/kwatra/obu-jtt808/commit/ddbae457434274a276908cc3db85f7e69fc5ea74).
 The originals remain historical engineering evidence. **The refactored,
@@ -356,3 +361,70 @@ git diff --check
 The parent publication workflow runs the complete repository suite separately.
 Report local results as local, a future cloud execution as cloud, and physical
 traffic/regulatory continuity only when independently observed.
+
+## Initial CAN release profile
+
+The operator authorized CAN publication/deployment on 14 September 2026.
+[`can_deploy.py`](../deploy/aws/dashboard/can_deploy.py) and
+[`can_release.py`](../deploy/aws/dashboard/can_release.py) reuse the tracked
+SSH guard, backup, immutable-tree, rollback and finalization machinery.
+`remote_release.py stage --can-profile` explicitly selects `can-ingest-v1`;
+omitting it preserves the dashboard-only admission contract.
+
+The complete eight-file CAN payload is mandatory: `protocol.py`, `service.py`,
+`dashboard.py`, the three `can.html`/`can.js`/`can.css` assets, and CAN navigation
+in `index.html`/`dashboard.css`. Only the three new CAN assets may be added.
+Configuration, registry, schema, simulator, vendor assets and other runtime
+bytes remain inherited. Candidate configuration is checked under the actual
+service user/group before activation, with bytecode writes disabled.
+
+The location JavaScript is inherited byte-for-byte. Navigation is reconstructed
+from the committed additive CAN change over the reviewed deployed HTML/CSS;
+removing those exact navigation lines must reproduce the previous normalized
+files. This excludes the already-published but undeployed active-only playback
+controls. The manifest records the derivation source hashes and preserved
+location-JavaScript hash: its source commit is **not a full-tree deployment**.
+Future changes must review these per-file provenance differences.
+
+Before a deployment window, with the same explicit private settings:
+
+```powershell
+$FeatureBase = '85e0a3e39a40d4557c8c3c5ba4cac696b2a13ead'
+python "$Tool\verify_main.py" $Base $Commit --allow-network
+python "$Tool\can_deploy.py" $Commit --base $Base --feature-base $FeatureBase `
+  --prepare --settings $Settings
+```
+
+After a local commit, `--local-only-prepare` may accompany `--prepare` to run
+offline preparation before publication. Activation always requires main
+readback and re-derives/byte-compares the complete prepared package. Artifacts
+are immutable under ignored `can-<commit>` state directories. The old-location
+browser harnesses come from the reviewed deployed base; the CAN browser uses
+the new committed regression and synthetic data. Both run on the prepared
+assets before opening SSH, and again on downloaded served static bytes.
+
+Then capture a **new** baseline and arm the independent 720-second watchdog
+using the procedure above. Activate only under the approved window:
+
+```powershell
+python "$Tool\can_deploy.py" $Commit --base $Base --feature-base $FeatureBase `
+  --settings $Settings --window $Window --watchdog-run $Run `
+  --allow-network --authorize-change
+```
+
+There is no quiet-fleet exception for this profile. Preflight records approved
+terminals actively reporting CAN; every such terminal must produce newly
+persisted, accepted CAN and location arrivals after restart before finalization.
+Previously quiet terminals are not represented as newly verified. Four
+30-second observations, old-row/schema/protected-file comparisons, served
+hashes, real synthetic browsers and exact firewall restoration remain required.
+CAN payloads are inspected only on the VM; exported evidence contains counts
+and outcome metadata, not vehicle data bytes.
+
+The controller retains both frozen remote helper modules under a root-only
+`controller-can-<commit-prefix>` directory. For CAN recovery, run that installed
+`remote_release.py recovery-status --work <recorded-work>` inside a new
+authorized SSH window: it needs its adjacent `can_release.py`. Do not use the
+older single-file stdin recovery recipe for a CAN-profile state. Never blindly
+retry an ambiguous activation; the durable finalization marker protects a
+successful release even if the controller response was lost.

@@ -42,6 +42,8 @@ h3 { font-size: 15px; margin-bottom: 10px; }
 .read-only { color: #c1d4d9; font-size: 9px; font-weight: 700; letter-spacing: 1.6px; border: 1px solid #526879; border-radius: 4px; padding: 5px 7px; }
 .masthead button.quiet { color: #e0eaee; font-size: 12px; }
 .masthead button.quiet:hover { color: var(--ink); }
+.page-links { display: flex; gap: 24px; padding: 10px max(28px, calc((100vw - 1544px) / 2)); background: var(--white); border-bottom: 1px solid var(--line); font-weight: 600; }
+.page-links a[aria-current="page"] { color: var(--teal); text-decoration-thickness: 2px; text-underline-offset: 5px; }
 main { max-width: 1600px; margin: auto; padding: 18px 28px 0; }
 .preview-notice { display: flex; gap: 14px; align-items: center; padding: 9px 14px; background: #fff1df; color: #805026; border: 1px solid #eed6b9; border-radius: 7px; margin-bottom: 18px; font-size: 12px; }
 .preview-notice strong { font-size: 9px; letter-spacing: 1.2px; white-space: nowrap; }

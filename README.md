@@ -22,6 +22,9 @@ Never modify or intercept the regulatory AIS 140 destination for this service.
   response `0x8001`.
 - Observed Chemito `0x0107`, `0x0B12`, `0x0FF0`, and all 17 captured location
   extensions. Unknown extensions remain lossless raw values.
+- Bounded CAN uploads `0x0705` and a dedicated read-only **CAN data** page;
+  [CAN handling and interpretation limits](docs/can-data.md) distinguish
+  retained records, metadata discrepancies and unverified J1939 candidates.
 - Unencrypted application messages only. Non-zero application encryption and
   subpackaged messages are explicitly rejected as unsupported.
 - Plain TCP plus optional verified TLS 1.2+ and optional/required mTLS.
@@ -45,6 +48,7 @@ See [server protocol and operations](docs/server.md) for the exact boundaries.
 | `docs/handoff.md` | Cross-machine project state, verified results and exact next actions |
 | `docs/aws-lightsail-deployment.md` | AWS account/IAM setup and one-command Lightsail deployment |
 | `docs/dashboard-deployment.md` | Existing-pilot overlay, SSH guard, backup, rollback and local state |
+| `docs/can-data.md` | CAN upload parsing, historical read-only inspection, API and evidence boundaries |
 | `deploy/aws/` | Simulator-first AWS CLI, cloud-init and host installation automation |
 | `deploy/aws/dashboard/` | Reusable guarded dashboard deployment and main-readback tools |
 | `tools/check_doc_links.js` | Offline inline Markdown link/heading checker |

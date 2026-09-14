@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Fieldnotes | CAN bus data</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/dashboard.css">
+  <link rel="stylesheet" href="/assets/can.css">
+  <script defer src="/assets/can.js"></script>
+</head>
+<body>
+  <a class="skip" href="#can-workspace">Skip to CAN data</a>
+  <header class="masthead">
+    <a class="wordmark" href="/" aria-label="Fieldnotes operations home"><span class="brand-symbol" aria-hidden="true">f.</span><span>fieldnotes<span class="brand-caption">JT/T 808 / OPERATIONS</span></span></a>
+    <span class="read-only">READ ONLY</span>
+  </header>
+  <nav class="page-links" aria-label="Dashboard pages"><a href="/">Locations</a><a href="/can" aria-current="page">CAN data</a></nav>
+  <main id="can-workspace" tabindex="-1">
+    <div id="can-preview" class="preview-notice" hidden><strong>SYNTHETIC PREVIEW</strong><span>Fabricated CAN samples only. No physical bus or AWS connection.</span></div>
+    <div class="can-title">
+      <div><p class="overline">0x0705 / ON-BOARD NETWORK</p><h1>CAN bus data</h1><p class="can-muted">CAN records uploaded by an OBU, not commands sent to the bus.</p></div>
+      <div class="sync-tools"><div class="sync-line"><label class="check-label"><input id="can-auto" type="checkbox" checked>Auto-update / 10s</label><button id="can-refresh" class="outline" type="button">Refresh</button></div><span id="can-sync" role="status">Waiting for the first snapshot</span></div>
+    </div>
+    <div id="can-error" class="notice error" role="alert" hidden></div>
+    <section class="can-filters" aria-label="CAN upload filters">
+      <label>Observed terminal<select id="can-terminal"><option value="">All observed terminals</option></select></label>
+      <label>Server receipt window<select id="can-window"><option value="0.25">Last 15 minutes</option><option value="1">Last hour</option><option value="24" selected>Last 24 hours</option><option value="168">Last 7 days</option><option value="all">All retained uploads</option></select></label>
+      <label>Original outcome<select id="can-outcome"><option value="all">All arrivals</option><option value="accepted">Accepted</option><option value="rejected">Rejected / retained</option></select></label>
+    </section>
+    <p id="can-inventory-warning" class="can-warning" hidden>Terminal selector is limited to the first 100 observed identities.</p>
+    <section class="contact-summary can-summary" aria-label="CAN upload counts in selected window">
+      <div><span id="can-total" class="summary-value">--</span><span>upload arrivals<small>Not deduplicated CAN samples</small></span></div>
+      <div><span id="can-accepted" class="summary-value accent">--</span><span>accepted on receipt<small>Persisted before success ACK</small></span></div>
+      <div><span id="can-rejected" class="summary-value">--</span><span>rejected / retained<small>Original outcome never rewritten</small></span></div>
+    </section>
+    <p id="can-last-received" class="can-muted">No receipt snapshot yet.</p>
+    <p id="can-scope" class="can-muted">Displayed server receipt times use IST (UTC+05:30).</p>
+    <div class="can-layout">
+      <section class="fleet-panel" aria-labelledby="can-uploads-title">
+        <div class="panel-heading"><div><p class="overline">LATEST FIRST / BOUNDED PAGES</p><h2 id="can-uploads-title">Upload arrivals</h2></div></div>
+        <div id="can-uploads" class="can-upload-list"><p class="can-empty">Loading CAN uploads...</p></div>
+        <div class="can-pager"><button id="can-latest" type="button" class="outline compact" disabled>Latest</button><span id="can-page" class="micro"></span><button id="can-older" type="button" class="outline compact" disabled>Older</button></div>
+        <p class="panel-footnote">Selecting an upload or opening an older page pauses updates for inspection. Terminal numbering follows the location dashboard's sorted observed identities, not an approved fleet registry.</p>
+      </section>
+      <section class="location-workspace" aria-labelledby="can-records-title">
+        <div class="panel-heading"><div><p class="overline">SELECTED UPLOAD / CLASSIC CAN</p><h2 id="can-records-title">CAN records</h2><p id="can-selected" class="can-muted">Select an upload to inspect its records.</p></div></div>
+        <div id="can-outcome-note" class="can-note" hidden></div>
+        <p id="can-clock" class="can-clock"></p>
+        <div class="can-record-tools"><label>CAN ID filter (this upload only)<input id="can-id-filter" type="search" maxlength="10" placeholder="e.g. 18F00400" autocomplete="off" spellcheck="false"></label><span id="can-record-count" class="micro" role="status"></span></div>
+        <p id="can-filter-error" class="can-warning" hidden>Use up to eight hexadecimal digits, optionally prefixed by 0x.</p>
+        <div class="can-table-scroll" tabindex="0" role="region" aria-label="CAN records; scroll horizontally for all columns">
+          <table class="can-table">
+            <thead><tr><th scope="col">#</th><th scope="col">CAN ID</th><th scope="col">Reported flags</th><th scope="col">8 data bytes</th><th scope="col">J1939 candidate</th></tr></thead>
+            <tbody id="can-records"></tbody>
+          </table>
+        </div>
+        <p id="can-record-empty" class="can-empty">No upload selected.</p>
+        <div class="can-interpretation">
+          <strong>Interpretation boundaries</strong>
+          <p>J1939 is a heavy-vehicle convention for identifying CAN message groups (PGNs) and signals (SPNs). A matching identifier is not proof that this vehicle uses that signal definition. Candidates are not vendor-verified measurements.</p>
+          <p>Unknown or proprietary data remains hexadecimal. Reported channel/frame flags are preserved, including conflicts. The five device-clock bytes are not converted into a date, timezone, or milliseconds.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
