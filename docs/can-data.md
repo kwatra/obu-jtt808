@@ -1,8 +1,10 @@
 # CAN uploads and the read-only CAN page
 
-**Delivery status:** deployment was authorized on 14 September 2026.
-The [current handoff](handoff.md#current-state) remains the live release record;
-authorization alone is not proof of activation. Adding CAN uses the explicit
+**Delivery status:** source `77ff6454175e1daee90ef596663ce9583f23ce6d` was
+published and deployment finalized on 14 September 2026 at 21:41:57 IST.
+The [active CAN handoff](handoff.md#active-can-release) records the exact
+release, backup, manifest, live acceptance and remaining traffic uncertainty.
+Deployment used the explicit
 [initial CAN release profile](dashboard-deployment.md#initial-can-release-profile),
 not the default dashboard-only overlay.
 
@@ -248,7 +250,8 @@ ran 186 tests in 91.080 seconds: 185 passed and the optional 807-frame capture
 test skipped because its operator-supplied dataset was absent. The real CAN
 browser regression ran, as did the existing browser suites. JavaScript syntax,
 documentation links and `git diff --check` passed. These are local synthetic
-results, not evidence of a live CAN deployment or vendor signal validation.
+results, not vendor signal validation. The separate live deployment evidence
+is recorded in the [active CAN handoff](handoff.md#active-can-release).
 
 Deployment requires explicit publication/activation authorization, a fresh
 identity/release/firewall readback, an encrypted verified online backup,

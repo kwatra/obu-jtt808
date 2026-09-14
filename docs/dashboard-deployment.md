@@ -428,3 +428,11 @@ authorized SSH window: it needs its adjacent `can_release.py`. Do not use the
 older single-file stdin recovery recipe for a CAN-profile state. Never blindly
 retry an ambiguous activation; the durable finalization marker protects a
 successful release even if the controller response was lost.
+
+The first CAN-profile AWS execution finalized on 14 September 2026 at
+21:41:57 IST from `77ff6454175e1daee90ef596663ce9583f23ce6d`.
+The [active CAN handoff](handoff.md#active-can-release) records the exact
+release, backup, preserved state, served hashes, live CAN/location counts
+and retired SSH/rollback guards. This is verified execution of the explicit
+CAN profile; it does not retroactively turn every earlier tooling-promotion
+claim into a tested cloud operation.

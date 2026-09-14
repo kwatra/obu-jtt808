@@ -9,6 +9,77 @@ They are not current instructions. The canonical repository is
 <https://github.com/kwatra/obu-jtt808>; read `AGENTS.md` and its mandatory
 document sequence before changing or deploying anything.
 
+### Active CAN release
+
+**Finalized on 14 September 2026 at 21:41:57 IST / 16:11:57 UTC.**
+This is the current application release record; the September 6 activity
+deployment descriptions below are retained component/history evidence, not
+the active release or current rollback target.
+
+| Item | Verified CAN deployment value |
+|---|---|
+| Published/deployed feature source | [`77ff6454175e1daee90ef596663ce9583f23ce6d`](https://github.com/kwatra/obu-jtt808/commit/77ff6454175e1daee90ef596663ce9583f23ce6d) |
+| Active release | `/opt/obu-jtt808/releases/live-77ff6454175e1daee90ef596663ce9583f23ce6d-20260914T160746Z` |
+| Manifest SHA-256 | `8a6fae9e834ca9c1c35fab9c82390f14870589eae3a7da7d8e1a20d64201dbe9` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-ddbae457434274a276908cc3db85f7e69fc5ea74-20260906T163834Z` |
+| Encrypted verified backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-77ff6454175e-20260914T160746Z` |
+| Application restart | 21:38:08 IST; service PID `158126`, zero automatic restarts observed |
+| CAN page | <https://13.234.212.151/can>, behind the existing Caddy authentication |
+| Post-restart receipt fence | Raw arrival ID `28480` |
+| CAN/location evidence after fence | Terminal `007042276345`: 15 accepted CAN uploads and 8 accepted locations; latest persisted batch contained 40 records |
+| Retained CAN outcomes at finalization | 1,880 uploads: 15 accepted and 1,865 originally rejected; historical outcomes unchanged |
+| Schema SHA-256 | `e018929ddbc454c4b4d76877bdb184694b9d551fbf7ec59c0723eacfb71db1b9`, unchanged |
+
+The earlier 21:15 IST inspection observed three approved terminals with recent
+accepted traffic. Deployment preflight at 21:37:48 IST observed **one**, before
+the 21:38:08 restart. No cause is inferred for the other terminals' lack of
+recent accepted traffic, and their fresh CAN acceptance is **unverified**.
+The one preflight-reporting CAN terminal satisfied the required post-restart
+CAN and location checks. These observations do not prove uninterrupted
+physical delivery during restart or regulatory-portal continuity.
+
+The `can-ingest-v1` profile changed exactly eight runtime paths: `protocol.py`,
+`service.py`, `dashboard.py`, the three CAN page assets, and navigation-only
+HTML/CSS on the location page. The location JavaScript stayed byte-identical
+at SHA-256 `c9c64c3343101b3d8d1562847b7c5d546c164552f110dd9d032aefd21541eec2`.
+The unrelated active-only playback controls from `85e0a3e` were not deployed.
+This is a composite overlay, not a full checkout of the feature commit;
+inspect the manifest's per-file derivation records before future updates.
+
+| Served CAN/navigation asset | SHA-256 |
+|---|---|
+| `can.html` | `fb383734103a4f2c556fd03e62729f5650bd0dc9940fc40f0a0b47d69a6f0cdc` |
+| `can.js` | `21d0411151f1931858f4e593e6196d1a1cba52417619275cfa559efbcf0083f6` |
+| `can.css` | `9e80c68316701862624b3ed7ed990d3dbd79a76fb8eb19dc00f2505ce2fc9cd9` |
+| `index.html` | `374e6587d26246c3bc9d47a2cd6c0ac140143d08f2c087a80eac1dbc02403c7f` |
+| `dashboard.css` | `57acf0cac4ae9d3a0272f4aa9ad9bb176eb2d1e988019291299288911a4683a0` |
+
+All 21 files in the feature/tool/test/documentation unit were confirmed
+byte-for-byte through GitHub's `main` reference; the verifier covered the
+complete deployed-base-to-main range, including earlier publications.
+`python -m unittest discover -s tests -v` ran 186 tests: 185 passed and one
+expected optional capture-data skip, in 91.080 seconds. Frozen composite
+assets passed both the old-location and new-CAN real-browser checks before
+activation; downloaded served static assets passed them again against
+synthetic data with no location-browser errors. No live CAN payload was
+exported for these browser checks.
+
+All old rows in the four retained tables, all 16 protected files, schema,
+registry, credentials, Caddy PID `44399`, vendor assets and non-overlay runtime
+bytes were verified unchanged. The verified encrypted backup remains
+root-only on the same VM, not off-host disaster recovery. The 480-second
+rollback timer was disarmed only after durable finalization. The exact
+seven-source whitelist recorded in the September 14 supersession below was
+restored after temporary SSH; public 22/80/9108/9110 were closed from the
+controller, HTTPS still required authentication, and the independent
+720-second SSH watchdog acknowledged retirement.
+
+Use the [CAN evidence/interpretation guide](can-data.md) and the
+[explicit CAN release procedure](dashboard-deployment.md#initial-can-release-profile).
+Source/header decoding is verified; complete vendor signal meanings,
+installed firmware/OEM provenance and numeric RPM/SOC decoding remain outside
+the established evidence.
+
 The operator requested ten-minute activity colors on both timelines,
 latest-active report presets and a three-bus default on 6 September 2026. The current
 [operator guide](../README.md#dashboard-operator-guide) and
@@ -34,17 +105,10 @@ configuration and deployment source remain unchanged.
 
 ### Last finalized deployment
 
-**14 September CAN work, not an application deployment:** four approved
-source-IP replacements were activated and successful authentication/location
-ingest was observed for all four terminals. At 19:21:17 IST, 294 retained
-`0x0705` CAN upload arrivals were checksum-valid but rejected as unsupported.
-The local [CAN implementation and operator page](can-data.md) adds bounded
-ingest and read-only historical inspection. Publication and backend activation
-were authorized at 21:07 IST; completion must be established by release evidence.
-The live application
-release below remains the last verified source, not the new CAN code.
-The newer `85e0a3e` main also contains an undeployed active-only playback
-feature; do not bundle it inadvertently into a CAN rollout.
+**Superseded application-release table:** the following September 6 values
+document the earlier activity rollout. The [active CAN release](#active-can-release)
+above now supplies the current source, manifest, backup and rollback target.
+The unrelated active-only playback feature remains undeployed.
 
 These are recorded observations, not a perpetual health claim. A newer
 documentation/test commit on `main` alone does not establish a new live runtime.
