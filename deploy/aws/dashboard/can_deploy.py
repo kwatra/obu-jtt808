@@ -33,9 +33,11 @@ def can_browser(assets, commit, *, signals=False):
                       "tests/test_can_signals.py", "tests/test_can_protocol.py",
                       "tests/test_dashboard.py", "tests/test_dashboard_viewport_browser.py",
                       "tests/can_signals_browser.js", "tests/dashboard_cdp_support.js",
-                      "tests/test_can_history.py", "tests/can_history_browser.js"])
+                      "tests/test_can_history.py", "tests/can_history_browser.js",
+                      "tests/test_can_plots.py", "tests/can_plots_browser.js"])
         cases.append("tests.test_can_signal_dashboard.CANSignalBrowserTests")
         cases.append("tests.test_can_history.CANHistoryBrowserTests")
+        cases.append("tests.test_can_plots.CANPlotBrowserTests")
     for path in paths:
         assert (settings.REPO / path).read_bytes().replace(b"\r\n", b"\n") == git_blob(commit, path)
     script = (
@@ -50,9 +52,11 @@ def can_browser(assets, commit, *, signals=False):
     return {"actual_can_browser": True, "numeric_signal_browser": signals, "synthetic_only": True}
 
 
-def prepare(commit, base, feature_base, *, published=True, previous_spec=None):
+def prepare(commit, base, feature_base, *, published=True, previous_spec=None, ancestor_spec=None):
     builder = profile.build_signals if previous_spec else profile.build
     extra = {"previous_spec": previous_spec} if previous_spec else {}
+    if ancestor_spec:
+        extra["ancestor_spec"] = ancestor_spec
     spec, archive, payloads = builder(commit, base, feature_base, deploy.CONFIG,
                                       require_readback=published, **extra)
     root = artifact_root(commit)
@@ -64,9 +68,9 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None):
     helpers.mkdir()
     for path in spec["served_files"]:
         blob = payloads[path] if path in payloads else (
-            profile.inherited_asset(previous_spec, path) if previous_spec else git_blob(base, path))
+            profile.inherited_asset(previous_spec, path, ancestor_spec) if previous_spec else git_blob(base, path))
         (assets / Path(path).name).write_bytes(blob)
-    map_base = previous_spec["baseline_commit"] if previous_spec else base
+    map_base = ancestor_spec["baseline_commit"] if ancestor_spec else previous_spec["baseline_commit"] if previous_spec else base
     paths = deploy.command(["git", "ls-tree", "-r", "--name-only", map_base, "--", "tests"]).decode().splitlines()
     for path in paths:
         if path.endswith(".js"):
@@ -84,6 +88,8 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None):
     (root / "spec.json").write_text(json.dumps(spec, indent=2), encoding="utf-8")
     if previous_spec:
         (root / "previous-can-spec.json").write_text(json.dumps(previous_spec, indent=2), encoding="utf-8")
+    if ancestor_spec:
+        (root / "initial-can-spec.json").write_text(json.dumps(ancestor_spec, indent=2), encoding="utf-8")
     evidence["files"] = {path.relative_to(root).as_posix(): profile.sha(path.read_bytes())
                          for path in root.rglob("*") if path.is_file()}
     (root / "preparation.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
@@ -91,13 +97,17 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None):
                       "browser_seconds": evidence["browser_seconds"], "runtime_files": spec["runtime_changed_files"]}), flush=True)
 
 
-def validate_prepared(commit, base, feature_base, *, previous_spec=None):
+def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancestor_spec=None):
     root = artifact_root(commit)
     builder = profile.build_signals if previous_spec else profile.build
     extra = {"previous_spec": previous_spec} if previous_spec else {}
+    if ancestor_spec:
+        extra["ancestor_spec"] = ancestor_spec
     spec, archive, _ = builder(commit, base, feature_base, deploy.CONFIG, **extra)
     if previous_spec:
         assert json.loads((root / "previous-can-spec.json").read_text()) == previous_spec
+    if ancestor_spec:
+        assert json.loads((root / "initial-can-spec.json").read_text()) == ancestor_spec
     assert json.loads((root / "spec.json").read_text()) == spec
     assert (root / "payload.tar.gz").read_bytes() == archive, "Prepared archive differs from frozen source"
     evidence = json.loads((root / "preparation.json").read_text())
@@ -127,16 +137,16 @@ def served_check(root, spec, previous, deadline):
         (folder / name).write_bytes(blob)
     result = {"kind": "can_served_browser_verified",
               "location": deploy.run_browser(root / "base-tests", folder, 90),
-              "can": can_browser(folder, spec["commit"], signals=spec["release_profile"] == profile.SIGNALS_PROFILE),
+              "can": can_browser(folder, spec["commit"], signals=profile.numeric_profile(spec)),
               "live_payload_exported": False}
     (guard.ROOT / "served-browser.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps({"kind": result["kind"], "location_browser_errors": result["location"]["browser_errors"],
                       "actual_can_browser": True, "live_payload_exported": False}), flush=True)
 
 
-def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, historical_data=False):
-    root, spec = validate_prepared(commit, base, feature_base, previous_spec=previous_spec)
-    assert not historical_data or spec["release_profile"] == profile.SIGNALS_PROFILE
+def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, historical_data=False, ancestor_spec=None):
+    root, spec = validate_prepared(commit, base, feature_base, previous_spec=previous_spec, ancestor_spec=ancestor_spec)
+    assert not historical_data or profile.numeric_profile(spec)
     deploy.trust_files()
     assert guard.NETWORK and guard.MUTATIONS
     assert deploy.command(["gh", "api", "repos/" + settings.REPOSITORY + "/git/ref/heads/main",
@@ -216,6 +226,8 @@ def main():
                         help="Explicit debug rollout verified using retained numeric CAN rather than live buses")
     parser.add_argument("--previous-can-spec", type=Path,
                         help="Explicit numeric-readings profile; requires the initial CAN predecessor spec")
+    parser.add_argument("--initial-can-spec", type=Path,
+                        help="For chart-only upgrade of a numeric release: original CAN map provenance")
     settings.arguments(parser, network=True, mutation=True, window=True)
     args = parser.parse_args()
     if not args.prepare:
@@ -226,12 +238,13 @@ def main():
                      network=args.allow_network, mutations=args.authorize_change)
     deploy.SSH += ["-o", "HostKeyAlgorithms=ssh-ed25519"]
     previous_spec = json.loads(args.previous_can_spec.read_text()) if args.previous_can_spec else None
+    ancestor_spec = json.loads(args.initial_can_spec.read_text()) if args.initial_can_spec else None
     if args.prepare:
         prepare(args.commit, args.base, args.feature_base, published=not args.local_only_prepare,
-                previous_spec=previous_spec)
+                previous_spec=previous_spec, ancestor_spec=ancestor_spec)
     else:
         execute(args.commit, args.base, args.feature_base, args.watchdog_run, previous_spec=previous_spec,
-                historical_data=args.historical_data)
+                historical_data=args.historical_data, ancestor_spec=ancestor_spec)
 
 
 if __name__ == "__main__":

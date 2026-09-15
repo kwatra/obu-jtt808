@@ -339,7 +339,7 @@ class DashboardQueries:
         self, query: dict[str, list[str]], *, now: datetime | None = None,
     ) -> dict[str, Any]:
         allowed = {"scope", "hours", "from", "to", "terminal_id", "outcome", "limit", "before_id", "signals",
-                   "history", "history_before_id"}
+                   "history", "history_before_id", "series"}
         if set(query) - allowed:
             raise DashboardQueryError("unknown CAN query parameter")
         signals = _one(query, "signals")
@@ -348,6 +348,9 @@ class DashboardQueries:
         history = _one(query, "history")
         if history not in {"", "0", "1"} or (history == "1" and signals != "1"):
             raise DashboardQueryError("history must be 0 or 1 and requires signals=1")
+        series = _one(query, "series")
+        if series not in {"", "0", "1"} or (series == "1" and history != "1"):
+            raise DashboardQueryError("series must be 0 or 1 and requires history=1")
         current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
         scope = _one(query, "scope") or "window"
         if scope not in {"window", "all"}:
@@ -431,6 +434,7 @@ class DashboardQueries:
                 ).fetchall()
         uploads = []
         history_readings: dict[tuple, dict[str, Any]] = {}
+        history_series: dict[tuple, dict[str, Any]] = {}
         historical_errors = 0
         for position, row in enumerate([*rows[:limit], *history_rows[:500]]):
             entry = {
@@ -462,6 +466,14 @@ class DashboardQueries:
                 for reading in reversed(entry["readings"]):
                     identity = (entry["terminal_id"], reading["channel"], reading["source_address"],
                                 reading["destination_address"], reading["pgn"], reading["spn"])
+                    if series == "1":
+                        group = history_series.setdefault(identity, {
+                            "terminal_id": entry["terminal_id"], "reading": reading, "points": [],
+                        })
+                        group["points"].append([
+                            entry["raw_frame_id"], reading["record_index"], entry["received_at"],
+                            reading["value"], reading["status"], entry["accepted"],
+                        ])
                     if identity not in history_readings:
                         history_readings[identity] = {
                             "reading": reading,
@@ -497,6 +509,8 @@ class DashboardQueries:
                 "has_more": len(history_rows) > 500,
                 "next_before_id": history_rows[499]["id"] if len(history_rows) > 500 else None,
             }
+            if series == "1":
+                result["history"]["series"] = list(history_series.values())
         return result
 
     def event_log(self, query: dict[str, list[str]]) -> dict[str, Any]:

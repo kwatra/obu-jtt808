@@ -11,6 +11,14 @@ const canTime = value => value ? new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric",
   hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
 }).format(new Date(value)) + " IST" : "none";
+const canSeriesKey = (terminal, reading) => [terminal, reading.channel, reading.source_address,
+  reading.destination_address, reading.pgn, reading.spn].join(":");
+const canSVG = (tag, attributes, text) => {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, String(value));
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
 
 class CANConsole {
   constructor() {
@@ -26,6 +34,9 @@ class CANConsole {
     this.historyReadings = new Map();
     this.historyScanned = 0;
     this.historyPages = new Set();
+    this.plotSeries = new Map();
+    this.plotPoints = 0;
+    this.plotTruncated = false;
     for (const id of ["can-terminal", "can-window", "can-outcome"]) {
       canElement(id).addEventListener("change", () => this.latest());
     }
@@ -46,6 +57,7 @@ class CANConsole {
     });
     canElement("can-id-filter").addEventListener("input", () => this.records());
     canElement("can-reading-scope").addEventListener("change", () => this.signals());
+    canElement("can-plot-signal").addEventListener("change", () => this.plots());
     canElement("can-history-all").addEventListener("click", () => {
       canElement("can-window").value = "all";
       this.latest();
@@ -72,9 +84,6 @@ class CANConsole {
     this.selected = null;
     canElement("can-reading-scope").value = "history";
     this.historyBefore = null;
-    this.historyReadings.clear();
-    this.historyScanned = 0;
-    this.historyPages.clear();
     this.generation += 1;
     this.request();
   }
@@ -83,6 +92,7 @@ class CANConsole {
     const query = new URLSearchParams();
     query.set("signals", "1");
     query.set("history", "1");
+    query.set("series", "1");
     if (this.historyBefore !== null) query.set("history_before_id", String(this.historyBefore));
     const terminal = canElement("can-terminal").value;
     if (terminal) query.set("terminal_id", terminal);
@@ -113,6 +123,16 @@ class CANConsole {
       && payload.history.readings.every(item => item.upload && Number.isSafeInteger(item.upload.raw_frame_id)
         && typeof item.upload.terminal_id === "string" && Number.isFinite(Date.parse(item.upload.received_at))
         && typeof item.upload.accepted === "boolean" && this.validReading(item.reading))
+      && Array.isArray(payload.history.series) && payload.history.series.length <= 84000
+      && payload.history.series.reduce((total, group) => total + (Array.isArray(group.points) ? group.points.length : 84001), 0) <= 84000
+      && payload.history.series.every(group => typeof group.terminal_id === "string"
+        && /^(?:\d{12}|\d{20})$/.test(group.terminal_id) && this.validReading(group.reading)
+        && Array.isArray(group.points) && group.points.every(point => Array.isArray(point) && point.length === 6
+          && Number.isSafeInteger(point[0]) && point[0] > 0
+          && Number.isSafeInteger(point[1]) && point[1] >= 0 && point[1] < 84
+          && Number.isFinite(Date.parse(point[2])) && typeof point[5] === "boolean"
+          && ["valid", "not_available", "error", "reserved"].includes(point[4])
+          && (point[4] === "valid" ? Number.isFinite(point[3]) : point[3] === null)))
       && Array.isArray(payload.uploads) && payload.uploads.length <= 50
       && payload.uploads.every(upload => Number.isSafeInteger(upload.raw_frame_id)
         && Number.isFinite(Date.parse(upload.received_at))
@@ -159,6 +179,24 @@ class CANConsole {
         this.historyReadings.clear();
         this.historyScanned = 0;
         this.historyPages.clear();
+        this.plotSeries.clear();
+        this.plotPoints = 0;
+        this.plotTruncated = false;
+      }
+      for (const group of payload.history.series) {
+        const key = canSeriesKey(group.terminal_id, group.reading);
+        let target = this.plotSeries.get(key);
+        for (const point of group.points) {
+          const pointKey = point[0] + ":" + point[1];
+          if (target?.points.has(pointKey)) continue;
+          if (this.plotPoints >= 50000) { this.plotTruncated = true; continue; }
+          if (!target) {
+            target = {terminal_id: group.terminal_id, reading: group.reading, points: new Map()};
+            this.plotSeries.set(key, target);
+          }
+          target.points.set(pointKey, point);
+          this.plotPoints += 1;
+        }
       }
       for (const item of payload.history.readings) {
         const reading = item.reading;
@@ -189,6 +227,7 @@ class CANConsole {
         + (this.snapshot ? " The previous snapshot is stale; it has not been replaced." : " No CAN snapshot is available.");
       canElement("can-sync").textContent = "Update failed";
       this.signals();
+      this.plots();
     } finally {
       clearTimeout(timeout);
       this.busy = false;
@@ -259,7 +298,128 @@ class CANConsole {
     if (!data.uploads.length) list.append(canNode("p", "No CAN uploads match this selection.", "can-empty"));
     canElement("can-page").textContent = `${data.uploads.length} arrivals${this.before === null ? " / latest" : " / older"}`;
     this.signals();
+    this.plots();
     this.records();
+  }
+
+  plots() {
+    const container = canElement("can-plots");
+    container.replaceChildren();
+    const filter = canElement("can-plot-signal"), chosen = filter.value;
+    const names = new Map([...this.plotSeries.values()].map(group => [String(group.reading.spn), group.reading.name]));
+    filter.replaceChildren(new Option("All decoded signals", ""));
+    for (const [spn, name] of [...names].sort((a, b) => Number(a[0]) - Number(b[0]))) filter.add(new Option(name, spn));
+    filter.value = names.has(chosen) ? chosen : "";
+    canElement("can-plot-status").textContent = (this.failed ? "STALE / update failed. Previous plot retained. " : "")
+      + `${this.plotPoints.toLocaleString("en-GB")} recorded signal samples / ${this.historyScanned.toLocaleString("en-GB")} uploads scanned. `
+      + (this.plotTruncated ? "Plot limit: 50,000 samples. Narrow the terminal/time filter for full detail. "
+        : this.snapshot?.history.has_more ? "Partial history; more records remain to scan. " : "End of this receipt-window selection. ")
+      + "Plots use scanned history, independently of the raw-page/selected-upload cards.";
+    const groups = [...this.plotSeries.values()].filter(group => !filter.value || String(group.reading.spn) === filter.value)
+      .sort((a, b) => a.terminal_id.localeCompare(b.terminal_id) || a.reading.spn - b.reading.spn
+        || a.reading.channel - b.reading.channel || a.reading.source_address - b.reading.source_address);
+    for (const group of groups) container.append(this.plot(group));
+    if (!groups.length) container.append(canNode("p",
+      "No decoded signal samples in this selection. Search all recorded data or scan older records. Unmapped fields cannot be plotted as measurements.", "can-empty"));
+  }
+
+  plot(group) {
+    const {reading} = group;
+    const points = [...group.points.values()].sort((a, b) => Date.parse(a[2]) - Date.parse(b[2]) || a[0] - b[0] || a[1] - b[1]);
+    const card = canNode("article", "", "can-plot");
+    card.dataset.plotTerminal = group.terminal_id;
+    card.dataset.spn = String(reading.spn);
+    card.dataset.channel = String(reading.channel);
+    card.dataset.source = String(reading.source_address);
+    card.dataset.points = String(points.length);
+    card.append(canNode("h3", reading.name),
+      canNode("span", `${this.bus(group.terminal_id)} / CAN${reading.channel + 1} / source 0x${reading.source_address.toString(16).toUpperCase().padStart(2, "0")}`
+        + (reading.destination_address === null ? "" : ` / destination ${reading.destination_address}`)
+        + ` / SPN ${reading.spn}`, "micro"));
+    let low = Infinity, high = -Infinity, numeric = 0, rejected = 0;
+    for (const point of points) {
+      if (point[4] === "valid") { low = Math.min(low, point[3]); high = Math.max(high, point[3]); numeric += 1; }
+      if (!point[5]) rejected += 1;
+    }
+    card.dataset.numeric = String(numeric);
+    const start = Date.parse(points[0][2]), end = Date.parse(points.at(-1)[2]);
+    card.append(canNode("span", `${points.length} samples / ${numeric} numeric / ${points.length - numeric} unavailable or error / ${rejected} originally rejected`, "micro"));
+    const detail = canNode("p", "", "can-plot-detail");
+    detail.setAttribute("aria-live", "polite");
+    const sliderLabel = canNode("label", "Inspect sample");
+    const slider = document.createElement("input");
+    slider.type = "range"; slider.min = "0"; slider.max = String(points.length - 1); slider.step = "1";
+    slider.value = String(points.length - 1);
+    slider.setAttribute("aria-label", `Inspect ${reading.name} samples for ${this.bus(group.terminal_id)}`);
+    sliderLabel.append(slider);
+    const svg = canSVG("svg", {viewBox: "0 0 720 250", class: "can-chart", role: "img",
+      "aria-label": `${reading.name}, ${reading.unit}, ${canTime(points[0][2])} to ${canTime(points.at(-1)[2])}, unverified interpretation`});
+    const x = timestamp => 90 + (end === start ? 0.5 : (timestamp - start) / (end - start)) * 610;
+    if (!numeric) { low = 0; high = 1; }
+    else if (low === high) { const padding = Math.max(Math.abs(low) * 0.05, 0.001); low -= padding; high += padding; }
+    const y = value => 195 - (value - low) / (high - low) * 155;
+    const format = value => new Intl.NumberFormat("en-GB", {maximumSignificantDigits: 6}).format(value);
+    svg.append(canSVG("text", {x: 90, y: 18}, reading.unit + " / interpretation"));
+    for (let tick = 0; tick <= 4; tick += 1) {
+      const value = low + (high - low) * tick / 4, py = y(value);
+      svg.append(canSVG("line", {x1: 90, x2: 700, y1: py, y2: py, class: "grid"}),
+        canSVG("text", {x: 80, y: py + 4, "text-anchor": "end"}, numeric ? format(value) : "--"));
+    }
+    const timeLabel = value => new Intl.DateTimeFormat("en-GB", {timeZone: "Asia/Kolkata", day: "2-digit", month: "short",
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"}).format(new Date(value));
+    svg.append(canSVG("text", {x: 90, y: 220}, timeLabel(start)),
+      canSVG("text", {x: 700, y: 220, "text-anchor": "end"}, timeLabel(end)),
+      canSVG("text", {x: 395, y: 243, "text-anchor": "middle"}, "Server receipt time / IST"));
+    let segment = [], previous = null;
+    const flush = () => {
+      if (segment.length > 1) svg.append(canSVG("polyline", {
+        points: segment.map(point => `${x(Date.parse(point[2]))},${y(point[3])}`).join(" "),
+        class: "series-line" + (segment[0][5] ? "" : " rejected"),
+      }));
+      else if (segment.length === 1) svg.append(canSVG("circle", {
+        cx: x(Date.parse(segment[0][2])), cy: y(segment[0][3]), r: 3,
+        class: "sample-dot" + (segment[0][5] ? "" : " rejected"),
+      }));
+      segment = [];
+    };
+    for (const point of points) {
+      if (point[4] !== "valid") { flush(); previous = null; continue; }
+      if (previous && (Date.parse(point[2]) - Date.parse(previous[2]) > 300000 || previous[5] !== point[5])) flush();
+      segment.push(point); previous = point;
+    }
+    flush();
+    if (!numeric) svg.append(canSVG("text", {x: 395, y: 115, "text-anchor": "middle"}, "No numeric readings / values are unavailable or outside range"));
+    const cursor = canSVG("line", {x1: 90, x2: 90, y1: 35, y2: 198, class: "cursor"});
+    const marker = canSVG("circle", {cx: 90, cy: 195, r: 4, class: "cursor-point"});
+    svg.append(cursor, marker);
+    const inspect = index => {
+      const point = points[index], px = x(Date.parse(point[2]));
+      cursor.setAttribute("x1", String(px)); cursor.setAttribute("x2", String(px));
+      marker.setAttribute("cx", String(px));
+      marker.setAttribute("cy", String(point[4] === "valid" ? y(point[3]) : 195));
+      marker.setAttribute("visibility", point[4] === "valid" ? "visible" : "hidden");
+      detail.textContent = `${canTime(point[2])} / ${point[4] === "valid" ? point[3] + " " + reading.unit : point[4]}`
+        + ` / ${point[5] ? "accepted" : "rejected on receipt"} / arrival #${point[0]} / record ${point[1] + 1}`;
+      slider.setAttribute("aria-valuetext", detail.textContent);
+    };
+    slider.addEventListener("input", () => inspect(Number(slider.value)));
+    svg.addEventListener("pointermove", event => {
+      const position = svg.createSVGPoint(); position.x = event.clientX; position.y = event.clientY;
+      const matrix = svg.getScreenCTM();
+      if (!matrix) return;
+      const target = position.matrixTransform(matrix.inverse()).x;
+      let nearest = 0, distance = Infinity;
+      for (let index = 0; index < points.length; index += 1) {
+        const current = Math.abs(x(Date.parse(points[index][2])) - target);
+        if (current < distance) { nearest = index; distance = current; }
+      }
+      slider.value = String(nearest); inspect(nearest);
+    });
+    const scroll = canNode("div", "", "can-plot-scroll");
+    scroll.setAttribute("tabindex", "0");
+    scroll.setAttribute("aria-label", "Time-series plot; scroll horizontally if needed");
+    scroll.append(svg); card.append(scroll, sliderLabel, detail); inspect(points.length - 1);
+    return card;
   }
 
   signals() {

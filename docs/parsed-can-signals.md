@@ -1,5 +1,61 @@
 # Parsed CAN readings
 
+## Recorded time-series plots
+
+The CAN page now includes **Signals over time**, alongside the existing latest
+reading cards and raw inspector. Terminal, receipt-window and original-outcome
+filters apply to the plots; the separate signal selector selects the plotted
+SPN. Use **Search all recorded data** for older recordings and **Scan older
+records** when the status reports partial history. Changing the cards'
+raw-page/selected-upload scope does not silently change the history plots.
+
+Each plot represents one terminal, channel, source/destination, PGN and SPN.
+The horizontal axis is **server receipt time in IST**, not an inferred device
+clock or individual CAN sample time. Multiple records may share a timestamp.
+The sample slider and pointer inspection expose the exact receipt, scalar,
+original outcome, arrival ID and record index. Constant values, zero and
+repeated arrivals remain present. Null/error/reserved indications break lines,
+as do receipt gaps over five minutes and original acceptance-state changes.
+Dashed paths mark retained rejections. No interpolation bridges missing
+intervals, and numeric ranges are not clipped to make questionable data look
+plausible. A plot with only unavailable readings explicitly says so.
+
+These plots do **not** introduce additional decoders or validate existing
+vehicle mappings. In particular, the audit below found constant RPM/fuel
+economy and implausible fuel-rate interpretations. SOC and other unmapped
+fields still cannot be plotted as verified measurements.
+
+`GET /api/can?scope=all&signals=1&history=1&series=1` adds `history.series`
+without changing the existing summary contract. Each group contains
+`terminal_id`, a `reading` descriptor and `points`. Each point is:
+
+```text
+[raw_frame_id, record_index, received_at, value_or_null, status, accepted]
+```
+
+The scalar/status in the group descriptor describes its first wire occurrence;
+use each point's own scalar/status when plotting. Points retain arrival and
+record identity; consumers sort by parsed receipt time, then arrival ID and
+record index. There is no CAN sampling-time reconstruction or database rewrite.
+The existing exclusive `history_before_id` cursor pages 500 uploads at a time
+(at most 84,000 scalar points with the current two-fields-per-record maximum).
+Omitting `series`, or using `series=0`, retains the prior API shape. `series=1`
+requires `history=1` and `signals=1`.
+
+The browser automatically scans up to ten pages, preserves every loaded
+occurrence without downsampling, and caps retained plot points at **50,000**.
+The cap is shared across series and reported explicitly; a narrower
+terminal/time filter is required if it is reached. It is not a uniform or
+representative sample of all history. Repeated cursor requests do not duplicate
+points. Failed refreshes retain the previous plot with a visible stale warning.
+Charts use local SVG and make no external requests.
+
+Implementation: [`dashboard.py`](../jtt808_server/dashboard.py),
+[`can.js`](../jtt808_server/dashboard_assets/can.js).
+Synthetic API/browser regressions:
+[`test_can_plots.py`](../tests/test_can_plots.py) and
+[`can_plots_browser.js`](../tests/can_plots_browser.js).
+
 ## Complete retained-data coverage audit, 15 September 2026
 
 **The three displayed signal types are decoder coverage, not the complete set

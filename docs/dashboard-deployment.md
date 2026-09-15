@@ -439,6 +439,34 @@ claim into a tested cloud operation.
 
 ## Numeric CAN readings profile
 
+### Chart-only maintenance over a numeric release
+
+The separate `can-plots-v1` profile admits exactly four modified runtime files:
+`dashboard.py` and `can.html`/`can.js`/`can.css`. It adds no runtime files and
+cannot change the decoder, ingestion/ACK path, configuration or location UI.
+The initial numeric-upgrade procedure below remains specific to the initial
+CAN predecessor; for charts, pass the current numeric predecessor spec as
+`--previous-can-spec` **and** its original CAN predecessor spec as
+`--initial-can-spec`. The builder checks the ancestry link and both served-file
+hash sets while reconstructing the inherited map from committed provenance.
+The current target/release/manifest must still be read back against fresh
+private settings before activation.
+
+```powershell
+python "$Tool\can_deploy.py" $Commit --base $Base --feature-base $FeatureBase `
+  --previous-can-spec $NumericSpec --initial-can-spec $InitialCanSpec `
+  --prepare --settings $Settings
+```
+
+Use those same two spec arguments for deployment in a fresh SSH window.
+The explicitly approved `--historical-data` debug mode also admits this
+read-only chart profile. Finalization checks real retained numeric samples at
+multiple receipt instants, without claiming physical live-bus continuity.
+The frozen and served browser checks include the plot regression, covering
+historical paging, actual SVG paths, gaps, constant/zero values, inspection,
+filters, failures and mobile layout. Old-location bytes, root-only backup,
+rollback, protected-file checks and exact firewall restoration remain intact.
+
 The explicit `can-signals-v1` profile admits exactly five runtime paths:
 `jtt808_server/can_signals.py`, `dashboard.py` and the three existing CAN
 HTML/JS/CSS assets. Only `can_signals.py` may be added. The wire parser,

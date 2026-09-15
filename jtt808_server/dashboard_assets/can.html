@@ -46,6 +46,13 @@
       <div class="can-history-tools"><button id="can-history-all" class="outline" type="button">Search all recorded data</button>
         <button id="can-history-older" class="outline" type="button" disabled>Scan older records</button>
         <span id="can-history-status" class="micro" role="status"></span></div>
+      <section class="can-plots-section" aria-labelledby="can-plots-title">
+        <div class="panel-heading"><div><p class="overline">RECORDED RECEIPT TIME / IST</p><h2 id="can-plots-title">Signals over time</h2></div>
+          <label>Plot signal<select id="can-plot-signal"><option value="">All decoded signals</option></select></label></div>
+        <p class="can-signal-caveat">Unverified J1939 interpretations, not calibrated vehicle measurements. Each plot keeps one bus, channel and CAN source separate. Gaps mean unavailable values or more than five minutes between receipts; no values are interpolated across gaps. Dashed lines indicate originally rejected uploads.</p>
+        <p id="can-plot-status" class="can-muted" role="status">Waiting for recorded samples...</p>
+        <div id="can-plots" class="can-plots"><p class="can-empty">Loading plots...</p></div>
+      </section>
       <div id="can-signals"><p class="can-empty">Waiting for parsed readings...</p></div>
     </section>
     <details class="can-raw-details" id="can-raw-details">
@@ -69,13 +76,13 @@
             <tbody id="can-records"></tbody>
           </table>
         </div>
-        </details>
         <p id="can-record-empty" class="can-empty">No upload selected.</p>
         <div class="can-interpretation">
           <strong>Interpretation boundaries</strong>
           <p>J1939 is a heavy-vehicle convention for identifying CAN message groups (PGNs) and signals (SPNs). A matching identifier is not proof that this vehicle uses that signal definition. Candidates are not vendor-verified measurements.</p>
           <p>Unknown or proprietary data remains hexadecimal. Reported channel/frame flags are preserved, including conflicts. The five device-clock bytes are not converted into a date, timezone, or milliseconds.</p>
         </div>
+        </details>
       </section>
     </div>
   </main>

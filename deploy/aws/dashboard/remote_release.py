@@ -536,7 +536,7 @@ def stage(commit, archive_path, spec_path, allow_quiet_fleet=False, *, can_profi
     assert re.fullmatch(r"[0-9a-f]{40}", commit)
     spec = admitted_spec(json.loads(Path(spec_path).read_text()), can_profile=can_profile)
     if historical_data:
-        assert can_profile and spec["release_profile"] == can_profile_module().SIGNALS_PROFILE, (
+        assert can_profile and can_profile_module().numeric_profile(spec), (
             "Historical verification is restricted to the read-only numerical profile")
     assert not (can_profile and allow_quiet_fleet), "CAN deployment needs active physical traffic"
     assert spec["commit"] == commit
@@ -772,7 +772,8 @@ def verify(work):
         assert state["manifest"]["files"] == state["can_spec"]["files"]
         assert state["manifest"]["release_type"] == can_profile_module().release_type(state["can_spec"])
     else:
-        assert state["manifest"].get("release_type") not in {"can_ingest_v1_overlay", "can_signals_v1_overlay"}
+        assert state["manifest"].get("release_type") not in {
+            "can_ingest_v1_overlay", "can_signals_v1_overlay", "can_plots_v1_overlay"}
     previous, new = Path(state["previous_release"]), Path(state["new_release"])
     assert CURRENT.resolve() == new
     assert (work / "backup.key").stat().st_uid == 0

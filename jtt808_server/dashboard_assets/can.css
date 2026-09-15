@@ -33,6 +33,26 @@
 .can-signal-panel > .panel-heading { flex-wrap: wrap; gap: 16px; }
 .can-signal-panel > .can-muted, .can-signal-caveat { padding: 0 20px; }
 .can-history-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 20px; }
+.can-plots-section { border-top: 1px solid var(--line); }
+.can-plots-section > .panel-heading { flex-wrap: wrap; gap: 12px; }
+.can-plots-section > .can-muted { margin: 0 20px 12px; }
+.can-plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 0 20px 20px; }
+.can-plot { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 14px; background: #fcfdfc; }
+.can-plot h3 { font-size: 14px; margin: 0 0 6px; }
+.can-plot .micro { display: block; overflow-wrap: anywhere; margin: 5px 0; }
+.can-plot-scroll { overflow-x: auto; }
+.can-chart { display: block; width: 100%; min-width: 520px; height: auto; }
+.can-chart text { fill: var(--muted); font: 12px sans-serif; }
+.can-chart .grid { stroke: var(--line); stroke-width: 1; }
+.can-chart .series-line { fill: none; stroke: var(--teal); stroke-width: 2; }
+.can-chart .series-line.rejected { stroke-dasharray: 5 4; stroke: var(--warning); }
+.can-chart .sample-dot { fill: var(--teal); }
+.can-chart .sample-dot.rejected { fill: var(--warning); }
+.can-chart .cursor { stroke: #334155; stroke-dasharray: 3 3; }
+.can-chart .cursor-point { fill: white; stroke: #334155; stroke-width: 2; }
+.can-plot label { margin-top: 8px; }
+.can-plot input[type="range"] { width: 100%; }
+.can-plot-detail { min-height: 54px; color: var(--ink); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .can-signal-caveat { color: var(--warning); font-size: 12px; line-height: 1.6; }
 .can-signal-bus { padding: 16px 20px 22px; border-top: 1px solid var(--line); }
 .can-signal-bus h3 { font-size: 14px; margin: 0 0 14px; overflow-wrap: anywhere; }
@@ -50,6 +70,7 @@
 .can-raw-details { margin-top: 24px; }
 .can-raw-details > summary { padding: 16px; border: 1px solid var(--line); border-radius: 7px; cursor: pointer; font-weight: 600; font-size: 14px; }
 @media (max-width: 1050px) {
+  .can-plots { grid-template-columns: minmax(0, 1fr); }
   .can-layout { grid-template-columns: 260px minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
