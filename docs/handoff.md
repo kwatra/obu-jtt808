@@ -11,87 +11,76 @@ document sequence before changing or deploying anything.
 
 ### Active CAN release
 
-**Pending numerical-readings update, 15 September 2026:** the implementation
-is published as
-[`fd0e559fd7fbf44e181a3ca890350fd1653a3dc0`](https://github.com/kwatra/obu-jtt808/commit/fd0e559fd7fbf44e181a3ca890350fd1653a3dc0),
-but **was not activated**. At 07:13:26 IST, deployment preflight found no
-approved identity with accepted traffic in the preceding 180 seconds.
-The active source/manifest below were read back unchanged; no application
-restart was attempted. The exact firewall was restored and the independent
-SSH watchdog retired. The cause of missing recent accepted traffic was not
-established. See the
-[stopped preflight record](#numeric-can-preflight-stopped-15-september-2026).
-Do not treat the numerical source on `main` as the running version, bypass the
-fresh-traffic guard, or infer that the physical buses are offline.
+**Numerical and historical CAN dashboard finalized on 15 September 2026 at
+18:13:15 IST / 12:43:15 UTC.** The operator explicitly authorized this debug
+deployment against recorded data, without a live-bus prerequisite. The earlier
+[stopped attempt](#numeric-can-preflight-stopped-15-september-2026) remains a
+historical result, not the current deployment status.
 
-**Finalized on 14 September 2026 at 21:41:57 IST / 16:11:57 UTC.**
-This is the current application release record; the September 6 activity
-deployment descriptions below are retained component/history evidence, not
-the active release or current rollback target.
-
-| Item | Verified CAN deployment value |
+| Item | Verified current value |
 |---|---|
-| Published/deployed feature source | [`77ff6454175e1daee90ef596663ce9583f23ce6d`](https://github.com/kwatra/obu-jtt808/commit/77ff6454175e1daee90ef596663ce9583f23ce6d) |
-| Active release | `/opt/obu-jtt808/releases/live-77ff6454175e1daee90ef596663ce9583f23ce6d-20260914T160746Z` |
-| Manifest SHA-256 | `8a6fae9e834ca9c1c35fab9c82390f14870589eae3a7da7d8e1a20d64201dbe9` |
-| Previous release / rollback target | `/opt/obu-jtt808/releases/live-ddbae457434274a276908cc3db85f7e69fc5ea74-20260906T163834Z` |
-| Encrypted verified backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-77ff6454175e-20260914T160746Z` |
-| Application restart | 21:38:08 IST; service PID `158126`, zero automatic restarts observed |
-| CAN page | <https://13.234.212.151/can>, behind the existing Caddy authentication |
-| Post-restart receipt fence | Raw arrival ID `28480` |
-| CAN/location evidence after fence | Terminal `007042276345`: 15 accepted CAN uploads and 8 accepted locations; latest persisted batch contained 40 records |
-| Retained CAN outcomes at finalization | 1,880 uploads: 15 accepted and 1,865 originally rejected; historical outcomes unchanged |
-| Schema SHA-256 | `e018929ddbc454c4b4d76877bdb184694b9d551fbf7ec59c0723eacfb71db1b9`, unchanged |
+| Runtime source | [`b9cb777bd516acca28b8f41e36c6de5668f9fd58`](https://github.com/kwatra/obu-jtt808/commit/b9cb777bd516acca28b8f41e36c6de5668f9fd58) |
+| Active release | `/opt/obu-jtt808/releases/live-b9cb777bd516acca28b8f41e36c6de5668f9fd58-20260915T124113Z` |
+| Manifest SHA-256 | `43232541067eb1b84bb32ac1cae6d67cb1727c3e95764d06350b83dcd444b977` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-77ff6454175e1daee90ef596663ce9583f23ce6d-20260914T160746Z` |
+| Backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-b9cb777bd516-20260915T124113Z` |
+| Application restart | 18:11:27 IST; PID `163355`, zero automatic restarts observed |
+| CAN page | <https://13.234.212.151/can>, existing authenticated Caddy |
+| Recorded CAN inventory | 2,033 uploads: 168 accepted and 1,865 originally rejected |
+| Historical numeric evidence | Standard RPM/fuel interpretations returned for all four CAN-reporting terminals; original receipt dates and acceptance outcomes preserved |
+| Live continuity | **Not verified**; no raw or accepted growth during this debug rollout |
 
-The earlier 21:15 IST inspection observed three approved terminals with recent
-accepted traffic. Deployment preflight at 21:37:48 IST observed **one**, before
-the 21:38:08 restart. No cause is inferred for the other terminals' lack of
-recent accepted traffic, and their fresh CAN acceptance is **unverified**.
-The one preflight-reporting CAN terminal satisfied the required post-restart
-CAN and location checks. These observations do not prove uninterrupted
-physical delivery during restart or regulatory-portal continuity.
+The values-first panel searches retained history independently of raw-page
+pagination. **Search all recorded data** removes the time restriction. The
+client automatically scans up to 5,000 uploads in 500-upload requests; further
+history remains explicitly pageable. No stored batch or original rejection
+was rewritten. See [parsed readings](parsed-can-signals.md).
 
-The `can-ingest-v1` profile changed exactly eight runtime paths: `protocol.py`,
-`service.py`, `dashboard.py`, the three CAN page assets, and navigation-only
-HTML/CSS on the location page. The location JavaScript stayed byte-identical
-at SHA-256 `c9c64c3343101b3d8d1562847b7c5d546c164552f110dd9d032aefd21541eec2`.
-The unrelated active-only playback controls from `85e0a3e` were not deployed.
-This is a composite overlay, not a full checkout of the feature commit;
-inspect the manifest's per-file derivation records before future updates.
+**Interpretation qualification:** the live historical check returned 0.125 rpm
+for the latest SPN190 interpretation on each of four terminals and unusually
+high fuel-rate interpretations on several. These are reproducible applications
+of a sourced standard definition, **not verified physical measurements**.
+Their atypical values reinforce that matching identifiers do not establish
+the installed vehicle's signal dictionary. SOC/battery temperature and the
+proprietary groups in the operator's screenshot remain unmapped. No supported
+coolant-temperature reading was observed in the per-terminal historical
+verification samples; decoder capability is not evidence the bus sent it.
 
-| Served CAN/navigation asset | SHA-256 |
+Only `can_signals.py`, `dashboard.py`, `can.html`, `can.js`, and `can.css`
+changed in the runtime. Ingest, schema, all old database rows, protected files,
+registry, Caddy PID `44399`, vendor bytes and location HTML/CSS/JS were verified
+unchanged. Location JavaScript remains SHA-256
+`c9c64c3343101b3d8d1562847b7c5d546c164552f110dd9d032aefd21541eec2`;
+the unrelated active-only controls on `main` remain undeployed.
+
+| Changed runtime file | Verified SHA-256 |
 |---|---|
-| `can.html` | `fb383734103a4f2c556fd03e62729f5650bd0dc9940fc40f0a0b47d69a6f0cdc` |
-| `can.js` | `21d0411151f1931858f4e593e6196d1a1cba52417619275cfa559efbcf0083f6` |
-| `can.css` | `9e80c68316701862624b3ed7ed990d3dbd79a76fb8eb19dc00f2505ce2fc9cd9` |
-| `index.html` | `374e6587d26246c3bc9d47a2cd6c0ac140143d08f2c087a80eac1dbc02403c7f` |
-| `dashboard.css` | `57acf0cac4ae9d3a0272f4aa9ad9bb176eb2d1e988019291299288911a4683a0` |
+| `can_signals.py` | `2079b50a04d53833cd38f3021e6c627f5ac151e242ff81f84004efa9a535a930` |
+| `dashboard.py` | `751577a43ef4fb24dc4591b2a4dd3dedb70b28e55f1810e3f81a0e5563001b8d` |
+| `can.html` | `23c025eaf6a6c139fea21b63e72489f30d4e37dc15081ad8e662279e7e36c64d` |
+| `can.js` | `8c51f0dfb1110508b5b22f2253452e6c7f63c8ec8f2e491931d2b4cd6a429656` |
+| `can.css` | `b39f47adef35b881193e39fe01904af2b5b9d0ef980e5bb010fedff32c5bb0e0` |
 
-All 21 files in the feature/tool/test/documentation unit were confirmed
-byte-for-byte through GitHub's `main` reference; the verifier covered the
-complete deployed-base-to-main range, including earlier publications.
-`python -m unittest discover -s tests -v` ran 186 tests: 185 passed and one
-expected optional capture-data skip, in 91.080 seconds. Frozen composite
-assets passed both the old-location and new-CAN real-browser checks before
-activation; downloaded served static assets passed them again against
-synthetic data with no location-browser errors. No live CAN payload was
-exported for these browser checks.
+`python -m unittest discover -s tests -q` ran 207 tests in 89.202 seconds:
+206 passed, one expected capture-data skip. Documentation links, JS/Python
+syntax and whitespace checks passed. Frozen preparation took 23.5 seconds;
+the inherited location, original CAN, numeric-card and historical-auto-scan
+browser tests passed again against downloaded served static assets using
+synthetic data. Live API verification separately checked retained numeric
+output on the VM; no raw CAN payload was exported for browser testing.
 
-All old rows in the four retained tables, all 16 protected files, schema,
-registry, credentials, Caddy PID `44399`, vendor assets and non-overlay runtime
-bytes were verified unchanged. The verified encrypted backup remains
-root-only on the same VM, not off-host disaster recovery. The 480-second
-rollback timer was disarmed only after durable finalization. The exact
-seven-source whitelist recorded in the September 14 supersession below was
-restored after temporary SSH; public 22/80/9108/9110 were closed from the
-controller, HTTPS still required authentication, and the independent
-720-second SSH watchdog acknowledged retirement.
+All 11 files in this follow-up and the complete 18-path predecessor-to-main
+range were read back byte-for-byte from `main`. The encrypted verified backup
+is root-only on the same VM, not off-host recovery. Rollback was disarmed only
+after durable finalization. Window `7f43cbedde8c4b8b94df106b6b7b6edb` restored
+the exact seven-source TCP6807 whitelist and removed only the temporary
+`49.207.218.92/32` SSH delta; 22/80/9108/9110 were closed from the controller.
+Watchdog `3a9723150c604a0f8aa850b439158c3d` retired successfully. Use the
+[historical debug procedure](dashboard-deployment.md#authorized-historical-debug-verification)
+only for an explicitly authorized read-only numerical rollout.
 
-Use the [CAN evidence/interpretation guide](can-data.md) and the
-[explicit CAN release procedure](dashboard-deployment.md#initial-can-release-profile).
-Source/header decoding is verified; complete vendor signal meanings,
-installed firmware/OEM provenance and numeric RPM/SOC decoding remain outside
-the established evidence.
+The first-release evidence is preserved in the
+[initial CAN archive](#initial-can-release-14-september-2026).
 
 The operator requested ten-minute activity colors on both timelines,
 latest-active report presets and a three-bus default on 6 September 2026. The current
@@ -325,6 +314,76 @@ Statements such as "current", "latest" and "now" below apply only to the date
 and source recorded in that entry. For the current release and behavior use
 [Current state](#current-state) above. Original observations, hashes, failed
 attempts and limitations are retained rather than rewritten as later evidence.
+
+## Initial CAN release, 14 September 2026
+
+**Finalized on 14 September 2026 at 21:41:57 IST / 16:11:57 UTC.**
+This archived predecessor was superseded by the numerical/historical dashboard
+recorded in [Current state](#current-state).
+
+| Item | Verified CAN deployment value |
+|---|---|
+| Published/deployed feature source | [`77ff6454175e1daee90ef596663ce9583f23ce6d`](https://github.com/kwatra/obu-jtt808/commit/77ff6454175e1daee90ef596663ce9583f23ce6d) |
+| Active release | `/opt/obu-jtt808/releases/live-77ff6454175e1daee90ef596663ce9583f23ce6d-20260914T160746Z` |
+| Manifest SHA-256 | `8a6fae9e834ca9c1c35fab9c82390f14870589eae3a7da7d8e1a20d64201dbe9` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-ddbae457434274a276908cc3db85f7e69fc5ea74-20260906T163834Z` |
+| Encrypted verified backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-77ff6454175e-20260914T160746Z` |
+| Application restart | 21:38:08 IST; service PID `158126`, zero automatic restarts observed |
+| CAN page | <https://13.234.212.151/can>, behind the existing Caddy authentication |
+| Post-restart receipt fence | Raw arrival ID `28480` |
+| CAN/location evidence after fence | Terminal `007042276345`: 15 accepted CAN uploads and 8 accepted locations; latest persisted batch contained 40 records |
+| Retained CAN outcomes at finalization | 1,880 uploads: 15 accepted and 1,865 originally rejected; historical outcomes unchanged |
+| Schema SHA-256 | `e018929ddbc454c4b4d76877bdb184694b9d551fbf7ec59c0723eacfb71db1b9`, unchanged |
+
+The earlier 21:15 IST inspection observed three approved terminals with recent
+accepted traffic. Deployment preflight at 21:37:48 IST observed **one**, before
+the 21:38:08 restart. No cause is inferred for the other terminals' lack of
+recent accepted traffic, and their fresh CAN acceptance is **unverified**.
+The one preflight-reporting CAN terminal satisfied the required post-restart
+CAN and location checks. These observations do not prove uninterrupted
+physical delivery during restart or regulatory-portal continuity.
+
+The `can-ingest-v1` profile changed exactly eight runtime paths: `protocol.py`,
+`service.py`, `dashboard.py`, the three CAN page assets, and navigation-only
+HTML/CSS on the location page. The location JavaScript stayed byte-identical
+at SHA-256 `c9c64c3343101b3d8d1562847b7c5d546c164552f110dd9d032aefd21541eec2`.
+The unrelated active-only playback controls from `85e0a3e` were not deployed.
+This is a composite overlay, not a full checkout of the feature commit;
+inspect the manifest's per-file derivation records before future updates.
+
+| Served CAN/navigation asset | SHA-256 |
+|---|---|
+| `can.html` | `fb383734103a4f2c556fd03e62729f5650bd0dc9940fc40f0a0b47d69a6f0cdc` |
+| `can.js` | `21d0411151f1931858f4e593e6196d1a1cba52417619275cfa559efbcf0083f6` |
+| `can.css` | `9e80c68316701862624b3ed7ed990d3dbd79a76fb8eb19dc00f2505ce2fc9cd9` |
+| `index.html` | `374e6587d26246c3bc9d47a2cd6c0ac140143d08f2c087a80eac1dbc02403c7f` |
+| `dashboard.css` | `57acf0cac4ae9d3a0272f4aa9ad9bb176eb2d1e988019291299288911a4683a0` |
+
+All 21 files in the feature/tool/test/documentation unit were confirmed
+byte-for-byte through GitHub's `main` reference; the verifier covered the
+complete deployed-base-to-main range, including earlier publications.
+`python -m unittest discover -s tests -v` ran 186 tests: 185 passed and one
+expected optional capture-data skip, in 91.080 seconds. Frozen composite
+assets passed both the old-location and new-CAN real-browser checks before
+activation; downloaded served static assets passed them again against
+synthetic data with no location-browser errors. No live CAN payload was
+exported for these browser checks.
+
+All old rows in the four retained tables, all 16 protected files, schema,
+registry, credentials, Caddy PID `44399`, vendor assets and non-overlay runtime
+bytes were verified unchanged. The verified encrypted backup remains
+root-only on the same VM, not off-host disaster recovery. The 480-second
+rollback timer was disarmed only after durable finalization. The exact
+seven-source whitelist recorded in the September 14 supersession below was
+restored after temporary SSH; public 22/80/9108/9110 were closed from the
+controller, HTTPS still required authentication, and the independent
+720-second SSH watchdog acknowledged retirement.
+
+Use the [CAN evidence/interpretation guide](can-data.md) and the
+[explicit CAN release procedure](dashboard-deployment.md#initial-can-release-profile).
+Source/header decoding is verified; complete vendor signal meanings,
+installed firmware/OEM provenance and numeric RPM/SOC decoding remain outside
+the established evidence of this initial release.
 
 ## Numeric CAN preflight stopped, 15 September 2026
 

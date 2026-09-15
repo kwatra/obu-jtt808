@@ -1,14 +1,15 @@
 # CAN uploads and the read-only CAN page
 
-**Parsed-values source update:** the published dashboard source requests the opt-in, read-only
+**Parsed-values deployment:** source `b9cb777bd516acca28b8f41e36c6de5668f9fd58`
+was finalized on 15 September 2026 at 18:13:15 IST. The dashboard requests the opt-in, read-only
 [numeric interpretation](parsed-can-signals.md) for five sourced standard
 signals. The original parser/default-API boundary documented below remains
 unchanged. SOC and proprietary fields are not guessed. Consult the active
-handoff for deployment status; publication alone is not a rollout.
-The 15 September numerical rollout stopped in preflight before activation,
-so that source update is **not yet the running dashboard**.
+handoff for exact runtime pins and historical verification. The earlier
+07:13 IST attempt stopped; the later explicitly authorized debug rollout
+succeeded without a live-bus prerequisite.
 
-**Delivery status:** source `77ff6454175e1daee90ef596663ce9583f23ce6d` was
+**Initial ingestion release:** source `77ff6454175e1daee90ef596663ce9583f23ce6d` was
 published and deployment finalized on 14 September 2026 at 21:41:57 IST.
 The [active CAN handoff](handoff.md#active-can-release) records the exact
 release, backup, manifest, live acceptance and remaining traffic uncertainty.

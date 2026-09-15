@@ -24,11 +24,12 @@ This update supersedes the earlier page-only default described below. The
 earlier stopped-rollout notice records the first numeric-source attempt, not
 the outcome of the later debug rollout; use the handoff for its current state.
 
-**Publication is not deployment:** source `fd0e559fd7fbf44e181a3ca890350fd1653a3dc0`
-is published, but the 15 September rollout stopped before activation because
-no approved identity had recent accepted traffic. See the
-[current handoff](handoff.md#active-can-release) before expecting these
-capabilities from the live endpoint.
+**Deployed:** source `b9cb777bd516acca28b8f41e36c6de5668f9fd58` finalized on
+15 September at 18:13:15 IST. Retained numeric output was verified for all four
+CAN-reporting terminals, including historically rejected uploads. The earlier
+`fd0e559` attempt stopped before activation; it was superseded by this
+operator-authorized debug rollout. See the
+[current handoff](handoff.md#active-can-release) for exact evidence.
 
 The `/can` page requests `GET /api/can?signals=1` and shows numerical readings
 before its collapsible raw inspector. This is **read-only interpretation**:
