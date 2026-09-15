@@ -338,12 +338,16 @@ class DashboardQueries:
     def can_snapshot(
         self, query: dict[str, list[str]], *, now: datetime | None = None,
     ) -> dict[str, Any]:
-        allowed = {"scope", "hours", "from", "to", "terminal_id", "outcome", "limit", "before_id", "signals"}
+        allowed = {"scope", "hours", "from", "to", "terminal_id", "outcome", "limit", "before_id", "signals",
+                   "history", "history_before_id"}
         if set(query) - allowed:
             raise DashboardQueryError("unknown CAN query parameter")
         signals = _one(query, "signals")
         if signals not in {"", "0", "1"}:
             raise DashboardQueryError("signals must be 0 or 1")
+        history = _one(query, "history")
+        if history not in {"", "0", "1"} or (history == "1" and signals != "1"):
+            raise DashboardQueryError("history must be 0 or 1 and requires signals=1")
         current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
         scope = _one(query, "scope") or "window"
         if scope not in {"window", "all"}:
@@ -370,12 +374,15 @@ class DashboardQueries:
         try:
             limit = int(_one(query, "limit") or "20")
             before = int(_one(query, "before_id")) if _one(query, "before_id") else None
+            history_before = int(_one(query, "history_before_id")) if _one(query, "history_before_id") else None
         except ValueError as exc:
             raise DashboardQueryError("limit and before_id must be integers") from exc
         if not 1 <= limit <= 50:
             raise DashboardQueryError("CAN limit must be between 1 and 50 uploads")
         if before is not None and not 1 <= before <= 9223372036854775807:
             raise DashboardQueryError("before_id must be a positive signed 64-bit integer")
+        if history_before is not None and (history != "1" or not 1 <= history_before <= 9223372036854775807):
+            raise DashboardQueryError("history_before_id requires history=1 and a positive signed 64-bit integer")
         clauses, parameters = ["message_id = 1797"], []
         if terminal_ids:
             clauses.append("terminal_id IN (" + ",".join("?" for _ in terminal_ids) + ")")
@@ -412,8 +419,20 @@ class DashboardQueries:
                     FROM raw_frames WHERE {where}{cursor_clause} ORDER BY id DESC LIMIT ?""",
                 [*parameters, *([before] if before is not None else []), limit + 1],
             ).fetchall()
+            history_rows = []
+            if history == "1":
+                history_cursor = " AND id < ?" if history_before is not None else ""
+                history_rows = connection.execute(
+                    f"""SELECT id, received_at, terminal_id, serial, protocol_edition,
+                               accepted, valid, error_code,
+                               CASE WHEN length(raw) <= 2100 THEN raw END AS raw
+                        FROM raw_frames WHERE {where}{history_cursor} ORDER BY id DESC LIMIT 501""",
+                    [*parameters, *([history_before] if history_before is not None else [])],
+                ).fetchall()
         uploads = []
-        for row in rows[:limit]:
+        history_readings: dict[tuple, dict[str, Any]] = {}
+        historical_errors = 0
+        for position, row in enumerate([*rows[:limit], *history_rows[:500]]):
             entry = {
                 "raw_frame_id": row["id"], "received_at": row["received_at"],
                 "terminal_id": row["terminal_id"], "serial": row["serial"],
@@ -436,9 +455,21 @@ class DashboardQueries:
                 entry["decode_error"] = exc.kind
             if signals == "1":
                 entry["readings"] = can_readings(entry)
-            uploads.append(entry)
+            if position < min(limit, len(rows)):
+                uploads.append(entry)
+            else:
+                historical_errors += entry["decode_error"] is not None
+                for reading in reversed(entry["readings"]):
+                    identity = (entry["terminal_id"], reading["channel"], reading["source_address"],
+                                reading["destination_address"], reading["pgn"], reading["spn"])
+                    if identity not in history_readings:
+                        history_readings[identity] = {
+                            "reading": reading,
+                            "upload": {key: entry[key] for key in
+                                       ("raw_frame_id", "terminal_id", "received_at", "accepted")},
+                        }
         has_more = len(rows) > limit
-        return {
+        result = {
             "generated_at": _format_time(current),
             "filters": {
                 "scope": scope, "terminal_ids": terminal_ids, "outcome": outcome,
@@ -458,6 +489,15 @@ class DashboardQueries:
                 "next_before_id": uploads[-1]["raw_frame_id"] if has_more else None,
             },
         }
+        if history == "1":
+            result["history"] = {
+                "readings": list(history_readings.values()),
+                "scanned_uploads": min(len(history_rows), 500),
+                "decode_errors": historical_errors,
+                "has_more": len(history_rows) > 500,
+                "next_before_id": history_rows[499]["id"] if len(history_rows) > 500 else None,
+            }
+        return result
 
     def event_log(self, query: dict[str, list[str]]) -> dict[str, Any]:
         """Return a bounded, sanitized raw-format ingestion event stream."""

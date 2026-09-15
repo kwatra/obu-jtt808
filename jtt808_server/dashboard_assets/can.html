@@ -39,10 +39,13 @@
     <p id="can-scope" class="can-muted">Displayed server receipt times use IST (UTC+05:30).</p>
     <section class="can-signal-panel" aria-labelledby="can-signals-title">
       <div class="panel-heading"><div><p class="overline">PARSED READINGS / STANDARD J1939</p><h2 id="can-signals-title">Vehicle signals</h2></div>
-        <label>Reading selection<select id="can-reading-scope"><option value="page">Latest per bus in this page</option><option value="selected">Selected upload only</option></select></label>
+        <label>Reading selection<select id="can-reading-scope"><option value="history" selected>Latest recorded readings</option><option value="page">Latest per bus in raw page</option><option value="selected">Selected upload only</option></select></label>
       </div>
       <p class="can-signal-caveat">These are standard signal interpretations, not vehicle/vendor-verified mappings. RPM does not establish which engine or electric motor is measured. Unmapped bytes are never guessed as SOC or temperature.</p>
       <p id="can-signals-scope" class="can-muted"></p>
+      <div class="can-history-tools"><button id="can-history-all" class="outline" type="button">Search all recorded data</button>
+        <button id="can-history-older" class="outline" type="button" disabled>Scan older records</button>
+        <span id="can-history-status" class="micro" role="status"></span></div>
       <div id="can-signals"><p class="can-empty">Waiting for parsed readings...</p></div>
     </section>
     <details class="can-raw-details" id="can-raw-details">

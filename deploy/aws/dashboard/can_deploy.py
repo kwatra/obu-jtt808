@@ -32,8 +32,10 @@ def can_browser(assets, commit, *, signals=False):
         paths.extend(["jtt808_server/can_signals.py", "tests/test_can_signal_dashboard.py",
                       "tests/test_can_signals.py", "tests/test_can_protocol.py",
                       "tests/test_dashboard.py", "tests/test_dashboard_viewport_browser.py",
-                      "tests/can_signals_browser.js", "tests/dashboard_cdp_support.js"])
+                      "tests/can_signals_browser.js", "tests/dashboard_cdp_support.js",
+                      "tests/test_can_history.py", "tests/can_history_browser.js"])
         cases.append("tests.test_can_signal_dashboard.CANSignalBrowserTests")
+        cases.append("tests.test_can_history.CANHistoryBrowserTests")
     for path in paths:
         assert (settings.REPO / path).read_bytes().replace(b"\r\n", b"\n") == git_blob(commit, path)
     script = (
@@ -132,8 +134,9 @@ def served_check(root, spec, previous, deadline):
                       "actual_can_browser": True, "live_payload_exported": False}), flush=True)
 
 
-def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None):
+def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, historical_data=False):
     root, spec = validate_prepared(commit, base, feature_base, previous_spec=previous_spec)
+    assert not historical_data or spec["release_profile"] == profile.SIGNALS_PROFILE
     deploy.trust_files()
     assert guard.NETWORK and guard.MUTATIONS
     assert deploy.command(["gh", "api", "repos/" + settings.REPOSITORY + "/git/ref/heads/main",
@@ -156,7 +159,8 @@ def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None):
                         f"sudo install -m 600 {upload}/payload.tar.gz {upload}/spec.json {controller}/"])
         staged = deploy.remote(
             f"sudo python3 {script} stage --commit {commit} --archive {controller}/payload.tar.gz "
-            f"--spec {controller}/spec.json --can-profile --authorize-change", timeout=300)
+            f"--spec {controller}/spec.json --can-profile --authorize-change"
+            + (" --historical-data" if historical_data else ""), timeout=300)
         work = next(row["work"] for row in staged if row["kind"] == "staged_not_activated")
         previous = next(row for row in staged if row["kind"] == "preflight")
         assert work.startswith("/var/backups/obu-jtt808/live-dashboard-" + commit[:12] + "-")
@@ -166,13 +170,14 @@ def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None):
         attempted_activation = True
         deploy.remote(f"sudo python3 {script} activate --work {work} --authorize-change", timeout=90)
         served_check(root, spec, previous, deadline)
-        for _ in range(4):
+        for _ in range(1 if historical_data else 4):
             deploy.budget(deadline, 70)
             time.sleep(30)
             result = deploy.remote(f"sudo python3 {script} verify --work {work}",
                                    timeout=45, read_only=True)[-1]
         profile.require_ingest(result)
-        assert deploy.ingest_observed(result, False)
+        if not historical_data:
+            assert deploy.ingest_observed(result, False)
         deploy.budget(deadline, 80)
         guard.check("temporary")
         guard.public_checks()
@@ -207,6 +212,8 @@ def main():
     parser.add_argument("--prepare", action="store_true")
     parser.add_argument("--local-only-prepare", action="store_true")
     parser.add_argument("--watchdog-run")
+    parser.add_argument("--historical-data", action="store_true",
+                        help="Explicit debug rollout verified using retained numeric CAN rather than live buses")
     parser.add_argument("--previous-can-spec", type=Path,
                         help="Explicit numeric-readings profile; requires the initial CAN predecessor spec")
     settings.arguments(parser, network=True, mutation=True, window=True)
@@ -223,7 +230,8 @@ def main():
         prepare(args.commit, args.base, args.feature_base, published=not args.local_only_prepare,
                 previous_spec=previous_spec)
     else:
-        execute(args.commit, args.base, args.feature_base, args.watchdog_run, previous_spec=previous_spec)
+        execute(args.commit, args.base, args.feature_base, args.watchdog_run, previous_spec=previous_spec,
+                historical_data=args.historical_data)
 
 
 if __name__ == "__main__":

@@ -22,6 +22,10 @@ class CANConsole {
     this.before = null;
     this.bounds = null;
     this.selected = null;
+    this.historyBefore = null;
+    this.historyReadings = new Map();
+    this.historyScanned = 0;
+    this.historyPages = new Set();
     for (const id of ["can-terminal", "can-window", "can-outcome"]) {
       canElement(id).addEventListener("change", () => this.latest());
     }
@@ -42,8 +46,21 @@ class CANConsole {
     });
     canElement("can-id-filter").addEventListener("input", () => this.records());
     canElement("can-reading-scope").addEventListener("change", () => this.signals());
+    canElement("can-history-all").addEventListener("click", () => {
+      canElement("can-window").value = "all";
+      this.latest();
+    });
+    canElement("can-history-older").addEventListener("click", () => {
+      if (this.busy || !this.snapshot?.history?.has_more) return;
+      canElement("can-auto").checked = false;
+      this.historyBefore = this.snapshot.history.next_before_id;
+      this.bounds = this.snapshot.filters;
+      canElement("can-reading-scope").value = "history";
+      this.generation += 1;
+      this.request();
+    });
     this.timer = setInterval(() => {
-      if (canElement("can-auto").checked && !document.hidden && this.before === null) this.request();
+      if (canElement("can-auto").checked && !document.hidden && this.before === null) this.latest();
       else if (!document.hidden && this.snapshot) this.signals();
     }, 10000);
     this.request();
@@ -53,7 +70,11 @@ class CANConsole {
     this.before = null;
     this.bounds = null;
     this.selected = null;
-    canElement("can-reading-scope").value = "page";
+    canElement("can-reading-scope").value = "history";
+    this.historyBefore = null;
+    this.historyReadings.clear();
+    this.historyScanned = 0;
+    this.historyPages.clear();
     this.generation += 1;
     this.request();
   }
@@ -61,6 +82,8 @@ class CANConsole {
   parameters() {
     const query = new URLSearchParams();
     query.set("signals", "1");
+    query.set("history", "1");
+    if (this.historyBefore !== null) query.set("history_before_id", String(this.historyBefore));
     const terminal = canElement("can-terminal").value;
     if (terminal) query.set("terminal_id", terminal);
     query.set("outcome", canElement("can-outcome").value);
@@ -82,12 +105,28 @@ class CANConsole {
       && payload.filters && Array.isArray(payload.terminals) && payload.terminals.length <= 100
       && payload.counts && ["received", "accepted", "rejected"].every(key => Number.isSafeInteger(payload.counts[key]))
       && payload.pagination && typeof payload.pagination.has_more === "boolean"
+      && payload.history && Array.isArray(payload.history.readings) && payload.history.readings.length <= 84000
+      && Number.isSafeInteger(payload.history.scanned_uploads) && payload.history.scanned_uploads >= 0
+      && payload.history.scanned_uploads <= 500 && typeof payload.history.has_more === "boolean"
+      && (payload.history.has_more ? Number.isSafeInteger(payload.history.next_before_id)
+        && payload.history.next_before_id > 0 : payload.history.next_before_id === null)
+      && payload.history.readings.every(item => item.upload && Number.isSafeInteger(item.upload.raw_frame_id)
+        && typeof item.upload.terminal_id === "string" && Number.isFinite(Date.parse(item.upload.received_at))
+        && typeof item.upload.accepted === "boolean" && this.validReading(item.reading))
       && Array.isArray(payload.uploads) && payload.uploads.length <= 50
       && payload.uploads.every(upload => Number.isSafeInteger(upload.raw_frame_id)
         && Number.isFinite(Date.parse(upload.received_at))
         && typeof upload.accepted === "boolean"
         && Array.isArray(upload.readings) && upload.readings.length <= 1008
-        && upload.readings.every(reading => typeof reading.name === "string" && typeof reading.unit === "string"
+        && upload.readings.every(reading => this.validReading(reading))
+        && (upload.decoded === null || (upload.decoded && Array.isArray(upload.decoded.items)
+          && upload.decoded.items.length <= 84 && /^[0-9A-F]{10}$/.test(upload.decoded.receive_time_raw_hex)
+          && upload.decoded.items.every(item => /^[0-9A-F]{8}$/.test(item.can_id_hex)
+            && /^[0-9A-F]{16}$/.test(item.data_hex) && Array.isArray(item.warnings)))));
+  }
+
+  validReading(reading) {
+    return reading && typeof reading.name === "string" && typeof reading.unit === "string"
           && typeof reading.category === "string" && typeof reading.reference === "string"
           && Number.isSafeInteger(reading.spn) && Number.isSafeInteger(reading.pgn)
           && Number.isSafeInteger(reading.source_address) && reading.source_address >= 0 && reading.source_address <= 255
@@ -98,11 +137,7 @@ class CANConsole {
           && [0, 1].includes(reading.channel) && /^[0-9A-F]{8}$/.test(reading.can_id_hex)
           && Number.isSafeInteger(reading.precision) && reading.precision >= 0 && reading.precision <= 9
           && ["valid", "not_available", "error", "reserved"].includes(reading.status)
-          && (reading.status === "valid" ? Number.isFinite(reading.value) : reading.value === null))
-        && (upload.decoded === null || (upload.decoded && Array.isArray(upload.decoded.items)
-          && upload.decoded.items.length <= 84 && /^[0-9A-F]{10}$/.test(upload.decoded.receive_time_raw_hex)
-          && upload.decoded.items.every(item => /^[0-9A-F]{8}$/.test(item.can_id_hex)
-            && /^[0-9A-F]{16}$/.test(item.data_hex) && Array.isArray(item.warnings)))));
+          && (reading.status === "valid" ? Number.isFinite(reading.value) : reading.value === null);
   }
 
   async request() {
@@ -120,10 +155,31 @@ class CANConsole {
       const payload = await response.json();
       if (!this.valid(payload)) throw new Error("Invalid CAN response; no new data displayed.");
       if (generation !== this.generation) return;
+      if (this.historyBefore === null) {
+        this.historyReadings.clear();
+        this.historyScanned = 0;
+        this.historyPages.clear();
+      }
+      for (const item of payload.history.readings) {
+        const reading = item.reading;
+        const key = [item.upload.terminal_id, reading.channel, reading.source_address,
+          reading.destination_address, reading.pgn, reading.spn].join(":");
+        if (!this.historyReadings.has(key)) this.historyReadings.set(key, item);
+      }
+      if (!this.historyPages.has(this.historyBefore)) {
+        this.historyScanned += payload.history.scanned_uploads;
+        this.historyPages.add(this.historyBefore);
+      }
       this.snapshot = payload;
       this.failed = false;
       canElement("can-error").hidden = true;
       this.render();
+      if (payload.history.has_more && this.historyPages.size < 10
+          && canElement("can-reading-scope").value === "history") {
+        this.historyBefore = payload.history.next_before_id;
+        this.bounds = payload.filters;
+        this.pending = true;
+      }
     } catch (error) {
       if (generation !== this.generation) return;
       this.failed = true;
@@ -146,6 +202,8 @@ class CANConsole {
     canElement("can-refresh").disabled = this.busy;
     canElement("can-older").disabled = this.busy || !this.snapshot?.pagination.has_more;
     canElement("can-latest").disabled = this.busy || this.before === null;
+    canElement("can-history-older").disabled = this.busy || !this.snapshot?.history?.has_more;
+    canElement("can-history-all").disabled = this.busy;
   }
 
   bus(terminal) {
@@ -212,14 +270,26 @@ class CANConsole {
       return;
     }
     const selected = canElement("can-reading-scope").value === "selected";
+    const historical = canElement("can-reading-scope").value === "history";
     const uploads = selected ? this.snapshot.uploads.filter(item => item.raw_frame_id === this.selected) : this.snapshot.uploads;
     canElement("can-signals-scope").textContent = selected
       ? "Selected upload only. Receipt times are not individual CAN sample times."
       : `${this.before === null ? "Latest loaded page" : "Older page / not live"}: ${uploads.length} uploads. `
         + "Last wire occurrence in the newest loaded upload for each bus, channel, source and SPN. Older readings are not carried forward across pages.";
     const buses = new Map();
+    canElement("can-history-status").textContent = `${this.historyScanned} recorded uploads scanned`
+      + (this.snapshot.history.has_more ? " / more history available" : " / reached end of this selection");
+    if (historical) {
+      canElement("can-signals-scope").textContent = "Latest recorded readings in the selected receipt window, including retained historical rejections. "
+        + "Independent of the raw upload page. Values retain their original receipt time; they are not live measurements.";
+      for (const [key, item] of this.historyReadings) {
+        if (!buses.has(item.upload.terminal_id)) buses.set(item.upload.terminal_id, new Map());
+        buses.get(item.upload.terminal_id).set(key, item);
+      }
+    }
     for (const upload of uploads) {
       if (!buses.has(upload.terminal_id)) buses.set(upload.terminal_id, new Map());
+      if (historical) continue;
       if (!upload.decoded || !upload.decoded.item_count) continue;
       const bus = buses.get(upload.terminal_id);
       for (const reading of [...upload.readings].reverse()) {

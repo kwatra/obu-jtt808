@@ -1,5 +1,29 @@
 # Parsed CAN readings
 
+## Historical dashboard update
+
+The 15 September debug update makes **Latest recorded readings** the default
+panel. It searches retained uploads independently of the 20-row raw inspector,
+including original rejections. It never rewrites those records. The selected
+terminal, outcome and receipt-window filters still apply. **Search all recorded
+data** removes the time restriction explicitly.
+
+`history=1` requires `signals=1` and adds a compact `history` response to
+`/api/can`: latest reading/provenance per terminal/channel/source/destination/
+PGN/SPN, scanned-upload and decode-error counts, `has_more` and exclusive
+`next_before_id`. Each request scans at most 500 uploads. `history_before_id`
+continues that scan; the raw-page `before_id` does not change its scope.
+The page automatically scans up to ten historical pages (5,000 uploads),
+freezing the time bounds while scanning; **Scan older records** continues when
+there is more. The UI states the scanned count and whether history remains.
+There is no silent claim to have searched all history when the bound is hit.
+Newer null/error values remain authoritative; an older numeric value cannot
+replace them. Original dates, stale warnings and rejection labels remain visible.
+
+This update supersedes the earlier page-only default described below. The
+earlier stopped-rollout notice records the first numeric-source attempt, not
+the outcome of the later debug rollout; use the handoff for its current state.
+
 **Publication is not deployment:** source `fd0e559fd7fbf44e181a3ca890350fd1653a3dc0`
 is published, but the 15 September rollout stopped before activation because
 no approved identity had recent accepted traffic. See the

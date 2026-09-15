@@ -98,7 +98,7 @@ def runtime():
     return remote_release
 
 
-def before_stage(work, before, spec):
+def before_stage(work, before, spec, *, historical_data=False):
     remote = runtime()
     active = json.loads((work / "active-terminals.json").read_text())
     with remote.connection() as con:
@@ -107,7 +107,15 @@ def before_stage(work, before, spec):
                AND julianday(received_at)>=julianday('now','-180 seconds')"""
         )}
     targets = sorted(recent.intersection(active))
-    assert targets, "No currently reporting approved CAN terminal; pause deployment"
+    if historical_data:
+        assert spec["release_profile"] == SIGNALS_PROFILE
+        approved = json.loads((work / "approved-terminals.json").read_text())
+        with remote.connection() as con:
+            retained = {row[0] for row in con.execute(
+                "SELECT DISTINCT terminal_id FROM raw_frames WHERE message_id=1797 AND valid=1")}
+        assert retained.intersection(approved), "No retained approved CAN history to verify"
+    else:
+        assert targets, "No currently reporting approved CAN terminal; pause deployment"
     remote.save(work / "can-terminals.json", targets)
     previous = Path(before["previous_release"])
     for path, proof in spec["derivations"].items():
@@ -184,6 +192,29 @@ def summary(work, state):
     if numeric:
         assert "Vehicle signals" in remote.http_bytes("/can").decode()
         result["numeric_interpretation_checked"] = True
+    if state.get("historical_data"):
+        assert numeric
+        approved = json.loads((work / "approved-terminals.json").read_text())
+        historical = []
+        for terminal in approved:
+            query = urlencode({"terminal_id": terminal, "scope": "all", "limit": "1", "signals": "1", "history": "1"})
+            data = json.loads(remote.http_bytes("/api/can?" + query))
+            assert data.get("preview") is not True
+            history = data["history"]
+            values = history["readings"]
+            for value in values:
+                assert value["upload"]["terminal_id"] == terminal
+                assert value["reading"]["vehicle_mapping_verified"] is False
+            historical.append({
+                "terminal_id": terminal, "scanned_uploads": history["scanned_uploads"],
+                "has_more": history["has_more"], "decode_errors": history["decode_errors"],
+                "numeric_readings": sum(value["reading"]["status"] == "valid" for value in values),
+                "latest_readings": [{**{key: value["reading"][key] for key in
+                                        ("name", "spn", "value", "unit", "status", "source_address")},
+                                     **value["upload"]} for value in values[:20]],
+            })
+        result["historical_verification"] = historical
+        result["physical_ingest_continuity_verified"] = False
     return result
 
 
@@ -210,6 +241,13 @@ def numeric_summary(uploads, fence):
 
 
 def require_ingest(result):
+    if "historical_verification" in result["can"]:
+        assert result["can"]["numeric_interpretation_checked"] is True
+        assert result["can"]["physical_ingest_continuity_verified"] is False
+        history = result["can"]["historical_verification"]
+        assert history and any(row["numeric_readings"] > 0 for row in history), (
+            "Historical deployment requires actual numeric readings from retained data")
+        return
     reports = result["can"]["targets"]
     assert reports and all(row["new_accepted_uploads"] > 0 and row["new_accepted_locations"] > 0
                            and type(row["latest_persisted_record_count"]) is int

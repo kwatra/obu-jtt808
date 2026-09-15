@@ -32,6 +32,7 @@
 .can-signal-panel { border: 1px solid var(--line); border-radius: var(--radius); background: white; overflow: hidden; }
 .can-signal-panel > .panel-heading { flex-wrap: wrap; gap: 16px; }
 .can-signal-panel > .can-muted, .can-signal-caveat { padding: 0 20px; }
+.can-history-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 20px; }
 .can-signal-caveat { color: var(--warning); font-size: 12px; line-height: 1.6; }
 .can-signal-bus { padding: 16px 20px 22px; border-top: 1px solid var(--line); }
 .can-signal-bus h3 { font-size: 14px; margin: 0 0 14px; overflow-wrap: anywhere; }

@@ -479,3 +479,20 @@ count; unavailable/error indications do not. Scalar readings and their
 provenance may be returned as verification evidence; raw payloads, credentials
 and registry contents are not exported. This verifies a standard
 interpretation, not a calibrated vehicle-specific measurement.
+
+### Authorized historical debug verification
+
+On 15 September the operator explicitly requested deployment against past
+recorded data, without production/live-bus gating. `can_deploy.py
+--historical-data` now selects this **explicit** alternative for the five-file
+read-only numeric profile only. The ordinary initial-CAN and live numeric
+paths keep their existing traffic requirements.
+
+The historical path requires retained CAN history from an approved terminal,
+then verifies the new `/api/can?signals=1&history=1&scope=all` output per approved
+terminal after activation. At least one actual numeric value must be present.
+It records `physical_ingest_continuity_verified: false`; historical parsing is
+not live-bus continuity evidence. One post-activation observation replaces the
+four live-traffic intervals. Backup, rollback timer, actual service-user config
+validation, old-row/schema/protected-file preservation, served browsers,
+source pins and complete SSH firewall restoration remain mandatory.

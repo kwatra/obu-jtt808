@@ -355,7 +355,8 @@ def previous_matches(previous, manifest_sha, manifest_source, spec):
     assert manifest_source == spec["expected_previous_source"], "Previous source drift"
 
 
-def preflight(work, allow_quiet_fleet=False, inspection_only=False, spec=None, *, can_profile=False):
+def preflight(work, allow_quiet_fleet=False, inspection_only=False, spec=None, *, can_profile=False,
+              historical_data=False):
     assert os.geteuid() == 0
     assert CURRENT.is_symlink(), "Current release is not a symlink"
     previous = CURRENT.resolve()
@@ -386,7 +387,7 @@ def preflight(work, allow_quiet_fleet=False, inspection_only=False, spec=None, *
         recent_raw = con.execute(
             "SELECT COUNT(*) FROM raw_frames WHERE julianday(received_at)>=julianday('now','-180 seconds')"
         ).fetchone()[0]
-        assert active_ids or (allow_quiet_fleet and recent_raw == 0), "No currently active approved registry identity"
+        assert active_ids or historical_data or (allow_quiet_fleet and recent_raw == 0), "No currently active approved registry identity"
         current_activity = active_counts(con, active_ids)
         approved_ids = sorted(key for key, value in records.items() if registry_enabled(value.get("enabled")))
         assert approved_ids
@@ -531,9 +532,12 @@ def backup(work, before):
             path.unlink(missing_ok=True)
 
 
-def stage(commit, archive_path, spec_path, allow_quiet_fleet=False, *, can_profile=False):
+def stage(commit, archive_path, spec_path, allow_quiet_fleet=False, *, can_profile=False, historical_data=False):
     assert re.fullmatch(r"[0-9a-f]{40}", commit)
     spec = admitted_spec(json.loads(Path(spec_path).read_text()), can_profile=can_profile)
+    if historical_data:
+        assert can_profile and spec["release_profile"] == can_profile_module().SIGNALS_PROFILE, (
+            "Historical verification is restricted to the read-only numerical profile")
     assert not (can_profile and allow_quiet_fleet), "CAN deployment needs active physical traffic"
     assert spec["commit"] == commit
     assert Path(archive_path).stat().st_size == spec["archive_bytes"]
@@ -541,9 +545,9 @@ def stage(commit, archive_path, spec_path, allow_quiet_fleet=False, *, can_profi
     work = BASE / ("live-dashboard-" + commit[:12] + "-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
     work.mkdir(mode=0o700)
     os.chdir(work)
-    before = preflight(work, allow_quiet_fleet, spec=spec, can_profile=can_profile)
+    before = preflight(work, allow_quiet_fleet, spec=spec, can_profile=can_profile, historical_data=historical_data)
     if can_profile:
-        can_profile_module().before_stage(work, before, spec)
+        can_profile_module().before_stage(work, before, spec, historical_data=historical_data)
     previous = Path(before["previous_release"])
     assert spec["baseline_commit"] == before["manifest_source_commit"]
     backend = spec["baseline_backend_sha256_lf"]
@@ -564,7 +568,7 @@ def stage(commit, archive_path, spec_path, allow_quiet_fleet=False, *, can_profi
     assert now["accepted"] >= before["database"]["accepted"]
     assert before["database"]["last_accepted_utc"] is not None
     last = calendar.timegm(time.strptime(before["database"]["last_accepted_utc"][:19], "%Y-%m-%dT%H:%M:%S"))
-    assert abs(time.time() - last) < 180 or (
+    assert historical_data or abs(time.time() - last) < 180 or (
         allow_quiet_fleet and before["preflight_ingest_state"] == "quiet_no_recent_traffic"
     ), "No recent accepted ingestion; pause activation"
     assert protected_snapshot() == json.loads((work / "protected-before.json").read_text())
@@ -642,6 +646,7 @@ def stage(commit, archive_path, spec_path, allow_quiet_fleet=False, *, can_profi
                  "manifest": manifest, "rollback_unit": rollback_unit, "state": "staged"}
         if can_profile:
             state["can_spec"] = spec
+            state["historical_data"] = historical_data
         save(work / "state.json", state)
         assert CURRENT.resolve() == previous
         emit("staged_not_activated", work=str(work), new_release=str(new), files=changed,
@@ -862,6 +867,8 @@ def main():
     parser.add_argument("--work")
     parser.add_argument("--allow-quiet-fleet", action="store_true")
     parser.add_argument("--can-profile", action="store_true", help="Explicit bounded initial CAN overlay")
+    parser.add_argument("--historical-data", action="store_true",
+                        help="Authorized debug numeric dashboard: verify retained data without live-traffic dependency")
     parser.add_argument("--authorize-change", action="store_true")
     args = parser.parse_args()
     try:
@@ -879,7 +886,7 @@ def main():
             directory.mkdir(mode=0o700)
             preflight(directory, allow_quiet_fleet=True, inspection_only=True)
         elif args.action == "stage": stage(args.commit, args.archive, args.spec, args.allow_quiet_fleet,
-                                          can_profile=args.can_profile)
+                                          can_profile=args.can_profile, historical_data=args.historical_data)
         elif args.action == "activate": activate(Path(args.work))
         elif args.action == "finalize": finalize(Path(args.work))
         elif args.action == "recovery-status": recovery_status(Path(args.work))
