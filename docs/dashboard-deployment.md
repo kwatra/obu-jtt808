@@ -436,3 +436,46 @@ release, backup, preserved state, served hashes, live CAN/location counts
 and retired SSH/rollback guards. This is verified execution of the explicit
 CAN profile; it does not retroactively turn every earlier tooling-promotion
 claim into a tested cloud operation.
+
+## Numeric CAN readings profile
+
+The explicit `can-signals-v1` profile admits exactly five runtime paths:
+`jtt808_server/can_signals.py`, `dashboard.py` and the three existing CAN
+HTML/JS/CSS assets. Only `can_signals.py` may be added. The wire parser,
+service/ACK path, configuration, schema and location UI must not change.
+Default dashboard admission and the initial eight-file CAN profile remain
+separate and unchanged.
+
+Select this profile with `can_deploy.py --previous-can-spec <path>`. The input
+must describe the initial `can-ingest-v1` predecessor, with its source equal
+to the newly reviewed `expectedPrevious.sourceCommit`. It is not a generic
+upgrade switch for arbitrary future backends. The predecessor's location
+assets are re-derived from committed provenance and their declared hashes,
+not copied blindly from an old restore payload. Remote preflight checks the
+current release/manifest/backend and inherited navigation hashes. The map
+HTML/CSS/JS and vendor bytes remain identical in the candidate release.
+
+For the initial numeric upgrade, `$Base` is the deployed CAN source,
+`$FeatureBase` is its descendant before numerical implementation (runtime
+must be unchanged between them), and `$PreviousSpec` is the verified initial
+CAN `spec.json`. After publication and main readback:
+
+```powershell
+python "$Tool\can_deploy.py" $Commit --base $Base --feature-base $FeatureBase `
+  --previous-can-spec $PreviousSpec --prepare --settings $Settings
+```
+
+The same explicit `--previous-can-spec` argument is required for activation
+inside a newly captured/armed SSH window. Preparation freezes that input.
+The location browser uses the predecessor's original map-source tests,
+not the newer, undeployed active-only controls. Both the original CAN and
+numeric-card browser suites run against prepared and served assets.
+
+Backup, service-identity validation, rollback, four observations, per-target
+CAN/location continuity, protected-file checks and complete firewall
+restoration remain mandatory. Finalization additionally requires at least one
+numeric reading from a post-restart accepted upload. Zero-valued measurements
+count; unavailable/error indications do not. Scalar readings and their
+provenance may be returned as verification evidence; raw payloads, credentials
+and registry contents are not exported. This verifies a standard
+interpretation, not a calibrated vehicle-specific measurement.

@@ -323,7 +323,7 @@ def admitted_spec(spec, *, can_profile=False):
                         + r"-\d{8}T\d{6}Z", spec["expected_previous_release"])
     changed = spec["runtime_changed_files"]
     assert isinstance(changed, list) and changed == sorted(set(changed))
-    allowed = can_profile_module().FILES if can_profile else ASSETS
+    allowed = can_profile_module().admitted_files(spec) if can_profile else ASSETS
     assert changed and set(changed) <= set(allowed), "No docs-only release or non-dashboard overlay"
     if can_profile:
         can_profile_module().validate_spec(spec)
@@ -591,7 +591,7 @@ def stage(commit, archive_path, spec_path, allow_quiet_fleet=False, *, can_profi
         old_tree = json.loads((work / "previous-tree.json").read_text())
         changed = sorted(name for name in new_tree if new_tree[name] != old_tree.get(name))
         assert changed == spec["runtime_changed_files"], "Only the approved subset may change"
-        additions = can_profile_module().NEW_FILES if can_profile else set()
+        additions = can_profile_module().additions(spec) if can_profile else set()
         assert set(new_tree) == set(old_tree) | additions, "Unexpected release file additions"
         assert all(new_tree[name] == value for name, value in old_tree.items() if name not in changed)
         prior_manifest = old_tree.get(MANIFEST)
@@ -603,7 +603,7 @@ def stage(commit, archive_path, spec_path, allow_quiet_fleet=False, *, can_profi
                     "unchanged_base_file_count": sum(name not in changed and name != MANIFEST for name in old_tree),
                     "prior_manifest_sha256": prior_manifest}
         if can_profile:
-            manifest.update(release_type="can_ingest_v1_overlay", derivations=spec["derivations"],
+            manifest.update(release_type=can_profile_module().release_type(spec), derivations=spec["derivations"],
                             preserved_location_javascript_sha256=old_tree[can_profile_module().OLD_JS])
         save(new / MANIFEST, manifest)
         (new / MANIFEST).chmod(0o644)
@@ -765,9 +765,9 @@ def verify(work):
         admitted_spec(state["can_spec"], can_profile=True)
         assert state["can_spec"]["commit"] == state["commit"]
         assert state["manifest"]["files"] == state["can_spec"]["files"]
-        assert state["manifest"]["release_type"] == "can_ingest_v1_overlay"
+        assert state["manifest"]["release_type"] == can_profile_module().release_type(state["can_spec"])
     else:
-        assert state["manifest"].get("release_type") != "can_ingest_v1_overlay"
+        assert state["manifest"].get("release_type") not in {"can_ingest_v1_overlay", "can_signals_v1_overlay"}
     previous, new = Path(state["previous_release"]), Path(state["new_release"])
     assert CURRENT.resolve() == new
     assert (work / "backup.key").stat().st_uid == 0
@@ -782,7 +782,7 @@ def verify(work):
     old_tree = json.loads((work / "previous-tree.json").read_text())
     assert all(new_tree[name] == value for name, value in old_tree.items()
                if name not in state["manifest"]["files"] and name != MANIFEST)
-    additions = can_profile_module().NEW_FILES if can_profile else set()
+    additions = can_profile_module().additions(state["can_spec"]) if can_profile else set()
     assert set(new_tree) == set(old_tree) | {MANIFEST} | additions
     hashes = {}
     deployed_hashes = {}

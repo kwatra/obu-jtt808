@@ -15,6 +15,7 @@ import time
 from typing import Any, Callable
 from urllib.parse import parse_qs, quote, urlparse, urlsplit
 
+from .can_signals import readings as can_readings
 from .config import DashboardConfig
 from .observability import Metrics
 from .protocol import ProtocolError, parse_can_upload, parse_frame
@@ -337,9 +338,12 @@ class DashboardQueries:
     def can_snapshot(
         self, query: dict[str, list[str]], *, now: datetime | None = None,
     ) -> dict[str, Any]:
-        allowed = {"scope", "hours", "from", "to", "terminal_id", "outcome", "limit", "before_id"}
+        allowed = {"scope", "hours", "from", "to", "terminal_id", "outcome", "limit", "before_id", "signals"}
         if set(query) - allowed:
             raise DashboardQueryError("unknown CAN query parameter")
+        signals = _one(query, "signals")
+        if signals not in {"", "0", "1"}:
+            raise DashboardQueryError("signals must be 0 or 1")
         current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
         scope = _one(query, "scope") or "window"
         if scope not in {"window", "all"}:
@@ -430,6 +434,8 @@ class DashboardQueries:
                 entry["decoded"] = parse_can_upload(message.body, message.header)
             except ProtocolError as exc:
                 entry["decode_error"] = exc.kind
+            if signals == "1":
+                entry["readings"] = can_readings(entry)
             uploads.append(entry)
         has_more = len(rows) > limit
         return {

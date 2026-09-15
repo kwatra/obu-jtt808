@@ -29,6 +29,25 @@
 .can-table .can-conflict { color: var(--warning); }
 .can-interpretation { padding: 18px 20px; background: #f9faf9; font-size: 11px; color: var(--muted); }
 .can-interpretation p { margin-top: 8px; }
+.can-signal-panel { border: 1px solid var(--line); border-radius: var(--radius); background: white; overflow: hidden; }
+.can-signal-panel > .panel-heading { flex-wrap: wrap; gap: 16px; }
+.can-signal-panel > .can-muted, .can-signal-caveat { padding: 0 20px; }
+.can-signal-caveat { color: var(--warning); font-size: 12px; line-height: 1.6; }
+.can-signal-bus { padding: 16px 20px 22px; border-top: 1px solid var(--line); }
+.can-signal-bus h3 { font-size: 14px; margin: 0 0 14px; overflow-wrap: anywhere; }
+.can-signal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.can-signal-card { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: #f8fbfa; overflow-wrap: anywhere; }
+.can-signal-name { display: block; color: var(--muted); font-size: 12px; }
+.can-signal-value { display: block; font-size: 26px; font-weight: 600; margin: 8px 0; color: var(--teal); }
+.can-signal-value small { font-size: 13px; font-weight: 400; margin-left: 5px; }
+.can-signal-card .micro { display: block; margin-top: 6px; line-height: 1.5; }
+.can-signal-card.unavailable { background: #fafafa; }
+.can-signal-card.unavailable .can-signal-value { font-size: 18px; color: var(--muted); }
+.can-signal-card.stale { border-color: var(--warning); }
+.can-signal-card.stale .can-signal-value { color: var(--warning); }
+.can-signal-status { font-size: 11px; font-weight: 600; color: var(--warning); }
+.can-raw-details { margin-top: 24px; }
+.can-raw-details > summary { padding: 16px; border: 1px solid var(--line); border-radius: 7px; cursor: pointer; font-weight: 600; font-size: 14px; }
 @media (max-width: 1050px) {
   .can-layout { grid-template-columns: 260px minmax(0, 1fr); }
 }
@@ -41,4 +60,6 @@
   .can-summary > div { border: 0; }
   .can-filters label { flex: 1 0 100%; min-width: 0; }
   .can-record-tools { flex-direction: column; align-items: flex-start; }
+  .can-signal-grid { grid-template-columns: minmax(0, 1fr); }
+  .can-signal-panel .panel-heading label { width: 100%; min-width: 0; }
 }

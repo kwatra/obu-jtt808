@@ -4,9 +4,11 @@ import gzip
 import hashlib
 import io
 import json
+import math
 from pathlib import Path
 import re
 import tarfile
+from urllib.parse import urlencode
 
 PROFILE = "can-ingest-v1"
 PREFIX = "jtt808_server/dashboard_assets/"
@@ -16,6 +18,24 @@ FILES = sorted(NEW_FILES | NAV_FILES | {
     "jtt808_server/protocol.py", "jtt808_server/service.py", "jtt808_server/dashboard.py",
 })
 OLD_JS = PREFIX + "dashboard.js"
+SIGNALS_PROFILE = "can-signals-v1"
+SIGNAL_ADDITIONS = {"jtt808_server/can_signals.py"}
+SIGNAL_FILES = sorted(SIGNAL_ADDITIONS | NEW_FILES | {"jtt808_server/dashboard.py"})
+
+
+def admitted_files(spec):
+    assert spec["release_profile"] in {PROFILE, SIGNALS_PROFILE}
+    return SIGNAL_FILES if spec["release_profile"] == SIGNALS_PROFILE else FILES
+
+
+def additions(spec):
+    admitted_files(spec)
+    return SIGNAL_ADDITIONS if spec["release_profile"] == SIGNALS_PROFILE else NEW_FILES
+
+
+def release_type(spec):
+    admitted_files(spec)
+    return "can_signals_v1_overlay" if spec["release_profile"] == SIGNALS_PROFILE else "can_ingest_v1_overlay"
 
 
 def sha(data):
@@ -58,13 +78,14 @@ def strip_navigation(path, data):
 
 
 def validate_spec(spec):
-    assert spec["release_profile"] == PROFILE
+    expected = admitted_files(spec)
     assert re.fullmatch(r"[0-9a-f]{40}", spec["feature_base"])
-    assert spec["runtime_changed_files"] == FILES
+    assert spec["runtime_changed_files"] == expected
     assert set(spec["derivations"]) == NAV_FILES
     for value in spec["derivations"].values():
         assert set(value) == {"operation", "baseline_sha256", "feature_base_sha256", "source_sha256"}
-        assert value["operation"] == "add-can-navigation-only"
+        assert value["operation"] == ("preserve-existing-can-navigation"
+                                      if spec["release_profile"] == SIGNALS_PROFILE else "add-can-navigation-only")
         assert all(re.fullmatch(r"[0-9a-f]{64}", value[key])
                    for key in ("baseline_sha256", "feature_base_sha256", "source_sha256"))
 
@@ -98,7 +119,10 @@ def candidate(new, previous, spec):
     for path, proof in spec["derivations"].items():
         prior = (previous / path).read_bytes().replace(b"\r\n", b"\n")
         assert sha(prior) == proof["baseline_sha256"]
-        assert strip_navigation(path, (new / path).read_bytes()) == prior
+        if spec["release_profile"] == SIGNALS_PROFILE:
+            assert (new / path).read_bytes() == (previous / path).read_bytes(), "Existing map navigation changed"
+        else:
+            assert strip_navigation(path, (new / path).read_bytes()) == prior
     assert remote.digest(new / OLD_JS) == remote.digest(previous / OLD_JS), "Location JavaScript changed"
     identities = dict(line.split("=", 1) for line in remote.run(
         "systemctl", "show", "obu-jtt808", "--property=User,Group").decode().splitlines())
@@ -139,14 +163,50 @@ def summary(work, state):
                 assert all(len(item["data_hex"]) == 16 for item in data["items"])
             reports.append({"terminal_id": terminal, "new_accepted_uploads": can_count,
                             "new_accepted_locations": locations, "latest_persisted_record_count": records})
+    numeric = state["can_spec"]["release_profile"] == SIGNALS_PROFILE
+    if numeric:
+        for report in reports:
+            query = urlencode({"terminal_id": report["terminal_id"], "hours": "0.25",
+                               "outcome": "accepted", "limit": "20", "signals": "1"})
+            response = json.loads(remote.http_bytes("/api/can?" + query))
+            assert response.get("preview") is not True and len(response["uploads"]) <= 20
+            assert all(row["terminal_id"] == report["terminal_id"] and row["accepted"]
+                       for row in response["uploads"])
+            report["signals"] = numeric_summary(response["uploads"], fence)
     api = json.loads(remote.http_bytes("/api/can?scope=all&limit=1"))
     assert api.get("preview") is not True and len(api["uploads"]) <= 1
     assert "CAN bus data" in remote.http_bytes("/can").decode()
-    return {"fence_raw_id": fence, "targets": reports, "api_http": 200, "page_http": 200,
+    result = {"fence_raw_id": fence, "targets": reports, "api_http": 200, "page_http": 200,
             "retained_uploads": api["counts"]["received"],
             "retained_accepted_uploads": api["counts"]["accepted"],
             "retained_rejected_uploads": api["counts"]["rejected"],
             "can_payload_exported": False}
+    if numeric:
+        assert "Vehicle signals" in remote.http_bytes("/can").decode()
+        result["numeric_interpretation_checked"] = True
+    return result
+
+
+def numeric_summary(uploads, fence):
+    latest, statuses = {}, {"valid": 0, "not_available": 0, "error": 0, "reserved": 0}
+    for upload in uploads:
+        if upload["raw_frame_id"] <= fence:
+            continue
+        for reading in reversed(upload["readings"]):
+            assert reading["vehicle_mapping_verified"] is False
+            status = reading["status"]
+            assert status in statuses
+            value = reading["value"]
+            assert (type(value) in (int, float) and math.isfinite(value)) if status == "valid" else value is None
+            statuses[status] += 1
+            key = (reading["channel"], reading["source_address"], reading["destination_address"],
+                   reading["pgn"], reading["spn"])
+            if key not in latest:
+                latest[key] = {field: reading[field] for field in
+                               ("name", "spn", "pgn", "channel", "source_address", "value", "unit", "status")}
+                latest[key].update(raw_frame_id=upload["raw_frame_id"], received_at=upload["received_at"])
+    return {"status_counts": statuses, "numeric_reading_count": statuses["valid"],
+            "latest_readings": list(latest.values())[:20], "readings_truncated": len(latest) > 20}
 
 
 def require_ingest(result):
@@ -155,6 +215,97 @@ def require_ingest(result):
                            and type(row["latest_persisted_record_count"]) is int
                            and 1 <= row["latest_persisted_record_count"] <= 84 for row in reports), (
         "Every preflight-reporting CAN terminal must resume persisted CAN and locations")
+    if "numeric_interpretation_checked" in result["can"]:
+        assert result["can"]["numeric_interpretation_checked"] is True
+        assert any(row["signals"]["numeric_reading_count"] > 0 for row in reports), (
+            "No post-restart numeric CAN reading observed; do not claim parsed-value deployment")
+
+
+def inherited_asset(previous_spec, path):
+    """Reconstruct the initial CAN release's map, not main's undeployed map UI."""
+    try:
+        from . import package_release as package
+    except ImportError:
+        import package_release as package
+    runtime().admitted_spec(previous_spec, can_profile=True)
+    assert previous_spec["release_profile"] == PROFILE, "Only the initial CAN predecessor is admitted"
+    assert path in NAV_FILES | {OLD_JS, PREFIX + "leaflet.js", PREFIX + "leaflet.css"}
+    git = package.git
+    data = git("show", previous_spec["baseline_commit"] + ":" + path)
+    if path in NAV_FILES:
+        data = navigation_overlay(path, data,
+                                  git("show", previous_spec["feature_base"] + ":" + path),
+                                  git("show", previous_spec["commit"] + ":" + path))
+    assert sha(data) == previous_spec["served_files"][path]["sha256"], "Predecessor asset provenance differs"
+    return data
+
+
+def build_signals(commit, base, feature_base, config, previous_spec, *, require_readback=True):
+    try:
+        from . import package_release as package, settings
+    except ImportError:
+        import package_release as package
+        import settings
+    git = package.git
+    runtime().admitted_spec(previous_spec, can_profile=True)
+    assert previous_spec["release_profile"] == PROFILE and previous_spec["commit"] == base
+    assert base == config["expectedPrevious"]["sourceCommit"]
+    for pin in (commit, base, feature_base):
+        assert re.fullmatch(r"[0-9a-f]{40}", pin)
+    git("merge-base", "--is-ancestor", base, feature_base)
+    git("merge-base", "--is-ancestor", feature_base, commit)
+    assert not git("diff", "--name-only", base, feature_base, "--", *package.RUNTIME_PATHS), (
+        "Unreviewed runtime changes between the CAN predecessor and feature base")
+    changed = git("diff", "--no-renames", "--name-status", "-z", base, commit,
+                  "--", *package.RUNTIME_PATHS).decode().split("\0")
+    assert dict(zip(changed[1:-1:2], changed[0:-1:2])) == {
+        path: "A" if path in SIGNAL_ADDITIONS else "M" for path in SIGNAL_FILES
+    }, "Numeric CAN release must change only its exact five-file runtime scope"
+    proof = package.readback(commit) if require_readback else None
+    if proof:
+        assert proof["base"] == base
+        assert git("rev-parse", "origin/main").decode().strip() == commit
+    payloads, files = {}, {}
+    for path in SIGNAL_FILES:
+        blob = git("show", commit + ":" + path)
+        assert b"\r" not in blob
+        if proof:
+            assert proof["files"][path]["sha256"] == sha(blob)
+        payloads[path] = blob
+        files[path] = {"sha256": sha(blob), "bytes": len(blob),
+                       "git_blob": git("rev-parse", commit + ":" + path).decode().strip()}
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as archive:
+        for path, payload in sorted(payloads.items()):
+            member = tarfile.TarInfo(path)
+            member.size, member.mode, member.mtime = len(payload), 0o644, 0
+            archive.addfile(member, io.BytesIO(payload))
+    data = gzip.compress(buffer.getvalue(), mtime=0)
+    backend = {}
+    for path in git("ls-tree", "-r", "--name-only", base, "--", "jtt808_server").decode().splitlines():
+        if path.endswith(".py"):
+            blob = git("show", base + ":" + path)
+            if path not in SIGNAL_FILES:
+                assert blob == git("show", commit + ":" + path)
+            backend[path] = sha(blob.replace(b"\r\n", b"\n"))
+    served, derivations = {}, {}
+    for path in sorted(set(settings.SERVED) | NEW_FILES):
+        blob = payloads[path] if path in payloads else inherited_asset(previous_spec, path)
+        served[path] = {"sha256": sha(blob), "bytes": len(blob)}
+        if path in NAV_FILES:
+            source = git("show", commit + ":" + path)
+            parent = git("show", feature_base + ":" + path)
+            assert source == parent
+            derivations[path] = {"operation": "preserve-existing-can-navigation",
+                                 "baseline_sha256": sha(blob), "feature_base_sha256": sha(parent),
+                                 "source_sha256": sha(source)}
+    spec = {"commit": commit, "baseline_commit": base, "feature_base": feature_base,
+            "release_profile": SIGNALS_PROFILE, "derivations": derivations,
+            "files": files, "runtime_changed_files": SIGNAL_FILES,
+            "baseline_backend_sha256_lf": backend, "served_files": served,
+            "archive_bytes": len(data), "archive_sha256": sha(data), **settings.admission(config)}
+    runtime().admitted_spec(spec, can_profile=True)
+    return spec, data, payloads
 
 
 def build(commit, base, feature_base, config, *, require_readback=True):

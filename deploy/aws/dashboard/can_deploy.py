@@ -24,25 +24,35 @@ def artifact_root(commit):
     return settings.STATE / ("can-" + commit)
 
 
-def can_browser(assets, commit):
-    for path in ("tests/test_can_dashboard.py", "tests/can_dashboard_browser.js",
-                 "jtt808_server/protocol.py", "jtt808_server/dashboard.py"):
+def can_browser(assets, commit, *, signals=False):
+    paths = ["tests/test_can_dashboard.py", "tests/can_dashboard_browser.js",
+             "jtt808_server/protocol.py", "jtt808_server/dashboard.py"]
+    cases = ["tests.test_can_dashboard.CANBrowserTests"]
+    if signals:
+        paths.extend(["jtt808_server/can_signals.py", "tests/test_can_signal_dashboard.py",
+                      "tests/test_can_signals.py", "tests/test_can_protocol.py",
+                      "tests/test_dashboard.py", "tests/test_dashboard_viewport_browser.py",
+                      "tests/can_signals_browser.js", "tests/dashboard_cdp_support.js"])
+        cases.append("tests.test_can_signal_dashboard.CANSignalBrowserTests")
+    for path in paths:
         assert (settings.REPO / path).read_bytes().replace(b"\r\n", b"\n") == git_blob(commit, path)
     script = (
         "from pathlib import Path; from unittest.mock import patch; import unittest; "
         "from jtt808_server import dashboard\n"
         "with patch.object(dashboard,'ASSET_DIRECTORY',Path(" + repr(str(assets)) + ")):\n"
         " result=unittest.TextTestRunner(verbosity=1).run("
-        "unittest.defaultTestLoader.loadTestsFromName('tests.test_can_dashboard.CANBrowserTests'))\n"
-        " assert result.wasSuccessful() and result.testsRun==1 and not result.skipped\n"
+        "unittest.defaultTestLoader.loadTestsFromNames(" + repr(cases) + "))\n"
+        " assert result.wasSuccessful() and result.testsRun==" + str(len(cases)) + " and not result.skipped\n"
     )
     deploy.command(["python", "-c", script], timeout=120)
-    return {"actual_can_browser": True, "synthetic_only": True}
+    return {"actual_can_browser": True, "numeric_signal_browser": signals, "synthetic_only": True}
 
 
-def prepare(commit, base, feature_base, *, published=True):
-    spec, archive, payloads = profile.build(commit, base, feature_base, deploy.CONFIG,
-                                           require_readback=published)
+def prepare(commit, base, feature_base, *, published=True, previous_spec=None):
+    builder = profile.build_signals if previous_spec else profile.build
+    extra = {"previous_spec": previous_spec} if previous_spec else {}
+    spec, archive, payloads = builder(commit, base, feature_base, deploy.CONFIG,
+                                      require_readback=published, **extra)
     root = artifact_root(commit)
     assert not root.exists(), "CAN preparation is immutable; inspect previous attempt"
     root.mkdir()
@@ -51,31 +61,41 @@ def prepare(commit, base, feature_base, *, published=True):
     tests.mkdir()
     helpers.mkdir()
     for path in spec["served_files"]:
-        (assets / Path(path).name).write_bytes(payloads[path] if path in payloads else git_blob(base, path))
-    paths = deploy.command(["git", "ls-tree", "-r", "--name-only", base, "--", "tests"]).decode().splitlines()
+        blob = payloads[path] if path in payloads else (
+            profile.inherited_asset(previous_spec, path) if previous_spec else git_blob(base, path))
+        (assets / Path(path).name).write_bytes(blob)
+    map_base = previous_spec["baseline_commit"] if previous_spec else base
+    paths = deploy.command(["git", "ls-tree", "-r", "--name-only", map_base, "--", "tests"]).decode().splitlines()
     for path in paths:
         if path.endswith(".js"):
             target = tests / Path(path).relative_to("tests")
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(git_blob(base, path))
+            target.write_bytes(git_blob(map_base, path))
     for name in ("remote_release.py", "can_release.py"):
         (helpers / name).write_bytes(git_blob(commit, "deploy/aws/dashboard/" + name))
     started = time.monotonic()
-    evidence = {"location": deploy.run_browser(tests, assets, 120), "can": can_browser(assets, commit)}
+    evidence = {"location": deploy.run_browser(tests, assets, 120),
+                "can": can_browser(assets, commit, signals=previous_spec is not None)}
     evidence["browser_seconds"] = time.monotonic() - started
     assert evidence["browser_seconds"] < 60, "Browser verification exceeds CAN rollback budget"
     (root / "payload.tar.gz").write_bytes(archive)
     (root / "spec.json").write_text(json.dumps(spec, indent=2), encoding="utf-8")
+    if previous_spec:
+        (root / "previous-can-spec.json").write_text(json.dumps(previous_spec, indent=2), encoding="utf-8")
     evidence["files"] = {path.relative_to(root).as_posix(): profile.sha(path.read_bytes())
                          for path in root.rglob("*") if path.is_file()}
     (root / "preparation.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
     print(json.dumps({"kind": "can_prepared", "commit": commit, "artifact_directory": str(root),
-                      "browser_seconds": evidence["browser_seconds"], "runtime_files": profile.FILES}), flush=True)
+                      "browser_seconds": evidence["browser_seconds"], "runtime_files": spec["runtime_changed_files"]}), flush=True)
 
 
-def validate_prepared(commit, base, feature_base):
+def validate_prepared(commit, base, feature_base, *, previous_spec=None):
     root = artifact_root(commit)
-    spec, archive, _ = profile.build(commit, base, feature_base, deploy.CONFIG)
+    builder = profile.build_signals if previous_spec else profile.build
+    extra = {"previous_spec": previous_spec} if previous_spec else {}
+    spec, archive, _ = builder(commit, base, feature_base, deploy.CONFIG, **extra)
+    if previous_spec:
+        assert json.loads((root / "previous-can-spec.json").read_text()) == previous_spec
     assert json.loads((root / "spec.json").read_text()) == spec
     assert (root / "payload.tar.gz").read_bytes() == archive, "Prepared archive differs from frozen source"
     evidence = json.loads((root / "preparation.json").read_text())
@@ -85,6 +105,8 @@ def validate_prepared(commit, base, feature_base):
     for path, expected in evidence["files"].items():
         assert profile.sha((root / path).read_bytes()) == expected
     assert evidence["can"]["actual_can_browser"] and evidence["location"]["browser_errors"] == 0
+    if previous_spec:
+        assert evidence["can"]["numeric_signal_browser"]
     return root, spec
 
 
@@ -103,14 +125,15 @@ def served_check(root, spec, previous, deadline):
         (folder / name).write_bytes(blob)
     result = {"kind": "can_served_browser_verified",
               "location": deploy.run_browser(root / "base-tests", folder, 90),
-              "can": can_browser(folder, spec["commit"]), "live_payload_exported": False}
+              "can": can_browser(folder, spec["commit"], signals=spec["release_profile"] == profile.SIGNALS_PROFILE),
+              "live_payload_exported": False}
     (guard.ROOT / "served-browser.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps({"kind": result["kind"], "location_browser_errors": result["location"]["browser_errors"],
                       "actual_can_browser": True, "live_payload_exported": False}), flush=True)
 
 
-def execute(commit, base, feature_base, watchdog_run):
-    root, spec = validate_prepared(commit, base, feature_base)
+def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None):
+    root, spec = validate_prepared(commit, base, feature_base, previous_spec=previous_spec)
     deploy.trust_files()
     assert guard.NETWORK and guard.MUTATIONS
     assert deploy.command(["gh", "api", "repos/" + settings.REPOSITORY + "/git/ref/heads/main",
@@ -184,6 +207,8 @@ def main():
     parser.add_argument("--prepare", action="store_true")
     parser.add_argument("--local-only-prepare", action="store_true")
     parser.add_argument("--watchdog-run")
+    parser.add_argument("--previous-can-spec", type=Path,
+                        help="Explicit numeric-readings profile; requires the initial CAN predecessor spec")
     settings.arguments(parser, network=True, mutation=True, window=True)
     args = parser.parse_args()
     if not args.prepare:
@@ -193,10 +218,12 @@ def main():
     deploy.configure(settings.load(args.settings), args.window,
                      network=args.allow_network, mutations=args.authorize_change)
     deploy.SSH += ["-o", "HostKeyAlgorithms=ssh-ed25519"]
+    previous_spec = json.loads(args.previous_can_spec.read_text()) if args.previous_can_spec else None
     if args.prepare:
-        prepare(args.commit, args.base, args.feature_base, published=not args.local_only_prepare)
+        prepare(args.commit, args.base, args.feature_base, published=not args.local_only_prepare,
+                previous_spec=previous_spec)
     else:
-        execute(args.commit, args.base, args.feature_base, args.watchdog_run)
+        execute(args.commit, args.base, args.feature_base, args.watchdog_run, previous_spec=previous_spec)
 
 
 if __name__ == "__main__":

@@ -37,6 +37,16 @@
     </section>
     <p id="can-last-received" class="can-muted">No receipt snapshot yet.</p>
     <p id="can-scope" class="can-muted">Displayed server receipt times use IST (UTC+05:30).</p>
+    <section class="can-signal-panel" aria-labelledby="can-signals-title">
+      <div class="panel-heading"><div><p class="overline">PARSED READINGS / STANDARD J1939</p><h2 id="can-signals-title">Vehicle signals</h2></div>
+        <label>Reading selection<select id="can-reading-scope"><option value="page">Latest per bus in this page</option><option value="selected">Selected upload only</option></select></label>
+      </div>
+      <p class="can-signal-caveat">These are standard signal interpretations, not vehicle/vendor-verified mappings. RPM does not establish which engine or electric motor is measured. Unmapped bytes are never guessed as SOC or temperature.</p>
+      <p id="can-signals-scope" class="can-muted"></p>
+      <div id="can-signals"><p class="can-empty">Waiting for parsed readings...</p></div>
+    </section>
+    <details class="can-raw-details" id="can-raw-details">
+      <summary>Raw CAN inspection and upload history</summary>
     <div class="can-layout">
       <section class="fleet-panel" aria-labelledby="can-uploads-title">
         <div class="panel-heading"><div><p class="overline">LATEST FIRST / BOUNDED PAGES</p><h2 id="can-uploads-title">Upload arrivals</h2></div></div>
@@ -56,6 +66,7 @@
             <tbody id="can-records"></tbody>
           </table>
         </div>
+        </details>
         <p id="can-record-empty" class="can-empty">No upload selected.</p>
         <div class="can-interpretation">
           <strong>Interpretation boundaries</strong>

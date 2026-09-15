@@ -1,5 +1,11 @@
 # CAN uploads and the read-only CAN page
 
+**Parsed-values update:** the dashboard now requests the opt-in, read-only
+[numeric interpretation](parsed-can-signals.md) for five sourced standard
+signals. The original parser/default-API boundary documented below remains
+unchanged. SOC and proprietary fields are not guessed. Consult the active
+handoff for deployment status; publication alone is not a rollout.
+
 **Delivery status:** source `77ff6454175e1daee90ef596663ce9583f23ce6d` was
 published and deployment finalized on 14 September 2026 at 21:41:57 IST.
 The [active CAN handoff](handoff.md#active-can-release) records the exact
@@ -91,6 +97,11 @@ wiring, installed firmware identity or an OEM/DBC mapping.
 
 ## J1939 candidates, not a vendor DBC
 
+This section records the original **wire-parser and default-API** behavior.
+The separate `signals=1` interpretation layer is documented in
+[Parsed CAN readings](parsed-can-signals.md), including later recovered
+FMS definitions and the conservative exceptional-value policy.
+
 J1939 is a heavy-vehicle convention layered over CAN. A **PGN** (Parameter
 Group Number) identifies a message group; an **SPN** (Suspect Parameter
 Number) identifies a signal such as an engine-speed value within that group.
@@ -172,6 +183,10 @@ definitions were established in the bounded search. Unknown values remain
 unknown rather than inferred from a similar product or identifier.
 
 ## Operator page
+
+The values-first panel is described in the
+[parsed-readings operator contract](parsed-can-signals.md#api-and-operator-behavior).
+The raw inspector and upload history below it are collapsible.
 
 Open **CAN data** from the dashboard navigation, or use `/can`. The page
 and `/can.html` are read-only and share the existing authenticated reverse

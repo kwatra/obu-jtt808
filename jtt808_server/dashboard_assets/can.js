@@ -33,6 +33,7 @@ class CANConsole {
       this.before = this.snapshot.pagination.next_before_id;
       this.bounds = this.snapshot.filters;
       this.selected = null;
+      canElement("can-reading-scope").value = "page";
       this.generation += 1;
       this.request();
     });
@@ -40,8 +41,10 @@ class CANConsole {
       if (canElement("can-auto").checked) this.latest();
     });
     canElement("can-id-filter").addEventListener("input", () => this.records());
+    canElement("can-reading-scope").addEventListener("change", () => this.signals());
     this.timer = setInterval(() => {
       if (canElement("can-auto").checked && !document.hidden && this.before === null) this.request();
+      else if (!document.hidden && this.snapshot) this.signals();
     }, 10000);
     this.request();
   }
@@ -50,12 +53,14 @@ class CANConsole {
     this.before = null;
     this.bounds = null;
     this.selected = null;
+    canElement("can-reading-scope").value = "page";
     this.generation += 1;
     this.request();
   }
 
   parameters() {
     const query = new URLSearchParams();
+    query.set("signals", "1");
     const terminal = canElement("can-terminal").value;
     if (terminal) query.set("terminal_id", terminal);
     query.set("outcome", canElement("can-outcome").value);
@@ -81,6 +86,19 @@ class CANConsole {
       && payload.uploads.every(upload => Number.isSafeInteger(upload.raw_frame_id)
         && Number.isFinite(Date.parse(upload.received_at))
         && typeof upload.accepted === "boolean"
+        && Array.isArray(upload.readings) && upload.readings.length <= 1008
+        && upload.readings.every(reading => typeof reading.name === "string" && typeof reading.unit === "string"
+          && typeof reading.category === "string" && typeof reading.reference === "string"
+          && Number.isSafeInteger(reading.spn) && Number.isSafeInteger(reading.pgn)
+          && Number.isSafeInteger(reading.source_address) && reading.source_address >= 0 && reading.source_address <= 255
+          && (reading.destination_address === null || (Number.isSafeInteger(reading.destination_address)
+            && reading.destination_address >= 0 && reading.destination_address <= 255))
+          && reading.vehicle_mapping_verified === false
+          && Number.isSafeInteger(reading.record_index) && reading.record_index >= 0 && reading.record_index < 84
+          && [0, 1].includes(reading.channel) && /^[0-9A-F]{8}$/.test(reading.can_id_hex)
+          && Number.isSafeInteger(reading.precision) && reading.precision >= 0 && reading.precision <= 9
+          && ["valid", "not_available", "error", "reserved"].includes(reading.status)
+          && (reading.status === "valid" ? Number.isFinite(reading.value) : reading.value === null))
         && (upload.decoded === null || (upload.decoded && Array.isArray(upload.decoded.items)
           && upload.decoded.items.length <= 84 && /^[0-9A-F]{10}$/.test(upload.decoded.receive_time_raw_hex)
           && upload.decoded.items.every(item => /^[0-9A-F]{8}$/.test(item.can_id_hex)
@@ -114,6 +132,7 @@ class CANConsole {
         ? "CAN request timed out after 15 seconds." : error.message)
         + (this.snapshot ? " The previous snapshot is stale; it has not been replaced." : " No CAN snapshot is available.");
       canElement("can-sync").textContent = "Update failed";
+      this.signals();
     } finally {
       clearTimeout(timeout);
       this.busy = false;
@@ -173,13 +192,92 @@ class CANConsole {
         this.selected = upload.raw_frame_id;
         canElement("can-auto").checked = false;
         for (const option of list.querySelectorAll("button")) option.setAttribute("aria-pressed", String(option === button));
+        canElement("can-reading-scope").value = "selected";
+        this.signals();
         this.records();
       });
       list.append(button);
     }
     if (!data.uploads.length) list.append(canNode("p", "No CAN uploads match this selection.", "can-empty"));
     canElement("can-page").textContent = `${data.uploads.length} arrivals${this.before === null ? " / latest" : " / older"}`;
+    this.signals();
     this.records();
+  }
+
+  signals() {
+    const container = canElement("can-signals");
+    container.replaceChildren();
+    if (!this.snapshot) {
+      container.append(canNode("p", "No parsed snapshot is available.", "can-empty"));
+      return;
+    }
+    const selected = canElement("can-reading-scope").value === "selected";
+    const uploads = selected ? this.snapshot.uploads.filter(item => item.raw_frame_id === this.selected) : this.snapshot.uploads;
+    canElement("can-signals-scope").textContent = selected
+      ? "Selected upload only. Receipt times are not individual CAN sample times."
+      : `${this.before === null ? "Latest loaded page" : "Older page / not live"}: ${uploads.length} uploads. `
+        + "Last wire occurrence in the newest loaded upload for each bus, channel, source and SPN. Older readings are not carried forward across pages.";
+    const buses = new Map();
+    for (const upload of uploads) {
+      if (!buses.has(upload.terminal_id)) buses.set(upload.terminal_id, new Map());
+      if (!upload.decoded || !upload.decoded.item_count) continue;
+      const bus = buses.get(upload.terminal_id);
+      for (const reading of [...upload.readings].reverse()) {
+        const key = [reading.channel, reading.source_address, reading.destination_address, reading.pgn, reading.spn].join(":");
+        if (!bus.has(key)) bus.set(key, {reading, upload});
+      }
+    }
+    for (const [terminal, readings] of buses) {
+      const section = canNode("section", "", "can-signal-bus");
+      section.dataset.terminal = terminal;
+      section.append(canNode("h3", this.bus(terminal)));
+      const grid = canNode("div", "", "can-signal-grid");
+      const categories = new Set();
+      const observations = [...readings.values()].sort((a, b) => a.reading.category.localeCompare(b.reading.category)
+        || a.reading.spn - b.reading.spn || a.reading.channel - b.reading.channel
+        || a.reading.source_address - b.reading.source_address);
+      for (const {reading, upload} of observations) {
+        categories.add(reading.category);
+        const card = canNode("article", "", "can-signal-card");
+        card.dataset.spn = String(reading.spn);
+        card.dataset.canId = reading.can_id_hex;
+        card.dataset.channel = String(reading.channel);
+        card.dataset.rawId = String(upload.raw_frame_id);
+        card.dataset.status = reading.status;
+        const age = (Date.now() - Date.parse(upload.received_at)) / 1000;
+        const stale = this.failed || age > 300 || age < -60;
+        card.classList.toggle("stale", stale);
+        card.classList.toggle("unavailable", reading.status !== "valid");
+        card.append(canNode("span", reading.name, "can-signal-name"));
+        const statuses = {not_available: "Not available", error: "Error indication", reserved: "Outside supported numeric range"};
+        const value = canNode("span", reading.status === "valid"
+          ? new Intl.NumberFormat("en-GB", {maximumFractionDigits: reading.precision}).format(reading.value)
+          : statuses[reading.status], "can-signal-value");
+        if (reading.status === "valid") value.append(canNode("small", reading.unit));
+        card.append(value);
+        if (stale) card.append(canNode("span", this.failed ? "STALE / update failed"
+          : age < -60 ? "CHECK RECEIPT CLOCK" : "STALE / older than 5 minutes", "can-signal-status"));
+        if (!upload.accepted) card.append(canNode("span", "RETAINED / REJECTED ON RECEIPT", "can-signal-status"));
+        card.append(canNode("span", "Received " + canTime(upload.received_at), "micro"),
+          canNode("span", `CAN${reading.channel + 1} / source 0x${reading.source_address.toString(16).toUpperCase().padStart(2, "0")}`
+            + ` / SPN ${reading.spn} / 0x${reading.can_id_hex}`, "micro"),
+          canNode("span", `Arrival #${upload.raw_frame_id} / record ${reading.record_index + 1}`, "micro"));
+        card.title = reading.reference + " / vehicle mapping not verified";
+        grid.append(card);
+      }
+      for (const [category, name] of [["soc", "Battery state of charge (SOC)"], ["rpm", "RPM"], ["temperature", "Temperature"]]) {
+        if (categories.has(category)) continue;
+        const card = canNode("article", "", "can-signal-card unavailable");
+        card.dataset.category = category;
+        card.append(canNode("span", name, "can-signal-name"),
+          canNode("span", "Not decoded", "can-signal-value"),
+          canNode("span", "No supported standard signal in these uploads. A vehicle-specific CAN dictionary is needed for unmapped messages.", "micro"));
+        grid.append(card);
+      }
+      section.append(grid);
+      container.append(section);
+    }
+    if (!buses.size) container.append(canNode("p", "No CAN uploads in this reading selection.", "can-empty"));
   }
 
   records() {
@@ -227,7 +325,7 @@ class CANConsole {
           + (item.j1939.destination_address === null ? " / broadcast group" : ` / destination 0x${item.j1939.destination_address.toString(16).toUpperCase().padStart(2, "0")}`)
           + ` / priority ${item.j1939.priority}`));
         if (item.j1939.name && !item.j1939.signals.length) {
-          interpretation.append(canNode("small", "Numeric signal decoding not enabled"));
+          interpretation.append(canNode("small", "Numeric signal decoding not enabled in this raw metadata table; see parsed readings above"));
         }
         for (const signal of item.j1939.signals || []) {
           interpretation.append(canNode("small", `${signal.name}: ${signal.value === null ? signal.status : signal.value + " " + signal.unit} (candidate)`));
