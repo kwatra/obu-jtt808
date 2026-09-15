@@ -1,10 +1,12 @@
 # CAN uploads and the read-only CAN page
 
-**Parsed-values update:** the dashboard now requests the opt-in, read-only
+**Parsed-values source update:** the published dashboard source requests the opt-in, read-only
 [numeric interpretation](parsed-can-signals.md) for five sourced standard
 signals. The original parser/default-API boundary documented below remains
 unchanged. SOC and proprietary fields are not guessed. Consult the active
 handoff for deployment status; publication alone is not a rollout.
+The 15 September numerical rollout stopped in preflight before activation,
+so that source update is **not yet the running dashboard**.
 
 **Delivery status:** source `77ff6454175e1daee90ef596663ce9583f23ce6d` was
 published and deployment finalized on 14 September 2026 at 21:41:57 IST.

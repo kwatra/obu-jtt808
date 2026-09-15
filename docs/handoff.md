@@ -11,6 +11,19 @@ document sequence before changing or deploying anything.
 
 ### Active CAN release
 
+**Pending numerical-readings update, 15 September 2026:** the implementation
+is published as
+[`fd0e559fd7fbf44e181a3ca890350fd1653a3dc0`](https://github.com/kwatra/obu-jtt808/commit/fd0e559fd7fbf44e181a3ca890350fd1653a3dc0),
+but **was not activated**. At 07:13:26 IST, deployment preflight found no
+approved identity with accepted traffic in the preceding 180 seconds.
+The active source/manifest below were read back unchanged; no application
+restart was attempted. The exact firewall was restored and the independent
+SSH watchdog retired. The cause of missing recent accepted traffic was not
+established. See the
+[stopped preflight record](#numeric-can-preflight-stopped-15-september-2026).
+Do not treat the numerical source on `main` as the running version, bypass the
+fresh-traffic guard, or infer that the physical buses are offline.
+
 **Finalized on 14 September 2026 at 21:41:57 IST / 16:11:57 UTC.**
 This is the current application release record; the September 6 activity
 deployment descriptions below are retained component/history evidence, not
@@ -312,6 +325,66 @@ Statements such as "current", "latest" and "now" below apply only to the date
 and source recorded in that entry. For the current release and behavior use
 [Current state](#current-state) above. Original observations, hashes, failed
 attempts and limitations are retained rather than rewritten as later evidence.
+
+## Numeric CAN preflight stopped, 15 September 2026
+
+The operator requested numerical CAN readings, deployment and GitHub
+publication, then resumed the work on 15 September. Source
+`fd0e559fd7fbf44e181a3ca890350fd1653a3dc0` adds opt-in read-only interpretation
+for SPNs190/183/184/84/110 (RPM, fuel rate, instantaneous fuel economy,
+wheel-based speed and engine coolant temperature), plus a values-first page.
+The [signal guide](parsed-can-signals.md) distinguishes sourced definitions
+from unverified vehicle applicability; SOC, battery temperature and proprietary
+`FF41` fields remain unmapped.
+
+All 15 implementation/test/tool/doc files were pushed to `main` and read back
+byte-for-byte. The verifier covered the complete previous-runtime-source
+`77ff6454175e1daee90ef596663ce9583f23ce6d` to new-main range (16 paths, including
+the intervening handoff documentation). The unchanged default API/wire parser
+and existing test assertions were preserved.
+
+Local validation:
+
+- `python -m unittest discover -s tests -v`: 201 tests in 88.306 seconds,
+  200 passed and one expected optional historical-capture skip.
+- After the final missing-profile verification guard was added,
+  `python -m unittest tests.test_can_signal_deployment tests.test_can_deployment tests.test_dashboard_deployment tests.test_dashboard_deployment_guards -q`:
+  42 passed, including the added guard.
+- `node tools\check_doc_links.js`, JavaScript syntax, Python helper compilation,
+  PowerShell parser validation, `bash -n` for the existing installer, and
+  `git diff --check` passed.
+- Frozen `can-signals-v1` preparation passed the inherited location browser
+  and both CAN browser suites in 20.5 seconds. Synthetic checks include actual
+  numeric cards, zero/sentinel handling, sources, stale views and paging.
+
+Fresh AWS capture confirmed account `048364544825`, Region `ap-south-1`,
+instance `obu-jtt808-pilot`, static IP `13.234.212.151`, and the same seven
+TCP6807 sources. Only controller `49.207.218.92/32` was temporarily added to
+TCP22. Window `5d15b1db83ba44d38628b7fdd6ca8b89` used independent watchdog
+`6521b2f562014b919e6fc28b70352d56`.
+
+At **01:43:26 UTC / 07:13:26 IST**, the VM reported the expected active
+`live-77ff6454175e1daee90ef596663ce9583f23ce6d-20260914T160746Z` release and
+manifest `8a6fae9e834ca9c1c35fab9c82390f14870589eae3a7da7d8e1a20d64201dbe9`.
+Preflight then rejected the operation with
+`No currently active approved registry identity`. It stopped before backup,
+candidate creation or activation. No service restart, registry update,
+database migration, ingest change or physical-device action was attempted.
+
+The controller restored and verified the complete baseline firewall, including
+the unchanged seven-source bus whitelist. Ports 22/80/9108/9110 were closed
+from the controller; HTTPS remained TLS-verified and returned 401 without
+authentication. The watchdog acknowledged retirement and exited successfully.
+No rollback timer needed arming because activation never began.
+
+This is **not a successful deployment** or proof that no packets of any kind
+were arriving: the failed condition was the absence of recent accepted
+traffic from an approved identity. A quiet-period exception was requested
+while the operator was unavailable; no exception was applied and no guard
+was weakened. Resume only after fresh approved CAN/location traffic is
+established, or an explicitly approved, separately reviewed quiet-period
+procedure. Re-read target/manifest/firewall and current `main`; do not reuse
+the consumed window or assume a docs-only successor is the frozen runtime pin.
 
 ## Custom report-window slider checkpoint, 6 September 2026
 

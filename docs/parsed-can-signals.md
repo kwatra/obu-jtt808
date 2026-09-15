@@ -1,5 +1,11 @@
 # Parsed CAN readings
 
+**Publication is not deployment:** source `fd0e559fd7fbf44e181a3ca890350fd1653a3dc0`
+is published, but the 15 September rollout stopped before activation because
+no approved identity had recent accepted traffic. See the
+[current handoff](handoff.md#active-can-release) before expecting these
+capabilities from the live endpoint.
+
 The `/can` page requests `GET /api/can?signals=1` and shows numerical readings
 before its collapsible raw inspector. This is **read-only interpretation**:
 the wire parser, stored batches, acceptance decisions, raw bytes and ACK path
