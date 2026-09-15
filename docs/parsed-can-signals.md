@@ -1,5 +1,136 @@
 # Parsed CAN readings
 
+## Complete retained-data coverage audit, 15 September 2026
+
+**The three displayed signal types are decoder coverage, not the complete set
+of information received.** At 18:23:25 IST the complete retained `0x0705`
+inventory contained **2,033 uploads and 79,625 CAN records**, across four
+terminals, 59 distinct identifiers and 54 outer identifier-derived PGNs.
+There were 168 accepted uploads and 1,865 historical rejections. Every
+retained envelope/body passed the bounded parser; no upload was dropped from
+this audit. All 79,625 records retained the standard/extended metadata conflict.
+
+Only **3,951 records (4.962%)** matched the currently enabled numeric groups.
+The other **75,674 records (95.038%)** were retained but not mapped to
+measurements. No direct `FEEE` coolant, `FEF1` wheel-speed or `FCB7` hybrid
+battery-status group occurred anywhere in this complete retained inventory.
+This is absence of those specific encodings, **not proof that temperature,
+speed or SOC is absent from all proprietary/transported payloads**.
+
+| Outer PGN group | Records | Coverage / evidence boundary |
+|---|---:|---|
+| `F004` | 1,920 | Current SPN190 interpretation; all payloads identical, always 0.125 rpm |
+| `FEF2` | 2,031 | Current SPNs183/184 interpretations; 794 distinct payloads |
+| `F001` | 1,927 | Public J1939 name: EBC1; additional braking fields not decoded |
+| `F021` | 2,025 | Public J1939 name: Engine Speed Sensor Information 1; no verified field mapping here |
+| `F105` | 2,027 | Public J1939 name: Hydraulic Pressure Displacement; applicability unverified |
+| `F20E` | 2,033 | Public J1939 name: Motor/Generator 6 Inverter Control; a control label, not measured SOC |
+| `F601`, `F603`, `F609` | 1,730 / 1,956 / 1,729 | No verified meanings recovered |
+| `FDD1` | 673 | FMS identification/capabilities candidate, not the standard SOC group |
+| `EB00`, `EC00` | 75 / 150 | Transport data/control candidates; see embedded-message audit below |
+| `EF00` and eight observed `FFxx` groups | 24,208 | J1939 proprietary A/B ranges; requires matching dictionary |
+| Other 33 outer groups | 37,141 | Unmapped; identifier matches cannot distinguish competing protocols |
+
+Name-only references, accessed 15 September 2026:
+[F001](https://www.isobus.net/isobus/pGNAndSPN/2307?type=PGN),
+[F021](https://www.isobus.net/isobus/pGNAndSPN/2552?type=PGN),
+[F105](https://www.isobus.net/isobus/pGNAndSPN/3453?type=PGN),
+[F20E](https://www.isobus.net/isobus/pGNAndSPN/5060?type=PGN).
+These mutable dictionary entries are not executable SPN specifications or
+proof that this device uses the named protocol.
+
+The complete outer-PGN set, hexadecimal, was:
+
+```text
+00100 00200 00500 00900 00A00 01000 01200 01300 01A00 02600 02700
+03F00 08100 08200 08300 08400 08500 08600 08700 08800 08900 09100
+09200 09300 09400 09500 0BF00 0C300 0C400 0E100 0E200 0E300 0E400
+0EB00 0EC00 0EF00 0F001 0F004 0F021 0F105 0F20E 0F601 0F603 0F609
+0FDD1 0FEF2 0FF12 0FF31 0FF41 0FF51 0FF52 0FF81 0FFE0 0FFE1
+```
+
+### Existing displayed values are not validated measurements
+
+All 1,920 EEC1-candidate records across the four buses had the same eight-byte
+payload and the same 0.125 rpm interpretation. Fuel-economy interpretations
+were constant per terminal at 0.01171875 or 0.013671875 km/L. Fuel-rate
+interpretations ranged from 530.85-539.95, 720.8-733.75 or 2658.75-2670.45 L/h
+on three terminals; all 153 fuel-rate fields on the fourth were outside the
+supported raw range and therefore null.
+
+**Inference:** these atypical values and constant RPM strongly justify
+questioning the automatic J1939 interpretation. They do not establish an
+alternative byte order, physical signal or vendor mapping. Neither reasonable
+looking scaling nor a matching identifier would validate those meanings.
+The audit deliberately does not relabel any bytes as SOC, voltage or temperature.
+
+### Embedded charging-status candidate
+
+A second complete read-only inspection at **18:35:53 IST**, at the same
+raw-arrival fence, examined all 225 transport records:
+
+- 75 TP.CM-like `10` controls advertise **application PGN `001100`, nine
+  bytes in two data packets**.
+- Reverse-direction controls comprise 19 `11` and 56 `13` controls for the
+  same application PGN.
+- The 75 TP.DT-like records contain eight sequence-1 and 67 sequence-2
+  fragments. They occur in 75 uploads: **every upload has only one data
+  fragment and two control records**, not both advertised data fragments.
+- These records occur on two terminals (12 and 63 uploads), with endpoint
+  pairs `F4 > 56` and `56 > F4`. No endpoint role was vendor-verified.
+
+The TP.CM application-PGN extraction is bytes 6-8, one-based, little-endian.
+The RTS/BAM interpretation reads length from bytes 2-3 and packet count from
+byte 4; TP.DT byte 1 is its sequence number and bytes 2-8 are transported
+content. Executable corroboration:
+[TP.CM, lines 10-45](https://github.com/DanielMartensson/Open-SAE-J1939/blob/4360e08b247c72d455b12955aea47b7b314356cc/Src/SAE_J1939/SAE_J1939-21_Transport_Layer/Transport_Protocol_Connection_Management.c#L10-L45)
+and [TP.DT, lines 15-49](https://github.com/DanielMartensson/Open-SAE-J1939/blob/4360e08b247c72d455b12955aea47b7b314356cc/Src/SAE_J1939/SAE_J1939-21_Transport_Layer/Transport_Protocol_Data_Transfer.c#L15-L49).
+These references are not the server's current reassembly implementation:
+the server does not reassemble these CAN transport exchanges.
+
+**An overlooked protocol alternative:** public GB/T 27930-2015 charging
+implementations map `1100` to BCS battery charging status, with related
+`1000` charging demand, `1200` charger status and `1300` battery status.
+Those related outer identifiers are present too. Source:
+[decoder identity/description](https://github.com/LeChaEgg/CAN_27930_Decode/blob/3d3f1d3a317f69dd567848339e9cd01c9cb46102/README.md#L1-L3),
+[BCS identifier match](https://github.com/LeChaEgg/CAN_27930_Decode/blob/3d3f1d3a317f69dd567848339e9cd01c9cb46102/GB27930_Decode_V230215.py#L134-L137),
+and [charging field declarations](https://github.com/paradiso989/C-Code-for-GB-T27930-2015-Protocol/blob/dd38be166195cf8aaca10ba8bd99c1f7a716bb54/GB_Charge_Protocol/GB_ApplicationLayer/ApplicationLayer.h#L209-L265).
+These are third-party implementations, not a verified normative publication
+or the installed device's specification.
+
+This establishes **advertised embedded PGN 1100**, beyond the 54 outer groups.
+It does not establish a complete reconstructed BCS measurement or verified
+SOC. Combining sequence fragments from different uploaded snapshots would
+require proof that they belong to the same transfer; neither individual
+CAN sample timestamps nor that transfer identity is established here.
+Complete charging-message decoding and invalid/sentinel policy remain open.
+
+### Reproduction and scope
+
+Both audits ran the deployed parser/decoder at source
+`b9cb777bd516acca28b8f41e36c6de5668f9fd58`, after checking the active release
+and manifest hash. Open SQLite `mode=ro`, set `PRAGMA query_only=ON`, start
+a read transaction, record `MAX(raw_frames.id)` (**28832**), and iterate
+**all** rows with `message_id=1797 AND id<=28832` in ascending ID order.
+Revalidate each raw envelope using `parse_frame`, reject encrypted/subpackaged
+envelopes explicitly, and call `parse_can_upload`/`can_signals.readings`.
+Compare iterated count to SQL `COUNT(*)`; do not substitute an API page or
+recent-time sample. Count CAN IDs/PGNs, current decoder matches, numeric
+statuses/ranges and payload distinctness on the VM. For transport, inspect
+only the control/length/packet/application-PGN/sequence fields above.
+
+Only metadata, aggregate counts and scalar ranges were exported; no CAN data
+bytes, auth bodies or raw captures were published. Nothing in the application,
+database, registry or device was changed. Both temporary SSH deltas were
+restored, with full baseline readback and retired restoration watchdogs.
+
+The same raw-frame inventory also contains **206 rejected `0x0B04` messages**,
+whose meaning is unverified and which are not implemented in this server.
+They were counted, not assumed to be CAN or silently included in the 79,625.
+This audit is exhaustive for retained `0x0705` records at the fence; it is
+not a claim to understand every vendor message, reconstruct missing CAN
+fragments, or validate a vehicle-specific signal dictionary.
+
 ## Historical dashboard update
 
 The 15 September debug update makes **Latest recorded readings** the default
