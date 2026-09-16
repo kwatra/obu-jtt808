@@ -111,6 +111,25 @@ Watchdog `358e3ac48f2243cbacfc9e5bd0efbcdc` retired and exited successfully.
 Use the [16 September firewall supersession](#aws-and-firewall-baseline),
 never the older source list, for the next fresh review.
 
+### Source-IP rotation tooling
+
+The [one-command rotation guide](source-ip-automation.md) documents the default
+five-minute discovery window, authenticated source admission, configurable
+five-day stale-firewall pruning, independent VM cleanup lease and recovery.
+The first supervised automated run's evidence is in the
+[16 September rotation archive](#automated-source-ip-rotation-16-september-2026).
+Private settings, SSH trust/key paths, live registry contents, signed requests
+and generated run evidence remain excluded from Git. A newer application
+deployment requires freshly reviewed release/source/manifest pins before
+another rotation; publishing the tooling does not deploy or authorize one.
+
+After integration with the finalized CAN handoff, local
+`python -m unittest discover -s tests -v` ran **328 tests in 138.175 seconds:
+327 passed, one expected optional-capture skip**. The 97 focused rotation tests,
+isolated VM-package imports, Python compilation, PowerShell/Bash syntax,
+documentation links and whitespace checks passed. These are merged-source
+checks, separate from the archived supervised AWS execution.
+
 ### Inherited location behavior
 
 The operator requested ten-minute activity colors on both timelines,
@@ -360,6 +379,47 @@ Statements such as "current", "latest" and "now" below apply only to the date
 and source recorded in that entry. For the current release and behavior use
 [Current state](#current-state) above. Original observations, hashes, failed
 attempts and limitations are retained rather than rewritten as later evidence.
+
+## Automated source-IP rotation, 16 September 2026
+
+The operator authorized the default five-minute discovery window and removal of
+firewall addresses with accepted receive-time evidence strictly older than five
+days. Run `a9b47668190b4a9c9ee2721748ce76c9` opened at
+`2026-09-16T13:52:53.539355Z` (19:22:53.539 IST); the complete restricted
+firewall was read back at `13:57:55.772698Z` (19:27:55.773 IST), 2.233 seconds
+after the fixed deadline. Four existing enabled terminals qualified on new
+authenticated source addresses within the first minute. Their accepted location
+counts were 224, 284, 214 and 114: **836 total**. No eligible candidates remained
+pending at the final scan.
+
+Two positively stale firewall addresses were removed. Recent sources and one
+unknown-age source were retained; old registry CIDRs remained restrictive
+anchors. The final nine-source firewall is recorded in the
+[superseding firewall entry](#aws-and-firewall-baseline), not as a reusable
+restoration payload here. Ingest PID `165443` remained unchanged through two
+SIGHUP reloads. The on-VM report confirmed readiness, preserved schema/old rows
+and protected configuration; one non-whitelisted ingest peer was disconnected.
+No OBU, regulatory destination or application runtime was changed by rotation.
+
+Evidence was read from the root-only run directory under
+`/var/backups/obu-jtt808/source-rotation-a9b47668190b4a9c9ee2721748ce76c9/`:
+the sanitized `status.json` distinguishes admissions from accepted traffic,
+and the encrypted online backup supports the preservation checks. The local
+`final-status.json` receipt reported `firewall_closed` before SSH destruction.
+An independent AWS readback confirmed the exact whitelist and original
+SSH/HTTPS rules, with public 22/80/9108/9110 closed from the controller. A
+separate guarded inspection subsequently read phase `closed`, systemd
+`inactive` and `disabled` before the later CAN deployment. The temporary
+controller SSH watchdog was retired.
+
+Two preparation attempts stopped before public discovery because the saved
+September 6 release pin was stale. Both restored the original firewall.
+Sanitized file/function/line diagnostics located the refusal, and a guarded
+inspection verified the active `04c2bd2936454ee01173276a1f6be7e38a04b110`
+release and manifest before updating private pins. The later CAN deployment
+was coordinated to start only after rotation closure. This is a dated
+successful run, not a lossless-delivery claim or an absolute cleanup guarantee
+during VM, network or AWS outages.
 
 ## CAN time-series release, 15 September 2026
 

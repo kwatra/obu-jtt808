@@ -29,6 +29,17 @@ restores the approved restricted allow-list, preserving other approved sources.
 
 ## Quick invocation
 
+### Opt-in automated invocation
+
+The [one-command automation guide](source-ip-automation.md) adds a separately
+approved automatic path: a default five-minute window, on-VM authentication
+verification, immediate registry admission, configurable five-day stale-firewall
+pruning, and a renewable cloud-side cleanup lease. Run
+`deploy\aws\rotate-source-ips.ps1` for its read-only plan. `-Execute` approves the
+printed target and this automated admission/pruning policy for one bounded run;
+it does not authorize a recurring public listener, new identities or OBU changes.
+The manual candidate-approval procedure below remains available and unchanged.
+
 Tell Codex: **“Rotate the bus source IP.”**
 
 This means: follow this runbook using the `obu-pilot` AWS profile; read back the

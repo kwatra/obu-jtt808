@@ -169,6 +169,12 @@ that simulator; this is not evidence of an ingest failure.
 
 ## Tests
 
+For a bounded, operator-invoked source-IP rotation, see the
+[one-command discovery and five-day address expiry guide](docs/source-ip-automation.md).
+`deploy\aws\rotate-source-ips.ps1` defaults to a read-only plan; `-Execute` enables
+the reviewed five-minute window. `-WindowMinutes` and `-StaleDays` are configurable.
+This is separate from simulator provisioning and never changes an OBU destination.
+
 ```powershell
 python -m pip install -r requirements-dev.txt
 python -m unittest discover -s tests -v
