@@ -24,11 +24,35 @@
       <div class="sync-tools"><div class="sync-line"><label class="check-label"><input id="can-auto" type="checkbox" checked>Auto-update / 10s</label><button id="can-refresh" class="outline" type="button">Refresh</button></div><span id="can-sync" role="status">Waiting for the first snapshot</span></div>
     </div>
     <div id="can-error" class="notice error" role="alert" hidden></div>
-    <section class="can-filters" aria-label="CAN upload filters">
-      <label>Observed terminal<select id="can-terminal"><option value="">All observed terminals</option></select></label>
-      <label>Server receipt window<select id="can-window"><option value="0.25">Last 15 minutes</option><option value="1">Last hour</option><option value="24" selected>Last 24 hours</option><option value="168">Last 7 days</option><option value="all">All retained uploads</option></select></label>
+    <div class="operations-layout can-operations">
+    <aside class="fleet-panel" aria-labelledby="fleet-heading">
+      <div class="panel-heading"><div><p class="overline">CURRENT / ALL RETAINED TIME</p><h2 id="fleet-heading">Observed buses</h2></div></div>
+      <div class="fleet-selection"><div class="selection-actions"><button id="selection-all" type="button" class="outline compact">Select all</button><button id="selection-none" type="button" class="outline compact">Deselect all</button></div><p id="selection-summary" class="micro" role="status">Loading bus selection...</p></div>
+      <div class="sort-bar"><label>Sort<select id="fleet-sort"><option value="ping">Last contact</option><option value="bus">Bus number</option><option value="terminal">Terminal ID</option><option value="gps">GPS report time</option><option value="contact">Recent contact</option></select></label><label>Order<select id="fleet-order"><option value="desc">Descending</option><option value="asc">Ascending</option></select></label></div>
+      <div id="fleet-list" class="fleet-list" role="list" aria-label="Current reports by bus"><div class="empty">Loading retained terminal activity...</div></div>
+      <p class="panel-footnote">Checked buses appear first and filter CAN plots, readings and raw uploads. Unchecked buses remain for reselection. Numbers identify observed terminal IDs, not an approved fleet registry. Contact does not establish connection or GPS health.</p>
+    </aside>
+    <div class="can-content">
+    <form id="can-history-form" class="history-toolbar can-filters" aria-label="CAN upload filters">
+      <label>Report window<select id="can-window"><option value="active1">Last active &gt;1bus</option><option value="active2">Last active &gt;2bus</option><option value="active3" selected>Last active &gt;3bus</option><option value="0.25">Last 15 minutes</option><option value="1">Last hour</option><option value="6">Last 6 hours</option><option value="24">Last 24 hours</option><option value="168">Last 7 days</option><option value="720">Last 30 days</option><option value="all">All retained / paginated</option><option value="custom">Custom IST range</option></select></label>
       <label>Original outcome<select id="can-outcome"><option value="all">All arrivals</option><option value="accepted">Accepted</option><option value="rejected">Rejected / retained</option></select></label>
-    </section>
+      <div id="can-custom-window" class="custom-window" hidden>
+        <div class="custom-dates"><label>From / IST<input id="can-from" type="datetime-local" step="0.001"></label><label>To / IST<input id="can-to" type="datetime-local" step="0.001"></label></div>
+        <fieldset class="report-range"><legend>Custom receive-time range</legend>
+          <p class="micro">Start handle above, end handle below. Dragging edits the range; Apply loads it. Times are IST; maximum 31 days.</p>
+          <div class="report-range-track">
+            <div class="report-range-rail"><div id="can-range-fill" aria-hidden="true"></div></div>
+            <input id="can-range-start" class="report-range-start" type="range" step="1000" aria-label="Custom range start / IST / upper handle">
+            <input id="can-range-end" class="report-range-end" type="range" step="1000" aria-label="Custom range end / IST / lower handle">
+          </div>
+          <div class="report-range-bounds micro"><span id="can-range-first"></span><span id="can-range-last"></span></div>
+          <p id="can-range-status" class="micro" role="status"></p>
+        </fieldset>
+      </div>
+      <button id="can-apply-history" class="outline compact" type="submit">Apply</button>
+    </form>
+    <p id="can-activity-note" class="can-muted" role="status">Finding the latest period with at least 3 selected buses reporting movement...</p>
+    <p class="micro">Same active windows as Locations: ten-minute receive buckets with usable positioned location reports and OBU-reported speed &gt;0. &gt;Nbus means at least N selected buses, not N hours. These select a period; they do not infer movement from CAN values.</p>
     <p id="can-inventory-warning" class="can-warning" hidden>Terminal selector is limited to the first 100 observed identities.</p>
     <section class="contact-summary can-summary" aria-label="CAN upload counts in selected window">
       <div><span id="can-total" class="summary-value">--</span><span>upload arrivals<small>Not deduplicated CAN samples</small></span></div>
@@ -49,7 +73,7 @@
       <section class="can-plots-section" aria-labelledby="can-plots-title">
         <div class="panel-heading"><div><p class="overline">RECORDED RECEIPT TIME / IST</p><h2 id="can-plots-title">Signals over time</h2></div>
           <label>Plot signal<select id="can-plot-signal"><option value="">All decoded signals</option></select></label></div>
-        <p class="can-signal-caveat">Unverified J1939 interpretations, not calibrated vehicle measurements. Each plot keeps one bus, channel and CAN source separate. Gaps mean unavailable values or more than five minutes between receipts; no values are interpolated across gaps. Dashed lines indicate originally rejected uploads.</p>
+        <p class="can-signal-caveat">Unverified J1939 interpretations, not calibrated vehicle measurements. One shared plot per metric; colors identify buses. Channel/source paths remain separate. Gaps mean unavailable values or more than five minutes between receipts; no values are interpolated across gaps. Dashed lines indicate originally rejected uploads.</p>
         <p id="can-plot-status" class="can-muted" role="status">Waiting for recorded samples...</p>
         <div id="can-plots" class="can-plots"><p class="can-empty">Loading plots...</p></div>
       </section>
@@ -84,6 +108,8 @@
         </div>
         </details>
       </section>
+    </div>
+    </div>
     </div>
   </main>
 </body>

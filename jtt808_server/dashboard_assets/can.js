@@ -19,6 +19,15 @@ const canSVG = (tag, attributes, text) => {
   if (text !== undefined) node.textContent = text;
   return node;
 };
+const canInputIST = ms => new Date(ms + 330 * 60000).toISOString().slice(0, -1).replace(/\.000$/, "");
+const canParseIST = value => {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?$/.test(value || "")) return NaN;
+  const ms = Date.parse(value + "+05:30");
+  const normalized = (value.length === 16 ? value + ":00" : value)
+    .replace(/\.(\d+)$/, (_, part) => "." + part.padEnd(3, "0")).replace(/\.000$/, "");
+  return Number.isFinite(ms) && canInputIST(ms) === normalized ? ms : NaN;
+};
+const canPalette = ["#087f77", "#b8492c", "#467aab", "#8a60af", "#996515", "#c43273", "#36584a", "#5351b5"];
 
 class CANConsole {
   constructor() {
@@ -37,9 +46,43 @@ class CANConsole {
     this.plotSeries = new Map();
     this.plotPoints = 0;
     this.plotTruncated = false;
-    for (const id of ["can-terminal", "can-window", "can-outcome"]) {
-      canElement(id).addEventListener("change", () => this.latest());
+    this.selection = new Set();
+    this.noneSelected = false;
+    this.terminals = [];
+    this.observedBuses = [];
+    this.fleetCards = new Map();
+    this.window = canElement("can-window").value;
+    this.customBounds = null;
+    this.activity = null;
+    canElement("can-outcome").addEventListener("change", () => { this.clearView(); this.latest(); });
+    canElement("can-window").addEventListener("change", () => {
+      const custom = canElement("can-window").value === "custom";
+      canElement("can-custom-window").hidden = !custom;
+      if (custom) this.openRange();
+      else this.applyWindow();
+    });
+    canElement("can-history-form").addEventListener("submit", event => { event.preventDefault(); this.applyWindow(); });
+    for (const id of ["can-from", "can-to"]) canElement(id).addEventListener("input", () => this.syncRange());
+    for (const [id, field] of [["can-range-start", "can-from"], ["can-range-end", "can-to"]]) {
+      canElement(id).addEventListener("input", () => {
+        canElement(field).value = canInputIST(Number(canElement(id).value));
+        this.syncRange();
+      });
+      canElement(id).addEventListener("keydown", event => {
+        const steps = {ArrowLeft: -60000, ArrowDown: -60000, ArrowRight: 60000, ArrowUp: 60000,
+          PageDown: -3600000, PageUp: 3600000};
+        if (!this.rangeDomain || (!steps[event.key] && !["Home", "End"].includes(event.key))) return;
+        event.preventDefault();
+        const [low, high] = this.rangeDomain;
+        const value = event.key === "Home" ? low : event.key === "End" ? high
+          : Math.max(low, Math.min(high, Number(canElement(id).value) + steps[event.key]));
+        canElement(field).value = canInputIST(value);
+        this.syncRange();
+      });
     }
+    for (const id of ["fleet-sort", "fleet-order"]) canElement(id).addEventListener("change", () => this.fleet());
+    canElement("selection-all").addEventListener("click", () => this.applySelection([], true));
+    canElement("selection-none").addEventListener("click", () => this.applySelection([]));
     canElement("can-refresh").addEventListener("click", () => this.request());
     canElement("can-latest").addEventListener("click", () => this.latest());
     canElement("can-older").addEventListener("click", () => {
@@ -60,7 +103,8 @@ class CANConsole {
     canElement("can-plot-signal").addEventListener("change", () => this.plots());
     canElement("can-history-all").addEventListener("click", () => {
       canElement("can-window").value = "all";
-      this.latest();
+      canElement("can-custom-window").hidden = true;
+      this.applyWindow();
     });
     canElement("can-history-older").addEventListener("click", () => {
       if (this.busy || !this.snapshot?.history?.has_more) return;
@@ -88,23 +132,178 @@ class CANConsole {
     this.request();
   }
 
+  clearView() {
+    this.snapshot = null;
+    this.activity = null;
+    this.historyReadings.clear();
+    this.historyPages.clear();
+    this.historyScanned = 0;
+    this.plotSeries.clear();
+    this.plotPoints = 0;
+    this.plotTruncated = false;
+    for (const id of ["can-uploads", "can-records", "can-signals", "can-plots"]) canElement(id).replaceChildren();
+    for (const id of ["can-total", "can-accepted", "can-rejected"]) canElement(id).textContent = "--";
+    canElement("can-scope").textContent = "Loading the selected receipt window...";
+    canElement("can-activity-note").textContent = "";
+    canElement("can-history-status").textContent = "";
+    canElement("can-plot-status").textContent = "Loading selected buses...";
+    canElement("can-last-received").textContent = "Waiting for the selected CAN snapshot.";
+    this.records();
+  }
+
+  applyWindow() {
+    const mode = canElement("can-window").value;
+    let bounds = null;
+    if (mode === "custom") {
+      const start = canParseIST(canElement("can-from").value), end = canParseIST(canElement("can-to").value);
+      const error = this.rangeError(start, end);
+      if (error) {
+        canElement("can-error").hidden = false;
+        canElement("can-error").textContent = error + " The displayed window has not changed.";
+        return;
+      }
+      bounds = {from: new Date(start).toISOString(), to: new Date(end).toISOString()};
+    }
+    this.window = mode;
+    this.customBounds = bounds;
+    this.clearView();
+    this.latest();
+  }
+
+  rangeError(start, end) {
+    return !Number.isFinite(start) || !Number.isFinite(end) ? "Choose both From and To dates and times in IST."
+      : start >= end ? "From must be earlier than To."
+      : end - start > 31 * 86400000 ? "Choose 31 days or less, or browse All retained / paginated." : "";
+  }
+
+  openRange() {
+    const now = Date.parse(this.snapshot?.generated_at) || Date.now();
+    if (!canElement("can-from").value) canElement("can-from").value = canInputIST(Date.parse(this.snapshot?.filters.from) || now - 86400000);
+    if (!canElement("can-to").value) canElement("can-to").value = canInputIST(Date.parse(this.snapshot?.filters.to) || now);
+    const contacts = this.observedBuses.map(bus => Date.parse(bus.last_ping?.received_at)).filter(time => Number.isFinite(time) && time <= now);
+    const start = canParseIST(canElement("can-from").value), end = canParseIST(canElement("can-to").value);
+    this.rangeDomain = [Math.min(now - 86400000, ...contacts, Number.isFinite(start) ? start : now),
+      Math.max(now, Number.isFinite(end) ? end : now)];
+    this.syncRange();
+  }
+
+  syncRange() {
+    if (!this.rangeDomain) return;
+    const start = canParseIST(canElement("can-from").value), end = canParseIST(canElement("can-to").value);
+    let [low, high] = this.rangeDomain;
+    if (Number.isFinite(start)) low = Math.min(low, start);
+    if (Number.isFinite(end)) high = Math.max(high, end);
+    this.rangeDomain = [low, high];
+    for (const [id, value] of [["can-range-start", start], ["can-range-end", end]]) {
+      const handle = canElement(id);
+      handle.min = String(low); handle.max = String(high);
+      if (Number.isFinite(value)) handle.value = String(value);
+      handle.setAttribute("aria-valuetext", Number.isFinite(value) ? canTime(new Date(value).toISOString()) : "Invalid IST date");
+    }
+    canElement("can-range-first").textContent = canTime(new Date(low).toISOString());
+    canElement("can-range-last").textContent = canTime(new Date(high).toISOString());
+    const error = this.rangeError(start, end);
+    canElement("can-range-status").textContent = error || `${canTime(new Date(start).toISOString())} to ${canTime(new Date(end).toISOString())} / Apply to load`;
+    const fill = canElement("can-range-fill");
+    fill.style.left = error ? "0" : `${(start - low) / (high - low) * 100}%`;
+    fill.style.width = error ? "0" : `${(end - start) / (high - low) * 100}%`;
+  }
+
+  isSelected(terminal) { return !this.noneSelected && (!this.selection.size || this.selection.has(terminal)); }
+
+  applySelection(ids, all = false) {
+    this.selection = new Set(ids);
+    this.noneSelected = !all && !this.selection.size;
+    this.clearView();
+    this.fleet();
+    this.latest();
+  }
+
+  selectBus(terminal, checked) {
+    const ids = new Set(this.terminals.filter(bus => this.isSelected(bus.terminal_id)).map(bus => bus.terminal_id));
+    if (checked) ids.add(terminal); else ids.delete(terminal);
+    this.applySelection(ids);
+  }
+
+  color(terminal) {
+    const index = Math.max(0, this.terminals.findIndex(bus => bus.terminal_id === terminal));
+    return index < canPalette.length ? canPalette[index] : `hsl(${index * 137.508 % 360} 55% 35%)`;
+  }
+
+  fleet() {
+    const now = Date.parse(this.snapshot?.generated_at) || Date.now();
+    const recent = bus => { const age = now - Date.parse(bus.last_ping?.received_at); return age >= 0 && age <= 60000; };
+    const key = canElement("fleet-sort").value, direction = canElement("fleet-order").value === "asc" ? 1 : -1;
+    const value = bus => key === "terminal" ? bus.terminal_id : key === "bus"
+      ? this.terminals.findIndex(item => item.terminal_id === bus.terminal_id)
+      : key === "contact" ? Number(recent(bus)) : Date.parse(key === "gps" ? bus.latest_location?.gps_time : bus.last_ping?.received_at);
+    const order = [...this.observedBuses].sort((a, b) => {
+      const selected = Number(this.isSelected(b.terminal_id)) - Number(this.isSelected(a.terminal_id));
+      const x = value(a), y = value(b), missingX = typeof x === "number" && !Number.isFinite(x), missingY = typeof y === "number" && !Number.isFinite(y);
+      return selected || (missingX !== missingY ? (missingX ? 1 : -1)
+        : (missingX ? 0 : typeof x === "string" ? x.localeCompare(y) : x - y) * direction)
+        || a.terminal_id.localeCompare(b.terminal_id);
+    });
+    canElement("selection-summary").textContent = `${order.filter(bus => this.isSelected(bus.terminal_id)).length} of ${order.length} selected / selected buses first`;
+    const list = canElement("fleet-list"), focused = list.contains(document.activeElement) ? document.activeElement : null;
+    const scroll = list.scrollTop;
+    for (const bus of order) {
+      let card = this.fleetCards.get(bus.terminal_id);
+      if (!card) {
+        card = canNode("article", "", "bus-card");
+        card.dataset.bus = bus.terminal_id; card.setAttribute("role", "listitem");
+        const label = canNode("label", "", "bus-select-label"), checkbox = document.createElement("input");
+        checkbox.type = "checkbox"; checkbox.className = "bus-select"; checkbox.value = bus.terminal_id;
+        checkbox.addEventListener("change", () => this.selectBus(bus.terminal_id, checkbox.checked));
+        label.append(checkbox, canNode("span", ""));
+        card.append(label, canNode("div", "", "bus-report"));
+        this.fleetCards.set(bus.terminal_id, card);
+      }
+      const checked = this.isSelected(bus.terminal_id), checkbox = card.querySelector("input");
+      checkbox.checked = checked; checkbox.setAttribute("aria-label", `Include ${this.bus(bus.terminal_id)} in CAN plots, readings and uploads`);
+      card.querySelector("label span").textContent = checked ? "Selected" : "Not selected";
+      card.classList.toggle("is-unselected", !checked);
+      const head = canNode("span", "", "bus-card-head"), name = canNode("span", "", "bus-name");
+      const swatch = canNode("i", "", "can-bus-swatch"); swatch.style.backgroundColor = this.color(bus.terminal_id);
+      name.append(swatch, canNode("span", this.bus(bus.terminal_id).split(" / ")[0]));
+      head.append(name, canNode("span", recent(bus) ? "Recent contact" : "No recent contact", "contact-state"));
+      const inventory = this.terminals.find(item => item.terminal_id === bus.terminal_id);
+      card.querySelector(".bus-report").replaceChildren(head, canNode("span", bus.terminal_id, "terminal-id"),
+        canNode("span", "Last retained ping: " + canTime(bus.last_ping?.received_at), "micro"),
+        canNode("span", "Latest GPS report: " + canTime(bus.latest_location?.gps_time), "micro"),
+        canNode("span", `${inventory?.upload_count || 0} retained CAN uploads / last CAN: ${canTime(inventory?.last_can_received_at)}`, "micro"),
+        canNode("span", bus.last_ping?.accepted === false ? "Last ping rejected" : "", "can-warning"));
+    }
+    list.replaceChildren(...order.map(bus => this.fleetCards.get(bus.terminal_id)));
+    if (!order.length) list.append(canNode("p", "No retained terminal activity.", "empty"));
+    list.scrollTop = scroll;
+    if (focused) focused.focus({preventScroll: true});
+  }
+
   parameters() {
     const query = new URLSearchParams();
     query.set("signals", "1");
     query.set("history", "1");
     query.set("series", "1");
+    query.set("fleet", "all");
+    if (this.historyBefore === null && this.before === null) query.set("activity", "1");
     if (this.historyBefore !== null) query.set("history_before_id", String(this.historyBefore));
-    const terminal = canElement("can-terminal").value;
-    if (terminal) query.set("terminal_id", terminal);
+    for (const terminal of [...this.selection].sort()) query.append("terminal_id", terminal);
+    if (this.noneSelected) query.set("selection", "none");
     query.set("outcome", canElement("can-outcome").value);
     if (this.bounds) {
       query.set("scope", this.bounds.scope);
       if (this.bounds.from) query.set("from", this.bounds.from);
       if (this.bounds.to) query.set("to", this.bounds.to);
-    } else if (canElement("can-window").value === "all") {
+    } else if (this.window === "all") {
       query.set("scope", "all");
+    } else if (/^active[123]$/.test(this.window)) {
+      query.set("active_min", this.window.at(-1));
+    } else if (this.window === "custom") {
+      query.set("from", this.customBounds.from);
+      query.set("to", this.customBounds.to);
     } else {
-      query.set("hours", canElement("can-window").value);
+      query.set("hours", this.window);
     }
     if (this.before !== null) query.set("before_id", String(this.before));
     return query;
@@ -113,6 +312,11 @@ class CANConsole {
   valid(payload) {
     return payload && Number.isFinite(Date.parse(payload.generated_at))
       && payload.filters && Array.isArray(payload.terminals) && payload.terminals.length <= 100
+      && ["all", "window", "empty"].includes(payload.filters.scope)
+      && Array.isArray(payload.observed_buses) && payload.observed_buses.length <= 100
+      && payload.observed_buses.every(bus => typeof bus.terminal_id === "string"
+        && (!bus.last_ping || Number.isFinite(Date.parse(bus.last_ping.received_at)))
+        && (!bus.latest_location || Number.isFinite(Date.parse(bus.latest_location.gps_time))))
       && payload.counts && ["received", "accepted", "rejected"].every(key => Number.isSafeInteger(payload.counts[key]))
       && payload.pagination && typeof payload.pagination.has_more === "boolean"
       && payload.history && Array.isArray(payload.history.readings) && payload.history.readings.length <= 84000
@@ -209,6 +413,9 @@ class CANConsole {
         this.historyPages.add(this.historyBefore);
       }
       this.snapshot = payload;
+      this.terminals = payload.terminals;
+      this.observedBuses = payload.observed_buses;
+      if (payload.activity) this.activity = payload.activity;
       this.failed = false;
       canElement("can-error").hidden = true;
       this.render();
@@ -246,21 +453,13 @@ class CANConsole {
   }
 
   bus(terminal) {
-    const index = this.snapshot.terminals.findIndex(item => item.terminal_id === terminal);
+    const index = this.terminals.findIndex(item => item.terminal_id === terminal);
     return index < 0 ? terminal : `Bus ${index + 1} / ${terminal}`;
   }
 
   render() {
     const data = this.snapshot;
-    const selector = canElement("can-terminal"), selected = selector.value;
-    selector.replaceChildren(new Option("All observed terminals", ""));
-    for (const terminal of data.terminals) {
-      selector.add(new Option(this.bus(terminal.terminal_id) + (terminal.upload_count ? "" : " / no CAN"), terminal.terminal_id));
-    }
-    if (selected && !data.terminals.some(item => item.terminal_id === selected)) {
-      selector.add(new Option(selected + " / outside displayed inventory", selected));
-    }
-    selector.value = selected;
+    this.fleet();
     canElement("can-preview").hidden = data.preview !== true;
     canElement("can-inventory-warning").hidden = !data.terminals_truncated;
     canElement("can-total").textContent = data.counts.received.toLocaleString("en-GB");
@@ -268,8 +467,16 @@ class CANConsole {
     canElement("can-rejected").textContent = data.counts.rejected.toLocaleString("en-GB");
     canElement("can-sync").textContent = "Snapshot: " + canTime(data.generated_at);
     canElement("can-last-received").textContent = "Last CAN upload in this selection: " + canTime(data.counts.last_received_at);
-    canElement("can-scope").textContent = data.filters.scope === "all" ? "All retained upload arrivals. Times shown in IST (UTC+05:30)."
+    canElement("can-scope").textContent = data.filters.selection === "none" ? "No buses selected. No CAN uploads requested."
+      : data.filters.scope === "empty" ? "No qualifying active period for the selected buses. No older period substituted."
+      : data.filters.scope === "all" ? "All retained upload arrivals. Times shown in IST (UTC+05:30)."
       : `Server receipt window: ${canTime(data.filters.from)} to ${canTime(data.filters.to)}.`;
+    const resolved = this.activity?.resolved;
+    canElement("can-activity-note").textContent = resolved ? (resolved.matched
+      ? `Latest active period / at least ${resolved.minimum_buses} selected buses: ${canTime(resolved.from)} to ${canTime(resolved.to)}.`
+        + (resolved.clamped ? " Latest 31 days of this run (clamped)." : "")
+      : `No period with at least ${resolved.minimum_buses} selected buses reporting movement.`)
+      : "CAN arrivals filtered by server receipt time; active periods use the same location movement evidence as Locations.";
     const list = canElement("can-uploads");
     list.replaceChildren();
     if (data.uploads.length && (this.selected === null || (canElement("can-auto").checked && this.before === null))) {
@@ -315,27 +522,45 @@ class CANConsole {
       + (this.plotTruncated ? "Plot limit: 50,000 samples. Narrow the terminal/time filter for full detail. "
         : this.snapshot?.history.has_more ? "Partial history; more records remain to scan. " : "End of this receipt-window selection. ")
       + "Plots use scanned history, independently of the raw-page/selected-upload cards.";
-    const groups = [...this.plotSeries.values()].filter(group => !filter.value || String(group.reading.spn) === filter.value)
+    const groups = [...this.plotSeries.values()].filter(group => this.isSelected(group.terminal_id)
+      && (!filter.value || String(group.reading.spn) === filter.value))
       .sort((a, b) => a.terminal_id.localeCompare(b.terminal_id) || a.reading.spn - b.reading.spn
         || a.reading.channel - b.reading.channel || a.reading.source_address - b.reading.source_address);
-    for (const group of groups) container.append(this.plot(group));
+    const metrics = new Map();
+    for (const group of groups) {
+      const key = JSON.stringify([group.reading.spn, group.reading.unit]);
+      if (!metrics.has(key)) metrics.set(key, []);
+      metrics.get(key).push(group);
+    }
+    for (const metric of [...metrics.values()].sort((a, b) => a[0].reading.spn - b[0].reading.spn)) container.append(this.plot(metric));
     if (!groups.length) container.append(canNode("p",
       "No decoded signal samples in this selection. Search all recorded data or scan older records. Unmapped fields cannot be plotted as measurements.", "can-empty"));
   }
 
-  plot(group) {
-    const {reading} = group;
-    const points = [...group.points.values()].sort((a, b) => Date.parse(a[2]) - Date.parse(b[2]) || a[0] - b[0] || a[1] - b[1]);
+  plot(groups) {
+    const {reading} = groups[0];
+    const points = groups.flatMap((group, index) => [...group.points.values()].map(point => [...point, index]))
+      .sort((a, b) => Date.parse(a[2]) - Date.parse(b[2]) || a[0] - b[0] || a[1] - b[1] || a[6] - b[6]);
+    const sourceLabel = group => `${this.bus(group.terminal_id)} / CAN${group.reading.channel + 1}`
+      + ` / source 0x${group.reading.source_address.toString(16).toUpperCase().padStart(2, "0")}`
+      + (group.reading.destination_address === null ? "" : ` / destination ${group.reading.destination_address}`)
+      + ` / PGN ${group.reading.pgn}`;
     const card = canNode("article", "", "can-plot");
-    card.dataset.plotTerminal = group.terminal_id;
     card.dataset.spn = String(reading.spn);
-    card.dataset.channel = String(reading.channel);
-    card.dataset.source = String(reading.source_address);
     card.dataset.points = String(points.length);
-    card.append(canNode("h3", reading.name),
-      canNode("span", `${this.bus(group.terminal_id)} / CAN${reading.channel + 1} / source 0x${reading.source_address.toString(16).toUpperCase().padStart(2, "0")}`
-        + (reading.destination_address === null ? "" : ` / destination ${reading.destination_address}`)
-        + ` / SPN ${reading.spn}`, "micro"));
+    card.append(canNode("h3", reading.name), canNode("span",
+      `${new Set(groups.map(group => group.terminal_id)).size} buses / ${groups.length} independent CAN sources / SPN ${reading.spn}`, "micro"));
+    const legend = canNode("div", "", "can-plot-legend");
+    legend.setAttribute("aria-label", "Bus colors and independent CAN sources");
+    for (const group of groups) {
+      const entry = canNode("span", "", "can-legend-entry"), swatch = canNode("i", "", "can-bus-swatch");
+      swatch.style.backgroundColor = this.color(group.terminal_id);
+      const numeric = [...group.points.values()].filter(point => point[4] === "valid").length;
+      entry.append(swatch, canNode("span", sourceLabel(group)
+        + ` / ${numeric} numeric of ${group.points.size}` + (numeric ? "" : " / No numeric readings")));
+      legend.append(entry);
+    }
+    card.append(legend);
     let low = Infinity, high = -Infinity, numeric = 0, rejected = 0;
     for (const point of points) {
       if (point[4] === "valid") { low = Math.min(low, point[3]); high = Math.max(high, point[3]); numeric += 1; }
@@ -350,8 +575,14 @@ class CANConsole {
     const slider = document.createElement("input");
     slider.type = "range"; slider.min = "0"; slider.max = String(points.length - 1); slider.step = "1";
     slider.value = String(points.length - 1);
-    slider.setAttribute("aria-label", `Inspect ${reading.name} samples for ${this.bus(group.terminal_id)}`);
+    slider.setAttribute("aria-label", `Inspect ${reading.name} samples across selected buses`);
     sliderLabel.append(slider);
+    const sourcePicker = canNode("label", "Inspect bus / CAN source");
+    const sourceSelect = document.createElement("select");
+    sourceSelect.add(new Option("All plotted bus sources", ""));
+    groups.forEach((group, index) => sourceSelect.add(new Option(sourceLabel(group), String(index))));
+    sourcePicker.append(sourceSelect);
+    let inspectedPoints = points;
     const svg = canSVG("svg", {viewBox: "0 0 720 250", class: "can-chart", role: "img",
       "aria-label": `${reading.name}, ${reading.unit}, ${canTime(points[0][2])} to ${canTime(points.at(-1)[2])}, unverified interpretation`});
     const x = timestamp => 90 + (end === start ? 0.5 : (timestamp - start) / (end - start)) * 610;
@@ -370,47 +601,66 @@ class CANConsole {
     svg.append(canSVG("text", {x: 90, y: 220}, timeLabel(start)),
       canSVG("text", {x: 700, y: 220, "text-anchor": "end"}, timeLabel(end)),
       canSVG("text", {x: 395, y: 243, "text-anchor": "middle"}, "Server receipt time / IST"));
-    let segment = [], previous = null;
-    const flush = () => {
-      if (segment.length > 1) svg.append(canSVG("polyline", {
-        points: segment.map(point => `${x(Date.parse(point[2]))},${y(point[3])}`).join(" "),
-        class: "series-line" + (segment[0][5] ? "" : " rejected"),
-      }));
-      else if (segment.length === 1) svg.append(canSVG("circle", {
-        cx: x(Date.parse(segment[0][2])), cy: y(segment[0][3]), r: 3,
-        class: "sample-dot" + (segment[0][5] ? "" : " rejected"),
-      }));
-      segment = [];
-    };
-    for (const point of points) {
-      if (point[4] !== "valid") { flush(); previous = null; continue; }
-      if (previous && (Date.parse(point[2]) - Date.parse(previous[2]) > 300000 || previous[5] !== point[5])) flush();
-      segment.push(point); previous = point;
+    for (const [index, group] of groups.entries()) {
+      const layer = canSVG("g", {class: "can-plot-series", "data-plot-terminal": group.terminal_id,
+        "data-channel": group.reading.channel, "data-source": group.reading.source_address,
+        "data-pgn": group.reading.pgn, "data-spn": group.reading.spn});
+      const observations = points.filter(point => point[6] === index);
+      layer.dataset.points = String(observations.length);
+      layer.dataset.numeric = String(observations.filter(point => point[4] === "valid").length);
+      const color = this.color(group.terminal_id);
+      layer.append(canSVG("title", {}, sourceLabel(group)));
+      let segment = [], previous = null;
+      const flush = () => {
+        if (segment.length > 1) layer.append(canSVG("polyline", {
+          points: segment.map(point => `${x(Date.parse(point[2]))},${y(point[3])}`).join(" "),
+          class: "series-line" + (segment[0][5] ? "" : " rejected"), stroke: color,
+        }));
+        else if (segment.length === 1) layer.append(canSVG("circle", {
+          cx: x(Date.parse(segment[0][2])), cy: y(segment[0][3]), r: 3,
+          class: "sample-dot" + (segment[0][5] ? "" : " rejected"), fill: color,
+        }));
+        segment = [];
+      };
+      for (const point of observations) {
+        if (point[4] !== "valid") { flush(); previous = null; continue; }
+        if (previous && (Date.parse(point[2]) - Date.parse(previous[2]) > 300000 || previous[5] !== point[5])) flush();
+        segment.push(point); previous = point;
+      }
+      flush();
+      svg.append(layer);
     }
-    flush();
     if (!numeric) svg.append(canSVG("text", {x: 395, y: 115, "text-anchor": "middle"}, "No numeric readings / values are unavailable or outside range"));
     const cursor = canSVG("line", {x1: 90, x2: 90, y1: 35, y2: 198, class: "cursor"});
     const marker = canSVG("circle", {cx: 90, cy: 195, r: 4, class: "cursor-point"});
     svg.append(cursor, marker);
     const inspect = index => {
-      const point = points[index], px = x(Date.parse(point[2]));
+      const point = inspectedPoints[index], px = x(Date.parse(point[2]));
       cursor.setAttribute("x1", String(px)); cursor.setAttribute("x2", String(px));
       marker.setAttribute("cx", String(px));
       marker.setAttribute("cy", String(point[4] === "valid" ? y(point[3]) : 195));
       marker.setAttribute("visibility", point[4] === "valid" ? "visible" : "hidden");
-      detail.textContent = `${canTime(point[2])} / ${point[4] === "valid" ? point[3] + " " + reading.unit : point[4]}`
+      detail.textContent = `${sourceLabel(groups[point[6]])} / ${canTime(point[2])} / ${point[4] === "valid" ? point[3] + " " + reading.unit : point[4]}`
         + ` / ${point[5] ? "accepted" : "rejected on receipt"} / arrival #${point[0]} / record ${point[1] + 1}`;
       slider.setAttribute("aria-valuetext", detail.textContent);
     };
     slider.addEventListener("input", () => inspect(Number(slider.value)));
+    sourceSelect.addEventListener("change", () => {
+      inspectedPoints = sourceSelect.value === "" ? points : points.filter(point => point[6] === Number(sourceSelect.value));
+      slider.max = String(inspectedPoints.length - 1);
+      slider.value = slider.max;
+      inspect(inspectedPoints.length - 1);
+    });
     svg.addEventListener("pointermove", event => {
       const position = svg.createSVGPoint(); position.x = event.clientX; position.y = event.clientY;
       const matrix = svg.getScreenCTM();
       if (!matrix) return;
-      const target = position.matrixTransform(matrix.inverse()).x;
+      const target = position.matrixTransform(matrix.inverse());
       let nearest = 0, distance = Infinity;
-      for (let index = 0; index < points.length; index += 1) {
-        const current = Math.abs(x(Date.parse(points[index][2])) - target);
+      for (let index = 0; index < inspectedPoints.length; index += 1) {
+        const point = inspectedPoints[index];
+        const current = Math.hypot(x(Date.parse(point[2])) - target.x,
+          point[4] === "valid" ? y(point[3]) - target.y : 0);
         if (current < distance) { nearest = index; distance = current; }
       }
       slider.value = String(nearest); inspect(nearest);
@@ -418,7 +668,7 @@ class CANConsole {
     const scroll = canNode("div", "", "can-plot-scroll");
     scroll.setAttribute("tabindex", "0");
     scroll.setAttribute("aria-label", "Time-series plot; scroll horizontally if needed");
-    scroll.append(svg); card.append(scroll, sliderLabel, detail); inspect(points.length - 1);
+    scroll.append(svg); card.append(scroll, sourcePicker, sliderLabel, detail); inspect(points.length - 1);
     return card;
   }
 

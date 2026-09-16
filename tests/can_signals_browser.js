@@ -32,6 +32,8 @@ async function main() {
   try {
     await browser.launch(base + "/can", {preload});
     await settled();
+    await evaluate("canElement('can-window').value='24';canElement('can-window').dispatchEvent(new Event('change'))");
+    await settled();
     await evaluate("canElement('can-auto').checked=false; window.canNow=Date.parse(canConsole.snapshot.generated_at); canConsole.signals()");
     assert.equal(await evaluate("canElement('can-raw-details').open"), false);
     assert.equal(await evaluate("canElement('can-preview').hidden"), false);

@@ -2,14 +2,18 @@
 
 ## Recorded time-series plots
 
-The CAN page now includes **Signals over time**, alongside the existing latest
-reading cards and raw inspector. Terminal, receipt-window and original-outcome
+The CAN page includes **Signals over time**, alongside the existing latest
+reading cards and raw inspector. Checked buses, receipt-window and original-outcome
 filters apply to the plots; the separate signal selector selects the plotted
 SPN. Use **Search all recorded data** for older recordings and **Scan older
 records** when the status reports partial history. Changing the cards'
 raw-page/selected-upload scope does not silently change the history plots.
 
-Each plot represents one terminal, channel, source/destination, PGN and SPN.
+Each metric (SPN and unit) has **one shared plot for the checked buses**, with
+common time/value axes and stable bus colors. A legend identifies every bus
+and CAN channel/source/destination/PGN; these remain independent paths rather
+than being averaged or connected across sources. The inspection-source selector
+lets an operator inspect overlapping or identical traces separately.
 The horizontal axis is **server receipt time in IST**, not an inferred device
 clock or individual CAN sample time. Multiple records may share a timestamp.
 The sample slider and pointer inspection expose the exact receipt, scalar,
@@ -47,7 +51,9 @@ occurrence without downsampling, and caps retained plot points at **50,000**.
 The cap is shared across series and reported explicitly; a narrower
 terminal/time filter is required if it is reached. It is not a uniform or
 representative sample of all history. Repeated cursor requests do not duplicate
-points. Failed refreshes retain the previous plot with a visible stale warning.
+points. Failed same-selection refreshes retain the previous plot with a visible
+stale warning. Changing the bus/time/outcome selection clears old values
+immediately; a failed request cannot show another bus's data as the new selection.
 Charts use local SVG and make no external requests.
 
 Implementation: [`dashboard.py`](../jtt808_server/dashboard.py),
@@ -55,6 +61,49 @@ Implementation: [`dashboard.py`](../jtt808_server/dashboard.py),
 Synthetic API/browser regressions:
 [`test_can_plots.py`](../tests/test_can_plots.py) and
 [`can_plots_browser.js`](../tests/can_plots_browser.js).
+
+### Location-matched fleet selection and report windows
+
+The CAN workspace uses the location dashboard's observed-bus checkbox list,
+selected-first sorting, **Select all** / **Deselect all**, stable bus numbering
+and sort options. The list remains the full observed inventory while checked
+IDs filter plots, scalar cards, raw uploads and counts. A bus with no CAN
+history remains visible for reselection and explicitly reports zero uploads.
+Selection is local to the current page, as on the location dashboard; it is
+not a shared browser setting across tabs.
+
+The report-window options and default match Locations exactly:
+**Last active >1bus**, **>2bus**, **>3bus** (default), 15 minutes, one hour,
+six hours, 24 hours, seven days, 30 days, all retained, and custom IST range.
+The operator's 16 September request said `>3h` while also asking for the exact
+location default; clarification was unavailable, so this change uses the
+existing **three-bus** preset, not an invented three-hour preset.
+
+Active periods reuse `DashboardQueries._activity_counts` and `_active_period`
+from Locations: the latest consecutive run of ten-minute receive buckets with
+at least N selected terminals reporting usable positioned **location** data
+and OBU speed greater than zero. The CAN signal interpretations are not used
+as evidence of vehicle movement. A no-match period is explicitly empty, even
+when other older CAN data exists. Changing selected buses recomputes the
+period. Custom dates are interpreted in IST regardless of browser timezone,
+are limited to 31 days, and offer start/end handles; editing or dragging does
+not fetch until **Apply**. Arrow keys move one minute, Page keys one hour.
+
+The additive API options mirror the relevant Locations contract:
+`fleet=all` returns `observed_buses`, `activity=1` returns receive-activity
+metadata, and `active_min=1|2|3` selects that period without explicit hours,
+bounds or cursors. Subsequent raw/history pages use the returned frozen bounds.
+Repeated `terminal_id` selects multiple buses; `selection=none` selects none
+(never all). `scope=empty` preserves a no-match page. Fixed `hours` additionally
+supports `6` and `720`. Omitting these new options keeps prior API defaults.
+Fleet inventory remains capped at 100 with a warning; activity and explicit
+bus selection retain the location dashboard's 50-bus limit.
+
+Parity, geometry, selection-race and custom-time regressions:
+[`test_can_fleet_ui.py`](../tests/test_can_fleet_ui.py) and
+[`can_fleet_browser.js`](../tests/can_fleet_browser.js). Earlier browser
+regressions explicitly select their original 24-hour fixtures; they no longer
+assume that the page default selects historical CAN without movement evidence.
 
 ## Complete retained-data coverage audit, 15 September 2026
 

@@ -119,7 +119,7 @@ class CANDashboardTests(CANFixture):
 
     def test_invalid_queries_are_safe_errors_and_limits_are_enforced(self):
         cases = [
-            {"scope": "empty"}, {"scope": "all", "hours": "1"}, {"hours": "nan"},
+            {"scope": "unknown"}, {"scope": "all", "hours": "1"}, {"hours": "nan"},
             {"hours": "24", "from": NOW.isoformat()}, {"limit": "0"}, {"limit": "51"},
             {"limit": "invalid"}, {"before_id": "0"}, {"before_id": str(2**63)},
             {"before_id": "1.5"}, {"terminal_id": "'); DROP TABLE raw_frames;--"},

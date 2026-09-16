@@ -36,7 +36,7 @@
 .can-plots-section { border-top: 1px solid var(--line); }
 .can-plots-section > .panel-heading { flex-wrap: wrap; gap: 12px; }
 .can-plots-section > .can-muted { margin: 0 20px 12px; }
-.can-plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 0 20px 20px; }
+.can-plots { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 0 20px 20px; }
 .can-plot { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 14px; background: #fcfdfc; }
 .can-plot h3 { font-size: 14px; margin: 0 0 6px; }
 .can-plot .micro { display: block; overflow-wrap: anywhere; margin: 5px 0; }
@@ -44,15 +44,25 @@
 .can-chart { display: block; width: 100%; min-width: 520px; height: auto; }
 .can-chart text { fill: var(--muted); font: 12px sans-serif; }
 .can-chart .grid { stroke: var(--line); stroke-width: 1; }
-.can-chart .series-line { fill: none; stroke: var(--teal); stroke-width: 2; }
-.can-chart .series-line.rejected { stroke-dasharray: 5 4; stroke: var(--warning); }
-.can-chart .sample-dot { fill: var(--teal); }
-.can-chart .sample-dot.rejected { fill: var(--warning); }
+.can-chart .series-line { fill: none; stroke-width: 2; }
+.can-chart .series-line.rejected { stroke-dasharray: 5 4; }
 .can-chart .cursor { stroke: #334155; stroke-dasharray: 3 3; }
 .can-chart .cursor-point { fill: white; stroke: #334155; stroke-width: 2; }
 .can-plot label { margin-top: 8px; }
 .can-plot input[type="range"] { width: 100%; }
 .can-plot-detail { min-height: 54px; color: var(--ink); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.can-content { min-width: 0; }
+.can-operations { align-items: start; }
+.can-operations > .fleet-panel { position: sticky; top: 12px; }
+.can-operations .fleet-list { max-height: 70vh; }
+.can-operations .bus-report .micro { display: block; margin: 8px 0; overflow-wrap: anywhere; }
+.can-bus-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; flex: 0 0 12px; }
+.can-plot-legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 12px 0; font-size: 11px; }
+.can-legend-entry { display: flex; gap: 8px; align-items: baseline; overflow-wrap: anywhere; }
+.can-plot label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.can-plot select { width: 100%; }
+#can-range-fill { position: absolute; height: 100%; background: var(--teal); opacity: .4; }
+.can-filters .report-range { min-width: 0; }
 .can-signal-caveat { color: var(--warning); font-size: 12px; line-height: 1.6; }
 .can-signal-bus { padding: 16px 20px 22px; border-top: 1px solid var(--line); }
 .can-signal-bus h3 { font-size: 14px; margin: 0 0 14px; overflow-wrap: anywhere; }
@@ -74,6 +84,8 @@
   .can-layout { grid-template-columns: 260px minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
+  .can-operations > .fleet-panel { position: static; }
+  .can-operations .fleet-list { max-height: 300px; }
   .can-title { flex-direction: column; align-items: flex-start; gap: 16px; }
   .can-title .sync-tools { align-items: flex-start; }
   .can-layout { grid-template-columns: minmax(0, 1fr); }

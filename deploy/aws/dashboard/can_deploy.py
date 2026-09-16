@@ -24,7 +24,8 @@ def artifact_root(commit):
     return settings.STATE / ("can-" + commit)
 
 
-def can_browser(assets, commit, *, signals=False):
+def can_browser(assets, commit, *, signals=False, plots=False):
+    assert not plots or signals
     paths = ["tests/test_can_dashboard.py", "tests/can_dashboard_browser.js",
              "jtt808_server/protocol.py", "jtt808_server/dashboard.py"]
     cases = ["tests.test_can_dashboard.CANBrowserTests"]
@@ -38,6 +39,9 @@ def can_browser(assets, commit, *, signals=False):
         cases.append("tests.test_can_signal_dashboard.CANSignalBrowserTests")
         cases.append("tests.test_can_history.CANHistoryBrowserTests")
         cases.append("tests.test_can_plots.CANPlotBrowserTests")
+    if plots:
+        paths.extend(["tests/test_can_fleet_ui.py", "tests/can_fleet_browser.js"])
+        cases.append("tests.test_can_fleet_ui.CANFleetBrowserTests")
     for path in paths:
         assert (settings.REPO / path).read_bytes().replace(b"\r\n", b"\n") == git_blob(commit, path)
     script = (
@@ -49,14 +53,19 @@ def can_browser(assets, commit, *, signals=False):
         " assert result.wasSuccessful() and result.testsRun==" + str(len(cases)) + " and not result.skipped\n"
     )
     deploy.command(["python", "-c", script], timeout=120)
-    return {"actual_can_browser": True, "numeric_signal_browser": signals, "synthetic_only": True}
+    return {"actual_can_browser": True, "numeric_signal_browser": signals,
+            "fleet_browser": plots, "synthetic_only": True}
 
 
-def prepare(commit, base, feature_base, *, published=True, previous_spec=None, ancestor_spec=None):
+def prepare(commit, base, feature_base, *, published=True, previous_spec=None, ancestor_spec=None,
+            ancestry_specs=()):
+    assert previous_spec is not None or (ancestor_spec is None and not ancestry_specs)
     builder = profile.build_signals if previous_spec else profile.build
     extra = {"previous_spec": previous_spec} if previous_spec else {}
     if ancestor_spec:
         extra["ancestor_spec"] = ancestor_spec
+    if ancestry_specs:
+        extra["ancestry_specs"] = ancestry_specs
     spec, archive, payloads = builder(commit, base, feature_base, deploy.CONFIG,
                                       require_readback=published, **extra)
     root = artifact_root(commit)
@@ -68,9 +77,11 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
     helpers.mkdir()
     for path in spec["served_files"]:
         blob = payloads[path] if path in payloads else (
-            profile.inherited_asset(previous_spec, path, ancestor_spec) if previous_spec else git_blob(base, path))
+            profile.inherited_asset(previous_spec, path, ancestor_spec, ancestry_specs)
+            if previous_spec else git_blob(base, path))
         (assets / Path(path).name).write_bytes(blob)
-    map_base = ancestor_spec["baseline_commit"] if ancestor_spec else previous_spec["baseline_commit"] if previous_spec else base
+    map_base = (profile.spec_chain(previous_spec, ancestor_spec, ancestry_specs)[-1]["baseline_commit"]
+                if previous_spec else base)
     paths = deploy.command(["git", "ls-tree", "-r", "--name-only", map_base, "--", "tests"]).decode().splitlines()
     for path in paths:
         if path.endswith(".js"):
@@ -81,7 +92,8 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
         (helpers / name).write_bytes(git_blob(commit, "deploy/aws/dashboard/" + name))
     started = time.monotonic()
     evidence = {"location": deploy.run_browser(tests, assets, 120),
-                "can": can_browser(assets, commit, signals=previous_spec is not None)}
+                "can": can_browser(assets, commit, signals=profile.numeric_profile(spec),
+                                   plots=spec["release_profile"] == profile.PLOTS_PROFILE)}
     evidence["browser_seconds"] = time.monotonic() - started
     assert evidence["browser_seconds"] < 60, "Browser verification exceeds CAN rollback budget"
     (root / "payload.tar.gz").write_bytes(archive)
@@ -90,6 +102,8 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
         (root / "previous-can-spec.json").write_text(json.dumps(previous_spec, indent=2), encoding="utf-8")
     if ancestor_spec:
         (root / "initial-can-spec.json").write_text(json.dumps(ancestor_spec, indent=2), encoding="utf-8")
+    if ancestry_specs:
+        (root / "ancestor-can-specs.json").write_text(json.dumps(list(ancestry_specs), indent=2), encoding="utf-8")
     evidence["files"] = {path.relative_to(root).as_posix(): profile.sha(path.read_bytes())
                          for path in root.rglob("*") if path.is_file()}
     (root / "preparation.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
@@ -97,17 +111,22 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
                       "browser_seconds": evidence["browser_seconds"], "runtime_files": spec["runtime_changed_files"]}), flush=True)
 
 
-def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancestor_spec=None):
+def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancestor_spec=None, ancestry_specs=()):
+    assert previous_spec is not None or (ancestor_spec is None and not ancestry_specs)
     root = artifact_root(commit)
     builder = profile.build_signals if previous_spec else profile.build
     extra = {"previous_spec": previous_spec} if previous_spec else {}
     if ancestor_spec:
         extra["ancestor_spec"] = ancestor_spec
+    if ancestry_specs:
+        extra["ancestry_specs"] = ancestry_specs
     spec, archive, _ = builder(commit, base, feature_base, deploy.CONFIG, **extra)
     if previous_spec:
         assert json.loads((root / "previous-can-spec.json").read_text()) == previous_spec
     if ancestor_spec:
         assert json.loads((root / "initial-can-spec.json").read_text()) == ancestor_spec
+    if ancestry_specs:
+        assert json.loads((root / "ancestor-can-specs.json").read_text()) == list(ancestry_specs)
     assert json.loads((root / "spec.json").read_text()) == spec
     assert (root / "payload.tar.gz").read_bytes() == archive, "Prepared archive differs from frozen source"
     evidence = json.loads((root / "preparation.json").read_text())
@@ -119,6 +138,8 @@ def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancesto
     assert evidence["can"]["actual_can_browser"] and evidence["location"]["browser_errors"] == 0
     if previous_spec:
         assert evidence["can"]["numeric_signal_browser"]
+    if spec["release_profile"] == profile.PLOTS_PROFILE:
+        assert evidence["can"]["fleet_browser"], "Fleet/window browser verification is required"
     return root, spec
 
 
@@ -137,15 +158,18 @@ def served_check(root, spec, previous, deadline):
         (folder / name).write_bytes(blob)
     result = {"kind": "can_served_browser_verified",
               "location": deploy.run_browser(root / "base-tests", folder, 90),
-              "can": can_browser(folder, spec["commit"], signals=profile.numeric_profile(spec)),
+              "can": can_browser(folder, spec["commit"], signals=profile.numeric_profile(spec),
+                                 plots=spec["release_profile"] == profile.PLOTS_PROFILE),
               "live_payload_exported": False}
     (guard.ROOT / "served-browser.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps({"kind": result["kind"], "location_browser_errors": result["location"]["browser_errors"],
                       "actual_can_browser": True, "live_payload_exported": False}), flush=True)
 
 
-def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, historical_data=False, ancestor_spec=None):
-    root, spec = validate_prepared(commit, base, feature_base, previous_spec=previous_spec, ancestor_spec=ancestor_spec)
+def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, historical_data=False,
+            ancestor_spec=None, ancestry_specs=()):
+    root, spec = validate_prepared(commit, base, feature_base, previous_spec=previous_spec,
+                                   ancestor_spec=ancestor_spec, ancestry_specs=ancestry_specs)
     assert not historical_data or profile.numeric_profile(spec)
     deploy.trust_files()
     assert guard.NETWORK and guard.MUTATIONS
@@ -225,9 +249,12 @@ def main():
     parser.add_argument("--historical-data", action="store_true",
                         help="Explicit debug rollout verified using retained numeric CAN rather than live buses")
     parser.add_argument("--previous-can-spec", type=Path,
-                        help="Explicit numeric-readings profile; requires the initial CAN predecessor spec")
+                        help="Immediate initial-CAN, numeric or plot predecessor spec")
     parser.add_argument("--initial-can-spec", type=Path,
-                        help="For chart-only upgrade of a numeric release: original CAN map provenance")
+                        help="Original CAN map provenance (legacy alias for the oldest ancestry spec)")
+    parser.add_argument("--ancestor-can-spec", type=Path, action="append", default=[],
+                        help="Repeat ancestors newest-to-oldest after the predecessor; end at initial CAN "
+                             "(at most 16 specs including predecessor and --initial-can-spec)")
     settings.arguments(parser, network=True, mutation=True, window=True)
     args = parser.parse_args()
     if not args.prepare:
@@ -239,12 +266,13 @@ def main():
     deploy.SSH += ["-o", "HostKeyAlgorithms=ssh-ed25519"]
     previous_spec = json.loads(args.previous_can_spec.read_text()) if args.previous_can_spec else None
     ancestor_spec = json.loads(args.initial_can_spec.read_text()) if args.initial_can_spec else None
+    ancestry_specs = [json.loads(path.read_text()) for path in args.ancestor_can_spec]
     if args.prepare:
         prepare(args.commit, args.base, args.feature_base, published=not args.local_only_prepare,
-                previous_spec=previous_spec, ancestor_spec=ancestor_spec)
+                previous_spec=previous_spec, ancestor_spec=ancestor_spec, ancestry_specs=ancestry_specs)
     else:
         execute(args.commit, args.base, args.feature_base, args.watchdog_run, previous_spec=previous_spec,
-                historical_data=args.historical_data, ancestor_spec=ancestor_spec)
+                historical_data=args.historical_data, ancestor_spec=ancestor_spec, ancestry_specs=ancestry_specs)
 
 
 if __name__ == "__main__":

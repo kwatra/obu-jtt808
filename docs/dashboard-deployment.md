@@ -439,6 +439,34 @@ claim into a tested cloud operation.
 
 ## Numeric CAN readings profile
 
+### Repeated chart-only maintenance
+
+The four-file `can-plots-v1` profile also supports a chart-profile predecessor.
+For the 16 September fleet/window update, provide the current chart spec with
+`--previous-can-spec`, its numeric predecessor with `--ancestor-can-spec`, and
+the initial CAN spec with `--initial-can-spec`. Additional intermediate chart
+ancestors can be provided by repeating `--ancestor-can-spec`, newest first.
+The bounded chain validates every source/baseline link and reconstructs each
+intermediate specification from committed Git content before deriving the
+preserved location assets. Missing, reordered, duplicated or unrelated ancestry
+is rejected. It does not admit additional runtime paths or a decoder change.
+
+```powershell
+python "$Tool\can_deploy.py" $Commit --base $Base --feature-base $FeatureBase `
+  --previous-can-spec $CurrentChartSpec --ancestor-can-spec $NumericSpec `
+  --initial-can-spec $InitialCanSpec --prepare --settings $Settings
+```
+
+Pass the same arguments for execution under a freshly inspected target and
+armed SSH window. Prepared and served tests include
+`CANFleetBrowserTests` as well as the prior raw/card/history/plot regressions.
+Live verification checks all three active-period presets, active3 parity with
+Locations, repeated bus selection, explicit none/empty behavior, full fleet
+inventory retention and real historical numeric points. The approved
+`--historical-data` mode still does not claim current physical-bus continuity.
+Read the current full firewall after any IP-rotation operation before capture;
+do not overlap rotation and application rollout windows.
+
 ### Chart-only maintenance over a numeric release
 
 The separate `can-plots-v1` profile admits exactly four modified runtime files:

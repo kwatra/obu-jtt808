@@ -23,6 +23,7 @@ SIGNAL_ADDITIONS = {"jtt808_server/can_signals.py"}
 SIGNAL_FILES = sorted(SIGNAL_ADDITIONS | NEW_FILES | {"jtt808_server/dashboard.py"})
 PLOTS_PROFILE = "can-plots-v1"
 PLOT_FILES = sorted(NEW_FILES | {"jtt808_server/dashboard.py"})
+MAX_SPEC_CHAIN = 16
 
 
 def numeric_profile(spec):
@@ -237,7 +238,66 @@ def summary(work, state):
         if state["can_spec"]["release_profile"] == PLOTS_PROFILE:
             result["plots_checked"] = True
             assert "Signals over time" in remote.http_bytes("/can").decode()
+    if state["can_spec"]["release_profile"] == PLOTS_PROFILE:
+        result["fleet_window_verification"] = fleet_window_summary()
     return result
+
+
+def fleet_window_summary():
+    """Check real query semantics on the VM; export no location or CAN payloads."""
+    remote = runtime()
+    common = [("fleet", "all"), ("activity", "1"), ("signals", "1"),
+              ("history", "1"), ("series", "1"), ("limit", "1")]
+
+    def request(route, query):
+        response = json.loads(remote.http_bytes(route + "?" + urlencode(query)))
+        assert response.get("preview") is not True
+        assert response["activity"]["bucket_seconds"] == 600
+        return response
+
+    presets = []
+    for minimum in (1, 2, 3):
+        data = request("/api/can", common + [("active_min", str(minimum))])
+        resolved = data["activity"]["resolved"]
+        assert resolved["minimum_buses"] == minimum and type(resolved["matched"]) is bool
+        assert data["filters"]["scope"] == ("window" if resolved["matched"] else "empty")
+        assert data["filters"]["from"] == resolved["from"] and data["filters"]["to"] == resolved["to"]
+        if not resolved["matched"]:
+            assert data["counts"]["received"] == 0 and not data["uploads"]
+            assert not data["history"]["readings"] and not data["history"]["series"]
+        presets.append({key: resolved[key] for key in ("minimum_buses", "matched", "from", "to")})
+    location = request("/api/dashboard", [("fleet", "all"), ("activity", "1"),
+                                          ("active_min", "3"), ("limit", "1")])
+    location_period = location["activity"]["resolved"]
+    for key in ("minimum_buses", "matched", "from", "end_exclusive", "run_from",
+                "clamped", "partial_last_bucket"):
+        assert resolved.get(key) == location_period.get(key), "CAN/location active3 resolution differs"
+    if not resolved.get("partial_last_bucket"):
+        assert resolved["to"] == location_period["to"], "CAN/location active3 end differs"
+    inventory = {row["terminal_id"] for row in data["observed_buses"]}
+    for mode in ([("selection", "none"), ("active_min", "3")], [("scope", "empty")]):
+        empty = request("/api/can", common + mode)
+        assert empty["counts"]["received"] == empty["counts"]["accepted"] == empty["counts"]["rejected"] == 0
+        assert not empty["uploads"] and not empty["history"]["readings"] and not empty["history"]["series"]
+        assert not empty["history"]["has_more"] and not empty["pagination"]["has_more"]
+        assert empty["filters"]["scope"] == "empty"
+        assert {row["terminal_id"] for row in empty["observed_buses"]} == inventory
+        if mode[0][0] == "selection":
+            assert empty["filters"]["selection"] == "none"
+            assert empty["activity"]["resolved"]["matched"] is False
+            assert not empty["activity"]["receive"]["bins"]
+    selected = sorted(inventory)[:2]
+    assert selected, "No observed CAN fleet inventory"
+    subset = request("/api/can", common + [("scope", "all")]
+                     + [("terminal_id", terminal) for terminal in selected])
+    assert subset["filters"]["terminal_ids"] == selected
+    assert all(row["terminal_id"] in selected for row in subset["uploads"])
+    assert all(row["upload"]["terminal_id"] in selected for row in subset["history"]["readings"])
+    assert all(row["terminal_id"] in selected for row in subset["history"]["series"])
+    assert {row["terminal_id"] for row in subset["observed_buses"]} == inventory
+    return {"presets": presets, "active3_matches_location": True, "explicit_none_checked": True,
+            "empty_scope_checked": True, "selected_terminals_checked": len(selected),
+            "observed_terminals": len(inventory), "live_payload_exported": False}
 
 
 def numeric_summary(uploads, fence):
@@ -284,20 +344,35 @@ def require_ingest(result):
             "No post-restart numeric CAN reading observed; do not claim parsed-value deployment")
 
 
-def inherited_asset(previous_spec, path, ancestor_spec=None):
+def spec_chain(previous_spec, ancestor_spec=None, ancestry_specs=()):
+    """Explicit newest-to-oldest chain; no discovery from local deployment state."""
+    chain = [previous_spec, *ancestry_specs]
+    if ancestor_spec is not None:
+        chain.append(ancestor_spec)
+    assert len(chain) <= MAX_SPEC_CHAIN, "CAN ancestry exceeds the bounded spec chain"
+    for spec in chain:
+        runtime().admitted_spec(spec, can_profile=True)
+    assert len({spec["commit"] for spec in chain}) == len(chain), "Repeated CAN ancestry commit"
+    assert chain[-1]["release_profile"] == PROFILE, "CAN ancestry must end at the initial CAN spec"
+    for child, parent in zip(chain, chain[1:]):
+        assert child["baseline_commit"] == parent["commit"], "CAN ancestry link differs"
+        expected = SIGNALS_PROFILE if parent["release_profile"] == PROFILE else PLOTS_PROFILE
+        assert child["release_profile"] == expected, "Unsupported CAN ancestry transition"
+    return chain
+
+
+def inherited_asset(previous_spec, path, ancestor_spec=None, ancestry_specs=()):
     """Reconstruct the initial CAN release's map, not main's undeployed map UI."""
     try:
         from . import package_release as package
     except ImportError:
         import package_release as package
     runtime().admitted_spec(previous_spec, can_profile=True)
-    if previous_spec["release_profile"] == SIGNALS_PROFILE:
-        assert ancestor_spec is not None
-        runtime().admitted_spec(ancestor_spec, can_profile=True)
-        assert ancestor_spec["release_profile"] == PROFILE
-        assert ancestor_spec["commit"] == previous_spec["baseline_commit"]
-        data = inherited_asset(ancestor_spec, path)
-        assert sha(data) == previous_spec["served_files"][path]["sha256"], "Numeric predecessor map differs"
+    if numeric_profile(previous_spec):
+        chain = spec_chain(previous_spec, ancestor_spec, ancestry_specs)
+        data = inherited_asset(chain[-1], path)
+        for spec in chain[:-1]:
+            assert sha(data) == spec["served_files"][path]["sha256"], "Numeric predecessor map differs"
         return data
     assert previous_spec["release_profile"] == PROFILE, "Only the initial CAN predecessor is admitted"
     assert path in NAV_FILES | {OLD_JS, PREFIX + "leaflet.js", PREFIX + "leaflet.css"}
@@ -311,7 +386,39 @@ def inherited_asset(previous_spec, path, ancestor_spec=None):
     return data
 
 
-def build_signals(commit, base, feature_base, config, previous_spec, *, require_readback=True, ancestor_spec=None):
+def validate_ancestry(previous_spec, ancestor_spec=None, ancestry_specs=()):
+    """Rebuild every admitted link, including payload/archive and backend hashes."""
+    chain = spec_chain(previous_spec, ancestor_spec, ancestry_specs)
+    inherited = None
+    parent = None
+    for spec in reversed(chain):
+        config = {"expectedPrevious": {
+            "release": spec["expected_previous_release"],
+            "sourceCommit": spec["expected_previous_source"],
+            "manifestSha256": spec["expected_previous_manifest"],
+        }}
+        args = (spec["commit"], spec["baseline_commit"], spec["feature_base"], config)
+        if parent is None:
+            rebuilt, _, payloads = build(*args, require_readback=False)
+            inherited = {
+                path: payloads[path] if path in payloads else inherited_asset(spec, path)
+                for path in spec["served_files"] if path not in NEW_FILES
+            }
+        else:
+            rebuilt, _, _ = _build_signals(*args, parent, inherited, require_readback=False)
+        assert rebuilt == spec, "CAN ancestry spec differs from committed derivation: " + spec["commit"]
+        parent = spec
+    return inherited
+
+
+def build_signals(commit, base, feature_base, config, previous_spec, *, require_readback=True,
+                  ancestor_spec=None, ancestry_specs=()):
+    inherited = validate_ancestry(previous_spec, ancestor_spec, ancestry_specs)
+    return _build_signals(commit, base, feature_base, config, previous_spec, inherited,
+                          require_readback=require_readback)
+
+
+def _build_signals(commit, base, feature_base, config, previous_spec, inherited, *, require_readback):
     try:
         from . import package_release as package, settings
     except ImportError:
@@ -319,11 +426,10 @@ def build_signals(commit, base, feature_base, config, previous_spec, *, require_
         import settings
     git = package.git
     runtime().admitted_spec(previous_spec, can_profile=True)
-    assert previous_spec["release_profile"] in {PROFILE, SIGNALS_PROFILE} and previous_spec["commit"] == base
-    plots = previous_spec["release_profile"] == SIGNALS_PROFILE
+    assert previous_spec["commit"] == base
+    plots = numeric_profile(previous_spec)
     changed_files = PLOT_FILES if plots else SIGNAL_FILES
     new_files = set() if plots else SIGNAL_ADDITIONS
-    assert plots == (ancestor_spec is not None), "Plots require the initial CAN map ancestry"
     assert base == config["expectedPrevious"]["sourceCommit"]
     for pin in (commit, base, feature_base):
         assert re.fullmatch(r"[0-9a-f]{40}", pin)
@@ -365,7 +471,7 @@ def build_signals(commit, base, feature_base, config, previous_spec, *, require_
             backend[path] = sha(blob.replace(b"\r\n", b"\n"))
     served, derivations = {}, {}
     for path in sorted(set(settings.SERVED) | NEW_FILES):
-        blob = payloads[path] if path in payloads else inherited_asset(previous_spec, path, ancestor_spec)
+        blob = payloads[path] if path in payloads else inherited[path]
         served[path] = {"sha256": sha(blob), "bytes": len(blob)}
         if path in NAV_FILES:
             source = git("show", commit + ":" + path)

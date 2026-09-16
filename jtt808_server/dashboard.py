@@ -339,7 +339,7 @@ class DashboardQueries:
         self, query: dict[str, list[str]], *, now: datetime | None = None,
     ) -> dict[str, Any]:
         allowed = {"scope", "hours", "from", "to", "terminal_id", "outcome", "limit", "before_id", "signals",
-                   "history", "history_before_id", "series"}
+                   "history", "history_before_id", "series", "selection", "activity", "active_min", "fleet"}
         if set(query) - allowed:
             raise DashboardQueryError("unknown CAN query parameter")
         signals = _one(query, "signals")
@@ -353,18 +353,32 @@ class DashboardQueries:
             raise DashboardQueryError("series must be 0 or 1 and requires history=1")
         current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
         scope = _one(query, "scope") or "window"
-        if scope not in {"window", "all"}:
-            raise DashboardQueryError("scope must be window or all")
+        if scope not in {"window", "all", "empty"}:
+            raise DashboardQueryError("scope must be window, all, or empty")
         terminal_ids = _terminal_ids(query)
+        selection = _one(query, "selection")
+        if selection not in {"", "none"} or (selection and terminal_ids):
+            raise DashboardQueryError("selection must be none without terminal_id")
+        fleet = _one(query, "fleet")
+        if fleet not in {"", "all"}:
+            raise DashboardQueryError("fleet must be all")
+        activity_requested = _one(query, "activity")
+        if activity_requested not in {"", "1"}:
+            raise DashboardQueryError("activity must be 1")
+        active_min = _one(query, "active_min")
+        if active_min and (active_min not in {"1", "2", "3"} or not activity_requested
+                           or scope != "window" or any(_one(query, field) for field in
+                               ("from", "to", "hours", "before_id", "history_before_id"))):
+            raise DashboardQueryError("active_min requires activity=1, 1/2/3, and no bounds or cursor")
         outcome = _one(query, "outcome") or "all"
         if outcome not in {"all", "accepted", "rejected"}:
             raise DashboardQueryError("outcome must be all, accepted, or rejected")
         hours = _one(query, "hours")
         start_value, end_value = _one(query, "from"), _one(query, "to")
-        if hours and (hours not in {"0.25", "1", "24", "168"} or start_value or end_value):
-            raise DashboardQueryError("hours must be 0.25, 1, 24, or 168 without explicit bounds")
-        if scope == "all" and (hours or start_value or end_value):
-            raise DashboardQueryError("all retained scope does not take time bounds")
+        if hours and (hours not in {"0.25", "1", "6", "24", "168", "720"} or start_value or end_value):
+            raise DashboardQueryError("hours must be 0.25, 1, 6, 24, 168, or 720 without explicit bounds")
+        if scope in {"all", "empty"} and (hours or start_value or end_value):
+            raise DashboardQueryError("all retained and empty scopes do not take time bounds")
         start = end = None
         if scope == "window":
             try:
@@ -390,14 +404,11 @@ class DashboardQueries:
         if terminal_ids:
             clauses.append("terminal_id IN (" + ",".join("?" for _ in terminal_ids) + ")")
             parameters.extend(terminal_ids)
-        if start is not None and end is not None:
-            # Historical rows can use either Z or +00:00; compare instants, not suffixes.
-            clauses.append("julianday(received_at) BETWEEN julianday(?) AND julianday(?)")
-            parameters.extend((_database_time(start), _database_time(end)))
         if outcome != "all":
             clauses.append("accepted = ?")
             parameters.append(int(outcome == "accepted"))
-        where = " AND ".join(clauses)
+        activity = None
+        observed_buses = []
         with closing(self._connect()) as connection:
             deadline = time.monotonic() + 2
             connection.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
@@ -409,6 +420,29 @@ class DashboardQueries:
                    FROM raw_frames WHERE terminal_id IS NOT NULL
                    GROUP BY terminal_id ORDER BY terminal_id LIMIT 101"""
             ).fetchall()
+            if fleet:
+                observed_buses = self._bus_status(connection, [dict(row) for row in inventory[:100]], [], current)
+            if activity_requested:
+                selected_ids = [] if selection else terminal_ids or [row["terminal_id"] for row in inventory]
+                received = self._activity_counts(connection, selected_ids, current)
+                resolution = self._active_period(received["bins"], int(active_min), current) if active_min else None
+                if resolution:
+                    scope = "window" if resolution["matched"] else "empty"
+                    start = _parse_time(resolution["from"], "from") if resolution["matched"] else None
+                    end = _parse_time(resolution["to"], "to") if resolution["matched"] else None
+                activity = {
+                    "as_of": _format_time(current), "bucket_seconds": ACTIVITY_SECONDS,
+                    "basis": "location reports: distinct selected terminals with positioned, nonzero coordinates and reported speed > 0",
+                    "receive": self._activity_series(received, current, "received_at"),
+                    "resolved": resolution,
+                }
+            if selection or scope == "empty":
+                clauses.append("0")
+            if start is not None and end is not None:
+                # Historical rows can use either Z or +00:00; compare instants, not suffixes.
+                clauses.append("julianday(received_at) BETWEEN julianday(?) AND julianday(?)")
+                parameters.extend((_database_time(start), _database_time(end)))
+            where = " AND ".join(clauses)
             totals = connection.execute(
                 f"""SELECT COUNT(*) AS received, COALESCE(SUM(accepted),0) AS accepted,
                            MAX(received_at) AS last_received_at FROM raw_frames WHERE {where}""",
@@ -511,6 +545,12 @@ class DashboardQueries:
             }
             if series == "1":
                 result["history"]["series"] = list(history_series.values())
+        if fleet:
+            result["observed_buses"] = observed_buses
+        if activity_requested:
+            result["activity"] = activity
+        if selection:
+            result["filters"]["selection"] = "none"
         return result
 
     def event_log(self, query: dict[str, list[str]]) -> dict[str, Any]:

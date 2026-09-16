@@ -38,6 +38,11 @@ async function settled(failed = false) {
   assert.equal(await evaluate("canConsole.failed"), failed, await evaluate("canElement('can-error').textContent"));
 }
 async function change(id, value) {
+  if (id === "can-terminal") {
+    await evaluate(`canConsole.applySelection(${JSON.stringify(value ? [value] : [])}, ${!value})`);
+    await settled();
+    return;
+  }
   await evaluate(`canElement(${JSON.stringify(id)}).value=${JSON.stringify(value)};
     canElement(${JSON.stringify(id)}).dispatchEvent(new Event("change",{bubbles:true}));`);
   await settled();
@@ -50,6 +55,7 @@ async function main() {
   try {
     await browser.launch(base + "/can", {timezone: "America/Los_Angeles", preload});
     await settled();
+    await change("can-window", "24");
     assert.equal(await evaluate("canElement('can-preview').hidden"), false);
     assert.equal(await evaluate("canElement('can-total').textContent"), "26");
     assert.equal(await evaluate("canElement('can-accepted').textContent"), "19");
@@ -96,8 +102,8 @@ async function main() {
 
     // Filter changes during an in-flight read queue one fresh request, never stale rendering.
     await evaluate(`canConsole.request();
-      canElement('can-terminal').value='000000000001';canElement('can-terminal').dispatchEvent(new Event('change'));
-      canElement('can-terminal').value='000000000002';canElement('can-terminal').dispatchEvent(new Event('change'));`);
+      canConsole.applySelection(['000000000001']);
+      canConsole.applySelection(['000000000002']);`);
     await settled();
     assert.equal(await evaluate("canConsole.snapshot.uploads.every(item=>item.terminal_id==='000000000002')"), true);
     const goodSnapshot = await evaluate("JSON.stringify(canConsole.snapshot)");
@@ -134,8 +140,8 @@ async function main() {
       await delay(80);
       assert.equal(await evaluate("document.documentElement.scrollWidth>innerWidth"), false, name + " page overflow");
       assert.equal(await evaluate("getComputedStyle(document.querySelector('.can-table-scroll')).overflowX"), "auto");
-      await evaluate("canElement('can-terminal').focus()");
-      assert.equal(await evaluate("document.activeElement.id"), "can-terminal");
+      await evaluate("canElement('fleet-list').querySelector('input').focus()");
+      assert.equal(await evaluate("document.activeElement.className"), "bus-select");
       assert.ok(await evaluate("document.querySelector('.page-links a[href=\"/\"]').getBoundingClientRect().width>0"));
       viewports.push(name);
     }

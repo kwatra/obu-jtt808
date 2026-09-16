@@ -14,7 +14,7 @@ const preload = `
     return new Response(JSON.stringify(data), {status:200});
   };
 `;
-const selector = '.can-plot[data-plot-terminal="000000000001"][data-spn="190"][data-source="69"][data-channel="0"]';
+const selector = '.can-plot-series[data-plot-terminal="000000000001"][data-spn="190"][data-source="69"][data-channel="0"]';
 async function settled(failed = false) {
   await browser.until("typeof canConsole!=='undefined' && !canConsole.busy && !canConsole.pending && canConsole.snapshot");
   assert.equal(await browser.evaluate("canConsole.failed"), failed, await browser.evaluate("canElement('can-error').textContent"));
@@ -23,18 +23,26 @@ async function main() {
   try {
     await browser.launch(base + "/can", {preload});
     await settled();
+    await browser.evaluate("canElement('can-window').value='24';canElement('can-window').dispatchEvent(new Event('change'))");
+    await settled();
     await browser.evaluate("canElement('can-auto').checked=false");
     assert.ok(await browser.evaluate("canConsole.historyScanned>500"));
     assert.equal(await browser.evaluate("canConsole.snapshot.uploads.every(u=>u.readings.length===0)"), true);
-    const chart = "document.querySelector(" + JSON.stringify(selector) + ")";
-    assert.equal(await browser.evaluate(chart + ".dataset.points"), "6");
-    assert.equal(await browser.evaluate(chart + ".dataset.numeric"), "5");
-    assert.equal(await browser.evaluate(chart + ".querySelectorAll('polyline').length"), 2, "Null and long time gaps must break paths");
-    assert.equal(await browser.evaluate(chart + ".querySelectorAll('polyline.rejected').length"), 2);
-    assert.equal(await browser.evaluate(chart + ".querySelectorAll('.sample-dot').length"), 1);
+    const series = "document.querySelector(" + JSON.stringify(selector) + ")";
+    const chart = series + ".closest('.can-plot')";
+    assert.equal(await browser.evaluate(series + ".dataset.points"), "6");
+    assert.equal(await browser.evaluate(series + ".dataset.numeric"), "5");
+    assert.equal(await browser.evaluate(series + ".querySelectorAll('polyline').length"), 2, "Null and long time gaps must break paths");
+    assert.equal(await browser.evaluate(series + ".querySelectorAll('polyline.rejected').length"), 2);
+    assert.equal(await browser.evaluate(series + ".querySelectorAll('.sample-dot').length"), 1);
     assert.match(await browser.evaluate(chart + ".textContent"), /rpm.*Server receipt time \/ IST/);
     assert.equal(await browser.evaluate("Array.from(document.querySelectorAll('.can-chart')).some(n=>/NaN|Infinity/.test(n.outerHTML))"), false);
-    assert.match(await browser.evaluate(`document.querySelector('.can-plot[data-channel="1"]').textContent`), /No numeric readings/);
+    assert.match(await browser.evaluate(chart + ".textContent"), /CAN2.*No numeric readings/);
+    await browser.evaluate(`{
+      const source=${chart}.querySelector('select');
+      source.value=Array.from(source.options).find(option=>option.textContent.includes('000000000001 / CAN1 / source 0x45')).value;
+      source.dispatchEvent(new Event('change'));
+    }`);
     await browser.evaluate(`{
       const slider=${chart}.querySelector('input'); slider.value='0'; slider.dispatchEvent(new Event('input'));
     }`);
@@ -69,7 +77,7 @@ async function main() {
       assert.equal(await browser.evaluate("document.documentElement.scrollWidth>innerWidth"), false);
       assert.ok(await browser.evaluate(chart + ".querySelector('svg').getBoundingClientRect().height>100"));
     }
-    await browser.evaluate("canElement('can-terminal').value='000000000099'; canConsole.latest()");
+    await browser.evaluate("canConsole.applySelection(['000000000099'])");
     await settled();
     assert.match(await browser.evaluate("canElement('can-plots').textContent"), /No decoded signal samples/);
     assert.equal(browser.errors.length, 0, JSON.stringify(browser.errors));
