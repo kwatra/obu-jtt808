@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import ipaddress
 import json
 from pathlib import Path
 import sqlite3
@@ -13,6 +14,19 @@ from .protocol import Header, Message, location_event_identity
 
 
 SCHEMA_VERSION = 1
+
+
+ZERO_TERMINALS = ("0" * 12, "0" * 20)
+
+
+def bus_identity(terminal_id: str, peer_ip: str) -> str:
+    """Scope ambiguous all-zero wire identities to a canonical source address."""
+    if terminal_id not in ZERO_TERMINALS:
+        return terminal_id
+    address = ipaddress.ip_address(peer_ip)
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    return f"{terminal_id}@{address}"
 
 
 @dataclass(frozen=True)
@@ -191,16 +205,35 @@ class SQLiteStore:
         event_key = fix_key = body_digest = None
         duplicate = timestamp_conflict = False
         if accepted and message.header.message_id == 0x0200:
+            terminal = message.header.terminal_id
+            identity = bus_identity(terminal, peer_ip)
             event_key, fix_key, body_digest = location_event_identity(
-                message.header.terminal_id, message.body, parsed
+                identity, message.body, parsed
             )
-            duplicate = self.connection.execute(
-                "SELECT 1 FROM locations WHERE event_key = ?", (event_key,)
-            ).fetchone() is not None
-            timestamp_conflict = self.connection.execute(
-                "SELECT 1 FROM locations WHERE fix_key = ? AND body_sha256 <> ? LIMIT 1",
-                (fix_key, body_digest),
-            ).fetchone() is not None
+            if terminal in ZERO_TERMINALS:
+                # Retained raw arrivals also cover pre-upgrade cross-source deduplication.
+                legacy_event, legacy_fix, _ = location_event_identity(terminal, message.body, parsed)
+                self.connection.create_function("bus_identity", 2, bus_identity, deterministic=True)
+                duplicate = self.connection.execute(
+                    """SELECT 1 FROM raw_frames WHERE event_key IN (?,?) AND message_id=512
+                       AND accepted=1 AND body=? AND bus_identity(terminal_id,peer_ip)=? LIMIT 1""",
+                    (event_key, legacy_event, message.body, identity),
+                ).fetchone() is not None
+                timestamp_conflict = self.connection.execute(
+                    """SELECT 1 FROM locations AS l JOIN raw_frames AS r ON r.event_key=l.event_key
+                       WHERE l.fix_key IN (?,?) AND l.body_sha256<>?
+                       AND r.message_id=512 AND r.accepted=1
+                       AND bus_identity(r.terminal_id,r.peer_ip)=? LIMIT 1""",
+                    (fix_key, legacy_fix, body_digest, identity),
+                ).fetchone() is not None
+            else:
+                duplicate = self.connection.execute(
+                    "SELECT 1 FROM locations WHERE event_key = ?", (event_key,)
+                ).fetchone() is not None
+                timestamp_conflict = self.connection.execute(
+                    "SELECT 1 FROM locations WHERE fix_key = ? AND body_sha256 <> ? LIMIT 1",
+                    (fix_key, body_digest),
+                ).fetchone() is not None
 
         parsed_json = json.dumps(
             parsed, separators=(",", ":"), sort_keys=True, default=_json_default

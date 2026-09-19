@@ -115,7 +115,7 @@ def validate_bundle(state, bundle, final, opening=None, conservative=None):
         else {"issued_at", "read", "restore", "retain"}),
         "Invalid lease bundle")
     require(type(bundle["issued_at"]) in (int, float)
-            and 0 <= time.time() - bundle["issued_at"] < 30, "Fresh signed requests are required")
+            and -5 <= time.time() - bundle["issued_at"] < 30, "Fresh signed requests are required")
     body = {"instanceName": state["target"]["instance"]}
     validate_envelope(bundle["read"], state["target"], "GetInstancePortStates", body)
     validate_envelope(bundle["restore"], state["target"], "PutInstancePublicPorts", {**body, "portInfos": final})
@@ -141,7 +141,8 @@ def report(state):
         "run_id", "phase", "generation", "deadline_epoch", "lease_until_epoch",
         "final", "scan", "admissions", "summary", "error", "close_operations",
         "closed_epoch", "connections_dropped", "stale", "pruned", "firewall_closed_epoch",
-        "conservative", "pruning_deferred", "prune_recheck_error",
+        "conservative", "pruning_deferred", "prune_recheck_error", "evidence_errors",
+        "allow_unknown_terminals", "test_admissions", "test_cleanup",
     ) if key in state}
 
 
@@ -151,7 +152,9 @@ def persist(work, state):
 
 
 def monitor(work, state):
-    return registry_type(state["previous"])(work, backup_helper, scope=state["scope"])
+    return registry_type(state["previous"])(
+        work, backup_helper, scope=state["scope"],
+        allow_unknown_terminals=state.get("allow_unknown_terminals", False))
 
 
 def registry_type(previous):
@@ -186,6 +189,9 @@ def prepare(work, request):
         isinstance(value, str) and re.fullmatch(r"(?:[0-9]{12}|[0-9]{20})", value) for value in scope)),
         "Invalid terminal scope")
     previous = request["previous"]
+    allow_unknown = request.get("allow_unknown_terminals", False)
+    require(type(allow_unknown) is bool and (not allow_unknown or scope is None),
+            "Invalid unknown-terminal test policy")
     checked_release(previous)
     state = {
         "run_id": request["run_id"], "target": target, "baseline": final, "final": final, "conservative": final,
@@ -195,6 +201,7 @@ def prepare(work, request):
         "lease_until_epoch": time.time() + LEASE_SECONDS, "admissions": [],
         "stale_days": stale_days(request["stale_days"]), "pruned": [],
         "previous": previous,
+        "allow_unknown_terminals": allow_unknown, "test_admissions": [],
     }
     bootstrap = controller_ssh(final, state["controller"])
     validate_bundle(state, request["bundle"], final, bootstrap)
@@ -251,7 +258,10 @@ def change(work, state, action, request):
             return {**report(state), "tick_not_applied": "window-ended"}
         require_active(state, request)
         candidates = request.get("candidates", [])
-        require(len(candidates) <= 8, "At most eight admissions per tick")
+        test_candidates = request.get("test_candidates", [])
+        require(not test_candidates or state.get("allow_unknown_terminals", False),
+                "Unknown-terminal test enrollment was not authorized")
+        require(len(candidates) + len(test_candidates) <= 8, "At most eight admissions per tick")
         to_prune = request.get("prune", [])
         retained = state.get("conservative", state["baseline"])
         stale = monitor(work, state).stale_sources(ingest_sources(retained), state["stale_days"])
@@ -265,11 +275,14 @@ def change(work, state, action, request):
         require(get_ports(state, request["bundle"]) == discovery(state["final"], state["controller"]),
                 "Concurrent firewall drift; stop discovery")
         # Persist the authenticated-source cleanup target before changing registry bytes.
-        if candidates:
+        if candidates or test_candidates:
             fresh = monitor(work, state).scan()
             eligible = {(row["terminal_id"], row["cidr"]) for row in fresh["candidates"]}
             require(all((row["terminal_id"], row["cidr"]) in eligible for row in candidates),
                     "Caller proposed a source without on-VM authentication evidence")
+            test_eligible = {(row["terminal_id"], row["cidr"]) for row in fresh.get("test_candidates", [])}
+            require(all((row["terminal_id"], row["cidr"]) in test_eligible for row in test_candidates),
+                    "Caller proposed test enrollment without on-VM registration evidence")
         require(not expired(state), "Deadline elapsed while checking admission")
         state["bundle"] = request["bundle"]
         state["final"] = final
@@ -281,6 +294,8 @@ def change(work, state, action, request):
         persist(work, state)
         if candidates:
             state["admissions"].append(monitor(work, state).admit(candidates))
+        if test_candidates:
+            state["test_admissions"].append(monitor(work, state).admit_tests(test_candidates))
         state["scan"] = monitor(work, state).scan()
         state["stale"] = monitor(work, state).stale_sources(ingest_sources(conservative), state["stale_days"])
     elif action == "request-close":
@@ -328,8 +343,16 @@ def close(work, state):
     networks = [ipaddress.ip_network(cidr) for cidr in ingest_sources(state["final"])]
     denied = {peer for peer in peers(6807) if not any(ipaddress.ip_address(peer) in net for net in networks)}
     state["connections_dropped"] = state.get("connections_dropped", 0) + drop_peers(6807, denied)
-    state["scan"] = monitor(work, state).scan()
-    state["summary"] = monitor(work, state).summary()
+    if state.get("allow_unknown_terminals"):
+        state["test_cleanup"] = monitor(work, state).revoke_tests()
+        persist(work, state)
+    state["evidence_errors"] = {}
+    for name in ("scan", "summary"):
+        try:
+            state[name] = getattr(monitor(work, state), name)()
+        except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as error:
+            state.pop(name, None)
+            state["evidence_errors"][name] = type(error).__name__ + ": final evidence unverified"
     state["phase"] = "firewall_closed"
     persist(work, state)
     # Receipt explicitly precedes SSH destruction, not a claim that host cleanup already finished.

@@ -18,7 +18,8 @@ from urllib.parse import parse_qs, quote, urlparse, urlsplit
 from .can_signals import readings as can_readings
 from .config import DashboardConfig
 from .observability import Metrics
-from .protocol import ProtocolError, parse_can_upload, parse_frame
+from .protocol import ProtocolError, location_event_identity, parse_can_upload, parse_frame, parse_location
+from .storage import ZERO_TERMINALS, bus_identity
 
 
 ASSET_DIRECTORY = Path(__file__).with_name("dashboard_assets")
@@ -197,7 +198,7 @@ class DashboardQueries:
             ),
             "scope": "current_process",
         }
-        return {
+        return _identity_metadata({
             "generated_at": _format_time(current),
             "server": {
                 "ready": bool(ready),
@@ -242,7 +243,7 @@ class DashboardQueries:
                 "clock_skew_seconds": self.config.clock_skew_seconds,
                 "route_gap_seconds": self.config.route_gap_seconds,
             },
-        }
+        })
 
     def _activity_counts(
         self, connection: sqlite3.Connection, terminal_ids: list[str], now: datetime,
@@ -259,13 +260,13 @@ class DashboardQueries:
         rows = connection.execute(
             f"""SELECT terminal_id, first_received_at, gps_time, speed_kph, status,
                        latitude, longitude, parsed_json
-                FROM locations WHERE terminal_id IN ({placeholders})""", terminal_ids,
+                FROM dashboard_locations WHERE terminal_id IN ({placeholders})""", terminal_ids,
         )
         for row in rows:
             try:
                 received = _parse_time(row["first_received_at"], "received_at")
                 reported = _parse_time(row["gps_time"], "gps_time") - timedelta(
-                    minutes=self.config.gps_utc_offsets.get(row["terminal_id"], 0))
+                    minutes=self.config.gps_utc_offsets.get(_wire_terminal(row["terminal_id"]), 0))
                 if received > now or reported > now:
                     continue
                 if gps and ((from_time and (received < from_time or reported < from_time))
@@ -331,8 +332,58 @@ class DashboardQueries:
         uri = f"file:{quote(resolved, safe='/:')}?mode=ro"
         connection = sqlite3.connect(uri, uri=True, timeout=2.0)
         connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA query_only=ON")
         connection.execute("PRAGMA busy_timeout=2000")
+        connection.create_function("bus_identity", 2, bus_identity, deterministic=True)
+        connection.create_function(
+            "location_key", 2,
+            lambda terminal, body: location_event_identity(terminal, body, parse_location(body))[0],
+            deterministic=True)
+        zero_ids = ",".join("'" + terminal + "'" for terminal in ZERO_TERMINALS)
+        columns = [row["name"] for row in connection.execute("PRAGMA main.table_info(raw_frames)")]
+        projection = [
+            "bus_identity(r.terminal_id,r.peer_ip) AS terminal_id" if name == "terminal_id" else
+            """CASE WHEN r.message_id=512 AND r.accepted=1
+                THEN EXISTS (
+                    SELECT 1 FROM main.raw_frames AS earlier
+                    WHERE earlier.event_key IN (
+                        r.event_key, location_key(r.terminal_id,r.body),
+                        location_key(bus_identity(r.terminal_id,r.peer_ip),r.body)
+                    ) AND earlier.id<r.id AND earlier.accepted=1 AND earlier.message_id=512
+                    AND earlier.body=r.body
+                    AND bus_identity(earlier.terminal_id,earlier.peer_ip)=bus_identity(r.terminal_id,r.peer_ip)
+                ) ELSE r.duplicate END AS duplicate""" if name == "duplicate" else f'r."{name}"'
+            for name in columns
+        ]
+        # Separate branches retain indexed terminal lookups for the ordinary fleet.
+        # These connection-local views never alter persisted evidence or the schema.
+        connection.execute(f"""
+            CREATE TEMP VIEW dashboard_frames AS
+            SELECT * FROM main.raw_frames
+            WHERE terminal_id NOT IN ({zero_ids}) OR terminal_id IS NULL
+            UNION ALL
+            SELECT {','.join(projection)} FROM main.raw_frames AS r WHERE r.terminal_id IN ({zero_ids})
+        """)
+        connection.executescript(f"""
+            CREATE TEMP VIEW dashboard_locations AS
+            SELECT terminal_id,gps_time,first_received_at,raw_frame_id,latitude,longitude,
+                   speed_kph,direction_degrees,alarm,status,parsed_json
+            FROM main.locations WHERE terminal_id NOT IN ({zero_ids})
+            UNION ALL
+            SELECT terminal_id,json_extract(parsed_json,'$.gps_time'),received_at,id,
+                   json_extract(parsed_json,'$.latitude'),json_extract(parsed_json,'$.longitude'),
+                   json_extract(parsed_json,'$.speed_kph'),json_extract(parsed_json,'$.direction_degrees'),
+                   json_extract(parsed_json,'$.alarm'),json_extract(parsed_json,'$.status'),parsed_json
+            FROM (
+                SELECT bus_identity(r.terminal_id,r.peer_ip) AS terminal_id,r.received_at,
+                       r.id,m.parsed_json,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY bus_identity(r.terminal_id,r.peer_ip),r.body ORDER BY r.id
+                       ) AS source_occurrence
+                FROM main.raw_frames AS r JOIN main.messages AS m ON m.raw_frame_id=r.id
+                WHERE r.terminal_id IN ({zero_ids}) AND r.message_id=512 AND r.accepted=1
+            ) WHERE source_occurrence=1;
+        """)
+        connection.execute("PRAGMA query_only=ON")
         return connection
 
     def can_snapshot(
@@ -417,7 +468,7 @@ class DashboardQueries:
                 """SELECT terminal_id,
                           SUM(CASE WHEN message_id=1797 THEN 1 ELSE 0 END) AS upload_count,
                           MAX(CASE WHEN message_id=1797 THEN received_at END) AS last_can_received_at
-                   FROM raw_frames WHERE terminal_id IS NOT NULL
+                   FROM dashboard_frames WHERE terminal_id IS NOT NULL
                    GROUP BY terminal_id ORDER BY terminal_id LIMIT 101"""
             ).fetchall()
             if fleet:
@@ -445,7 +496,7 @@ class DashboardQueries:
             where = " AND ".join(clauses)
             totals = connection.execute(
                 f"""SELECT COUNT(*) AS received, COALESCE(SUM(accepted),0) AS accepted,
-                           MAX(received_at) AS last_received_at FROM raw_frames WHERE {where}""",
+                           MAX(received_at) AS last_received_at FROM dashboard_frames WHERE {where}""",
                 parameters,
             ).fetchone()
             cursor_clause = " AND id < ?" if before is not None else ""
@@ -453,7 +504,7 @@ class DashboardQueries:
                 f"""SELECT id, received_at, terminal_id, serial, protocol_edition,
                            accepted, valid, error_code,
                            CASE WHEN length(raw) <= 2100 THEN raw END AS raw
-                    FROM raw_frames WHERE {where}{cursor_clause} ORDER BY id DESC LIMIT ?""",
+                    FROM dashboard_frames WHERE {where}{cursor_clause} ORDER BY id DESC LIMIT ?""",
                 [*parameters, *([before] if before is not None else []), limit + 1],
             ).fetchall()
             history_rows = []
@@ -463,7 +514,7 @@ class DashboardQueries:
                     f"""SELECT id, received_at, terminal_id, serial, protocol_edition,
                                accepted, valid, error_code,
                                CASE WHEN length(raw) <= 2100 THEN raw END AS raw
-                        FROM raw_frames WHERE {where}{history_cursor} ORDER BY id DESC LIMIT 501""",
+                        FROM dashboard_frames WHERE {where}{history_cursor} ORDER BY id DESC LIMIT 501""",
                     [*parameters, *([history_before] if history_before is not None else [])],
                 ).fetchall()
         uploads = []
@@ -482,7 +533,7 @@ class DashboardQueries:
                 if not row["valid"] or row["raw"] is None:
                     raise ProtocolError("invalid_envelope", "retained envelope is invalid or oversized")
                 message = parse_frame(row["raw"])
-                if message.header.message_id != 0x0705 or message.header.terminal_id != row["terminal_id"]:
+                if message.header.message_id != 0x0705 or message.header.terminal_id != _wire_terminal(row["terminal_id"]):
                     raise ProtocolError("envelope_mismatch", "stored envelope does not match CAN inventory")
                 if message.header.encryption:
                     raise ProtocolError("application_encryption_unsupported", "encrypted CAN upload")
@@ -551,7 +602,7 @@ class DashboardQueries:
             result["activity"] = activity
         if selection:
             result["filters"]["selection"] = "none"
-        return result
+        return _identity_metadata(result)
 
     def event_log(self, query: dict[str, list[str]]) -> dict[str, Any]:
         """Return a bounded, sanitized raw-format ingestion event stream."""
@@ -593,7 +644,7 @@ class DashboardQueries:
                        rf.message_id, rf.serial, rf.protocol_edition,
                        rf.checksum_ok, rf.valid, rf.accepted, rf.duplicate,
                        rf.error_code, m.name
-                FROM raw_frames AS rf
+                FROM dashboard_frames AS rf
                 LEFT JOIN messages AS m ON m.raw_frame_id = rf.id
                 WHERE {' AND '.join(clauses)}
                 ORDER BY rf.id DESC
@@ -630,7 +681,7 @@ class DashboardQueries:
             }
             for row in visible_rows
         ]
-        return {
+        return _identity_metadata({
             "entries": entries,
             "filters": {
                 "terminal_id": terminal_ids[0] if len(terminal_ids) == 1 else None,
@@ -647,10 +698,10 @@ class DashboardQueries:
                 "message_body",
                 "parsed_payload",
                 "authentication_material",
-                "peer_address",
+                "peer_port_and_nonzero_terminal_peer_address",
                 "error_detail",
             ],
-        }
+        })
 
     @staticmethod
     def _terminals(connection: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -659,7 +710,7 @@ class DashboardQueries:
             SELECT terminal_id, MAX(received_at) AS last_received_at,
                    SUM(accepted) AS accepted_frames,
                    SUM(CASE WHEN accepted = 0 THEN 1 ELSE 0 END) AS rejected_frames
-            FROM raw_frames
+            FROM dashboard_frames
             WHERE terminal_id IS NOT NULL
             GROUP BY terminal_id
             ORDER BY terminal_id
@@ -717,7 +768,7 @@ class DashboardQueries:
                    SUM(CASE WHEN message_id = 0x0002 AND accepted = 1 THEN 1 ELSE 0 END) AS heartbeats,
                    SUM(CASE WHEN message_id = 0x0100 AND accepted = 1 THEN 1 ELSE 0 END) AS registrations,
                    MAX(received_at) AS last_received_at
-            FROM raw_frames WHERE {where}
+            FROM dashboard_frames WHERE {where}
             """,
             parameters,
         ).fetchone()
@@ -728,7 +779,7 @@ class DashboardQueries:
             f"""
             SELECT COALESCE(SUM(conflict_count), 0) AS conflicts FROM (
                 SELECT COUNT(*) - 1 AS conflict_count
-                FROM locations
+                FROM dashboard_locations
                 WHERE {location_where}
                 GROUP BY terminal_id, gps_time
                 HAVING COUNT(*) > 1
@@ -737,13 +788,13 @@ class DashboardQueries:
             location_parameters,
         ).fetchone()
         location_count_row = connection.execute(
-            f"SELECT COUNT(*) AS count FROM locations WHERE {location_where}",
+            f"SELECT COUNT(*) AS count FROM dashboard_locations WHERE {location_where}",
             location_parameters,
         ).fetchone()
         reasons = connection.execute(
             f"""
             SELECT COALESCE(error_code, 'unspecified') AS reason, COUNT(*) AS count
-            FROM raw_frames
+            FROM dashboard_frames
             WHERE {where} AND accepted = 0
             GROUP BY COALESCE(error_code, 'unspecified')
             ORDER BY count DESC, reason
@@ -809,7 +860,7 @@ class DashboardQueries:
                            PARTITION BY terminal_id
                            ORDER BY first_received_at, raw_frame_id
                        ) AS previous_gps_time
-                FROM locations
+                FROM dashboard_locations
                 WHERE {terminal_clause}
             )
             SELECT * FROM ordered
@@ -881,7 +932,7 @@ class DashboardQueries:
                            PARTITION BY terminal_id
                            ORDER BY first_received_at, raw_frame_id
                        ) AS previous_gps_time
-                FROM locations
+                FROM dashboard_locations
                 WHERE {where}
             )
             SELECT * FROM ordered
@@ -914,7 +965,7 @@ class DashboardQueries:
                    MAX(CASE WHEN message_id = 0x0102 AND accepted = 1 THEN received_at END) AS last_authentication_at,
                    MAX(CASE WHEN message_id = 0x0002 AND accepted = 1 THEN received_at END) AS last_heartbeat_at,
                    MAX(CASE WHEN message_id = 0x0200 AND accepted = 1 THEN received_at END) AS last_location_at
-            FROM raw_frames WHERE {where}
+            FROM dashboard_frames WHERE {where}
             """,
             parameters,
         ).fetchone()
@@ -936,7 +987,7 @@ class DashboardQueries:
             ping = connection.execute(
                 """
                 SELECT received_at, message_id, accepted, error_code
-                FROM raw_frames
+                FROM dashboard_frames
                 WHERE terminal_id = ?
                 ORDER BY received_at DESC, id DESC
                 LIMIT 1
@@ -978,7 +1029,7 @@ class DashboardQueries:
                    SUM(rf.accepted) AS accepted,
                    SUM(CASE WHEN rf.accepted = 0 THEN 1 ELSE 0 END) AS rejected,
                    MAX(rf.received_at) AS latest_received_at
-            FROM raw_frames AS rf
+            FROM dashboard_frames AS rf
             LEFT JOIN messages AS m ON m.raw_frame_id = rf.id
             WHERE {where}
             GROUP BY rf.message_id, m.name
@@ -1014,7 +1065,7 @@ class DashboardQueries:
             registration_row = connection.execute(
                 """
                 SELECT m.parsed_json, rf.received_at
-                FROM raw_frames AS rf
+                FROM dashboard_frames AS rf
                 JOIN messages AS m ON m.raw_frame_id = rf.id
                 WHERE rf.terminal_id = ? AND rf.message_id = 0x0100
                   AND rf.accepted = 1
@@ -1041,7 +1092,7 @@ class DashboardQueries:
             status_row = connection.execute(
                 """
                 SELECT m.parsed_json, rf.received_at
-                FROM raw_frames AS rf
+                FROM dashboard_frames AS rf
                 JOIN messages AS m ON m.raw_frame_id = rf.id
                 WHERE rf.terminal_id = ? AND rf.message_id = 0x0B12
                   AND rf.accepted = 1
@@ -1068,7 +1119,7 @@ class DashboardQueries:
             window_row = connection.execute(
                 """
                 SELECT m.parsed_json, rf.received_at
-                FROM raw_frames AS rf
+                FROM dashboard_frames AS rf
                 JOIN messages AS m ON m.raw_frame_id = rf.id
                 WHERE rf.terminal_id = ? AND rf.message_id = 0x0FF0
                   AND rf.accepted = 1
@@ -1094,7 +1145,7 @@ class DashboardQueries:
             latest_location_row = connection.execute(
                 """
                 SELECT parsed_json
-                FROM locations
+                FROM dashboard_locations
                 WHERE terminal_id = ?
                 ORDER BY raw_frame_id DESC
                 LIMIT 1
@@ -1133,7 +1184,8 @@ class DashboardQueries:
 
     def _safe_location(self, row: sqlite3.Row, now: datetime) -> dict[str, Any]:
         parsed = json.loads(row["parsed_json"])
-        offset_minutes = self.config.gps_utc_offsets.get(row["terminal_id"], 0)
+        wire_terminal = _wire_terminal(row["terminal_id"])
+        offset_minutes = self.config.gps_utc_offsets.get(wire_terminal, 0)
         offset = timedelta(minutes=offset_minutes)
         # Ingestion preserves the BCD wall clock with a legacy Z suffix.
         # Interpret only explicitly configured terminals here, without rewriting evidence.
@@ -1159,7 +1211,7 @@ class DashboardQueries:
             "terminal_id": row["terminal_id"],
             "gps_time": _format_time(gps_time),
             "gps_utc_offset_minutes": offset_minutes,
-            "gps_timezone_configured": row["terminal_id"] in self.config.gps_utc_offsets,
+            "gps_timezone_configured": wire_terminal in self.config.gps_utc_offsets,
             "received_at": _format_time(received_at),
             "latitude": latitude,
             "longitude": longitude,
@@ -1398,6 +1450,26 @@ def _one(query: dict[str, list[str]], name: str) -> str:
     return values[0].strip() if values else ""
 
 
+def _wire_terminal(identity: str) -> str:
+    return identity.split("@", 1)[0]
+
+
+def _identity_metadata(value: Any) -> Any:
+    if isinstance(value, dict):
+        identity = value.get("terminal_id")
+        if isinstance(identity, str) and "@" in identity:
+            value.update(bus_key=identity, wire_terminal_id=_wire_terminal(identity),
+                         identity_basis="source_ip_and_terminal" if "@" in identity else "terminal",
+                         physical_identity_verified=False)
+        for item in value.values():
+            if isinstance(item, (dict, list)):
+                _identity_metadata(item)
+    elif isinstance(value, list):
+        for item in value:
+            _identity_metadata(item)
+    return value
+
+
 def _terminal_ids(query: dict[str, list[str]]) -> list[str]:
     terminal_ids: list[str] = []
     for value in query.get("terminal_id", []):
@@ -1405,10 +1477,22 @@ def _terminal_ids(query: dict[str, list[str]]) -> list[str]:
             terminal_id = terminal_id.strip()
             if not terminal_id:
                 continue
-            if not terminal_id.isdigit() or len(terminal_id) not in {12, 20}:
+            wire_terminal = _wire_terminal(terminal_id)
+            if not wire_terminal.isascii() or not wire_terminal.isdigit() or len(wire_terminal) not in {12, 20}:
                 raise DashboardQueryError(
-                    "terminal_id must be 12 or 20 decimal digits"
+                    "terminal_id must be 12 or 20 decimal digits, optionally source-scoped for all-zero IDs"
                 )
+            if "@" in terminal_id:
+                try:
+                    if wire_terminal not in ZERO_TERMINALS:
+                        raise ValueError("only all-zero IDs may be source-scoped")
+                    canonical = bus_identity(wire_terminal, terminal_id.split("@", 1)[1])
+                    if canonical != terminal_id:
+                        raise ValueError("source address must be canonical")
+                except ValueError as exc:
+                    raise DashboardQueryError("invalid source-scoped terminal_id") from exc
+            elif terminal_id in ZERO_TERMINALS:
+                raise DashboardQueryError("all-zero terminal_id requires the source-scoped key from the bus inventory")
             if terminal_id not in terminal_ids:
                 terminal_ids.append(terminal_id)
     if len(terminal_ids) > 100:

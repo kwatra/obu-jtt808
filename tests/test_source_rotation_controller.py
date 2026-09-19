@@ -29,6 +29,55 @@ def arguments(**overrides):
 
 
 class ControllerTests(unittest.TestCase):
+    def test_incomplete_evidence_saves_closure_but_fails_without_requesting_another_close(self):
+        clock = Clock()
+        errors = {"summary": "RegistryError: final evidence unverified"}
+        receipt = {"phase": "closed", "final": firewall(), "evidence_errors": errors}
+        response = Mock()
+        response.__enter__ = Mock(return_value=Mock(read=lambda *_: b"192.0.2.1"))
+        response.__exit__ = Mock(return_value=False)
+        observer = Mock()
+        observer.poll.return_value = 0
+        console = io.StringIO()
+        with TemporaryDirectory() as directory, ExitStack() as stack:
+            root = Path(directory)
+            for context in (
+                patch.object(controller, "ROOT", root),
+                patch.object(controller, "os", SimpleNamespace(name="nt", replace=controller.os.replace)),
+                patch.object(controller, "identity", return_value=target()),
+                patch.object(controller, "ports", return_value=firewall()),
+                patch("urllib.request.urlopen", return_value=response),
+                patch.object(controller, "credentials", return_value={}),
+                patch.object(controller, "signed", return_value={}),
+                patch.object(controller, "ssh_args", return_value=[]),
+                patch.object(controller.ssh_guard, "configure"),
+                patch.object(controller, "install", return_value={}),
+                patch.object(controller, "start_channel", return_value=observer),
+                patch.object(controller, "finish_channel", return_value=receipt),
+                patch.object(controller.time, "time", clock.now),
+                redirect_stdout(console),
+            ):
+                stack.enter_context(context)
+            control = stack.enter_context(patch.object(controller, "remote", side_effect=[
+                {"phase": "prepared", "heartbeat_epoch": clock.now()},
+                {"phase": "active", "deadline_epoch": clock.now()},
+            ]))
+            with self.assertRaisesRegex(ValueError, "final evidence is incomplete"):
+                controller.run(config(), arguments())
+            path = next(root.glob("*/run.json"))
+            record = json.loads(path.read_text())
+            self.assertTrue(record["cloud_firewall_closed"])
+            self.assertTrue(record["host_ssh_cleanup_verified"])
+            self.assertEqual(record["last_observation"]["evidence_errors"], errors)
+            self.assertEqual(json.loads(path.with_name("next-settings.json").read_text())
+                             ["reviewedFirewall"], firewall())
+            self.assertEqual(json.loads(path.with_name("final-status.json").read_text()), receipt)
+            self.assertEqual([call.args[2] for call in control.call_args_list], ["status", "begin"])
+        event = json.loads(console.getvalue().splitlines()[-1])
+        self.assertEqual(event["event"], "finished_with_incomplete_evidence")
+        self.assertEqual(event["evidence_errors"], errors)
+        self.assertIsNone(event["last_observation"])
+
     def test_prepare_failure_reports_callsites_without_private_error_contents(self):
         failure = {
             "failure": "ValueError",

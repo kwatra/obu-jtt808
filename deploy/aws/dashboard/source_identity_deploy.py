@@ -1,0 +1,124 @@
+"""Exact source-scoped zero-ID overlay using the existing guarded CAN lifecycle."""
+import argparse
+import ast
+import io
+import json
+from pathlib import Path
+import tarfile
+
+try:
+    from . import can_deploy, can_release, package_release, settings
+except ImportError:
+    import can_deploy
+    import can_release
+    import package_release
+    import settings
+
+
+def pin_sources(commit):
+    """Refuse dirty executable dependencies; unrelated rotation work is not executed."""
+    settings.unoptimized()
+    assert settings.sha(commit, 40)
+    data = package_release.git("-c", "core.autocrlf=false", "-c", "core.eol=lf",
+                               "archive", "--format=tar", commit, "--",
+                               "deploy/aws/dashboard", "jtt808_server", "jtt808_simulator", "tests")
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        for member in archive.getmembers():
+            if not member.isfile():
+                continue
+            path = member.name
+            required = path.endswith(".py") or (path.startswith("tests/") and path.endswith(".js"))
+            required = required or path == can_release.PREFIX + "can.js"
+            if required:
+                assert (settings.REPO / path).read_bytes().replace(b"\r\n", b"\n") == archive.extractfile(member).read(), (
+                    "Executable source differs from frozen commit: " + path)
+
+
+def validate_frozen(root, spec, previous_spec, ancestor_spec, ancestry_specs):
+    pin_sources(spec["commit"])
+    chain = can_release.spec_chain(previous_spec, ancestor_spec, ancestry_specs)
+    map_base = chain[-1]["baseline_commit"]
+    paths = package_release.git("ls-tree", "-r", "--name-only", map_base, "--", "tests").decode().splitlines()
+    expected = {path.removeprefix("tests/") for path in paths if path.endswith(".js")}
+    actual = {path.relative_to(root / "base-tests").as_posix()
+              for path in (root / "base-tests").rglob("*") if path.is_file()}
+    assert actual == expected, "Inherited-map test membership differs"
+    for path in expected:
+        assert (root / "base-tests" / path).read_bytes() == can_deploy.git_blob(map_base, "tests/" + path)
+    for name in ("remote_release.py", "can_release.py", "source_identity.py"):
+        assert (root / "helpers" / name).read_bytes() == can_deploy.git_blob(
+            spec["commit"], "deploy/aws/dashboard/" + name), "Frozen remote helper differs"
+    for path, value in spec["served_files"].items():
+        assert can_release.sha((root / "assets" / Path(path).name).read_bytes()) == value["sha256"]
+
+
+def identity_test_count(commit):
+    source = can_deploy.git_blob(commit, "tests/test_source_bus_identity.py")
+    definitions = [node for node in ast.parse(source).body
+                   if isinstance(node, ast.ClassDef) and node.name == "SourceBusIdentityTests"]
+    assert len(definitions) == 1
+    names = [node.name for node in definitions[0].body
+             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_")]
+    assert len(names) == len(set(names)) >= 11, "Frozen source-bus identity coverage is missing"
+    return len(names)
+
+
+def run_identity_tests(commit):
+    pin_sources(commit)
+    count = identity_test_count(commit)
+    script = (
+        "import json,unittest\n"
+        "suite=unittest.defaultTestLoader.loadTestsFromName("
+        "'tests.test_source_bus_identity.SourceBusIdentityTests')\n"
+        "result=unittest.TextTestRunner(verbosity=1).run(suite)\n"
+        "assert result.wasSuccessful() and result.testsRun==" + str(count) + " and not result.skipped\n"
+        "print(json.dumps({'tests_run':result.testsRun,'failures':0,'skipped':0}))\n"
+    )
+    output = can_deploy.deploy.command(["python", "-c", script], timeout=120)
+    result = json.loads(output)
+    assert result == {"tests_run": count, "failures": 0, "skipped": 0}
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("commit", help="Full frozen source SHA, not a branch")
+    parser.add_argument("--base", required=True, help="Freshly inspected composite chart source")
+    parser.add_argument("--feature-base", required=True, help="Last commit before the three runtime edits")
+    parser.add_argument("--previous-can-spec", required=True, type=Path)
+    parser.add_argument("--ancestor-can-spec", action="append", type=Path, default=[])
+    parser.add_argument("--initial-can-spec", type=Path)
+    parser.add_argument("--prepare", action="store_true")
+    parser.add_argument("--local-only-prepare", action="store_true")
+    parser.add_argument("--watchdog-run")
+    settings.arguments(parser, network=True, mutation=True, window=True)
+    args = parser.parse_args()
+    settings.unoptimized()
+    if not args.prepare:
+        settings.permissions(args, mutation=True)
+        assert args.window and args.watchdog_run and not args.local_only_prepare
+    can_deploy.deploy.configure(settings.load(args.settings), args.window,
+                               network=args.allow_network, mutations=args.authorize_change)
+    can_deploy.deploy.SSH += ["-o", "HostKeyAlgorithms=ssh-ed25519"]
+    inputs = {
+        "source_identity": True,
+        "previous_spec": json.loads(args.previous_can_spec.read_text(encoding="utf-8")),
+        "ancestor_spec": json.loads(args.initial_can_spec.read_text(encoding="utf-8"))
+                         if args.initial_can_spec else None,
+        "ancestry_specs": [json.loads(path.read_text(encoding="utf-8")) for path in args.ancestor_can_spec],
+    }
+    if args.prepare:
+        can_deploy.prepare(args.commit, args.base, args.feature_base,
+                           published=not args.local_only_prepare, **inputs)
+    else:
+        can_deploy.execute(args.commit, args.base, args.feature_base, args.watchdog_run, **inputs)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print(json.dumps({"kind": "source_identity_release_failed", "category": type(error).__name__,
+                          "message": str(error) if isinstance(error, AssertionError) else
+                          "Check retained evidence; do not blindly retry cloud mutations"}), flush=True)
+        raise SystemExit(1)

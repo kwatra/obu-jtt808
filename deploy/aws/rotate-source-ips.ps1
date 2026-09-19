@@ -6,6 +6,7 @@ param(
     [int]$StaleDays = 5,
     [string]$Settings = (Join-Path $PSScriptRoot '.state\source-rotation\settings.json'),
     [string[]]$TerminalId = @(),
+    [switch]$AllowUnknownTerminals,
     [switch]$Execute,
     [switch]$Yes,
     [string]$Recover
@@ -16,6 +17,7 @@ $arguments = @(
     '--settings', $Settings, '--window-minutes', "$WindowMinutes", '--stale-days', "$StaleDays"
 )
 foreach ($terminal in $TerminalId) { $arguments += @('--terminal-id', $terminal) }
+if ($AllowUnknownTerminals) { $arguments += '--allow-unknown-terminals' }
 if ($Execute) { $arguments += '--execute' }
 if ($Yes) { $arguments += '--yes' }
 if ($Recover) { $arguments += @('--recover', $Recover) }

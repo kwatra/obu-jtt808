@@ -175,6 +175,13 @@ For a bounded, operator-invoked source-IP rotation, see the
 the reviewed five-minute window. `-WindowMinutes` and `-StaleDays` are configurable.
 This is separate from simulator provisioning and never changes an OBU destination.
 
+For a deliberately temporary unapproved-device test, `-AllowUnknownTerminals`
+adds registration-based test enrollment, including all-zero IDs. Authentication
+stays enabled; new records and credentials are revoked at expiry, and test-only
+IPs are not retained in the final firewall. See the
+[test-window contract and identity limitations](docs/source-ip-automation.md#explicit-unknown-terminal-test-window)
+before using this opt-in mode.
+
 ```powershell
 python -m pip install -r requirements-dev.txt
 python -m unittest discover -s tests -v
@@ -253,6 +260,17 @@ rotation, database handling and pilot rollback are covered in the three guides
 under `docs/`.
 
 ## Dashboard operator guide
+
+### Provisional test buses sharing an all-zero ID
+
+On the `source-identity-v1` application release, all-zero terminal IDs use
+`terminal-id@source-IP` as the bus key throughout locations, replay, selection,
+activity and CAN. Nonzero terminals keep their existing identity across IP
+rotation. These are **provisional source identities**, not verified physical buses.
+Registration-only/rejected sources can have cards but no accepted locations.
+See the [source-identity contract](docs/server.md#provisional-source-scoped-all-zero-identities)
+for retained-history interpretation, the explicit source-IP disclosure, duplicate
+handling and the unchanged temporary-enrollment boundary.
 
 ### Observed buses and selection
 

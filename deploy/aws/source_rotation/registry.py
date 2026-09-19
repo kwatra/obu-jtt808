@@ -37,6 +37,7 @@ import math
 import os
 from pathlib import Path
 import re
+import secrets
 import signal
 import sqlite3
 import stat
@@ -143,7 +144,10 @@ class RegistryMonitor:
     """
 
     def __init__(self, work: Path, helper, *, scope: list[str] | None = None,
-                 window_seconds: int = 900):
+                 window_seconds: int = 900, allow_unknown_terminals: bool = False):
+        _require(type(allow_unknown_terminals) is bool
+                 and (not allow_unknown_terminals or scope is None), "invalid_test_policy")
+        self.allow_unknown_terminals = allow_unknown_terminals
         _require(type(window_seconds) is int and 1 <= window_seconds <= 900,
                  "invalid_window")
         _require(scope is None or (
@@ -328,6 +332,8 @@ class RegistryMonitor:
                  and state["environment_digest"] == self._environment_digest(),
                  "monitor_identity_changed")
         _require(self.scope is None or self.scope == state["scope"], "scope_changed")
+        _require(self.allow_unknown_terminals == state.get("allow_unknown_terminals", False),
+                 "test_policy_changed")
         self._check_runtime()
         if state.get("transaction"):
             state = self._recover(state)
@@ -420,6 +426,9 @@ class RegistryMonitor:
             "enabled_count": len(enabled), "evidence": [], "admitted": [], "rejected": {},
             "churn": False, "reloads": 0,
             "backup_ciphertext": backup["ciphertext_sha256"],
+            "allow_unknown_terminals": self.allow_unknown_terminals,
+            "initial_terminal_ids": sorted(data["devices"]),
+            "test_records": {}, "test_secrets": {}, "test_admitted": [],
         }
         self._save(state)
         return {
@@ -440,7 +449,7 @@ class RegistryMonitor:
             "substr(raw,1,?) AS raw FROM raw_frames WHERE " + where + " ORDER BY id LIMIT ?",
             (MAX_RAW, *parameters, limit))
 
-    def _qualify(self, row, registry, scope):
+    def _qualify(self, row, registry, scope, state=None):
         _require(row["raw_length"] <= MAX_RAW, "oversized")
         _require(row["listener"] == "plain", "not_plain")
         try:
@@ -452,8 +461,16 @@ class RegistryMonitor:
                  and header.message_id == row["message_id"], "stored_header_mismatch")
         _require(not header.encryption, "encryption_unsupported")
         _require(not header.subpackaged, "subpackaging_unsupported")
-        _require(header.message_id == 0x0102, "not_authentication")
         _require(row["error_code"] != "connection_identity_changed", "connection_identity_changed")
+        if state is not None and self._test_identity(header.terminal_id, state):
+            _require(not state.get("test_access_revoked"), "test_window_closed")
+            _require(header.message_id == 0x0100, "test_registration_required")
+            try:
+                protocol_module.parse_registration(message.body, header.versioned)
+            except ProtocolError:
+                raise RegistryError("malformed_registration") from None
+            return header.terminal_id, _public_cidr(row["peer_ip"])
+        _require(header.message_id == 0x0102, "not_authentication")
         record = registry.get(header.terminal_id)
         _require(record is not None, "unknown_or_disabled")
         _require(header.terminal_id in scope, "outside_scope")
@@ -463,6 +480,10 @@ class RegistryMonitor:
                  "authentication_mismatch")
         cidr = _public_cidr(row["peer_ip"])
         return header.terminal_id, cidr
+
+    def _test_identity(self, terminal, state):
+        return (self.allow_unknown_terminals
+                and terminal not in state["initial_terminal_ids"])
 
     @_bounded(8)
     def scan(self):
@@ -484,8 +505,10 @@ class RegistryMonitor:
                 state["scanned_through"] = row["id"]
                 scanned += 1
                 try:
-                    key = self._qualify(row, registry, state["scope"])
-                    if any((item["terminal_id"], item["cidr"]) == key for item in state["admitted"]):
+                    key = self._qualify(row, registry, state["scope"], state)
+                    is_test = self._test_identity(key[0], state)
+                    if any((item["terminal_id"], item["cidr"]) == key
+                           for item in state["admitted"] + state.get("test_admitted", [])):
                         rejected["already_admitted"] += 1
                         continue
                     if key not in evidence:
@@ -496,6 +519,10 @@ class RegistryMonitor:
                             "terminal_id": key[0], "cidr": key[1], "matches": 0, "evidence_ids": [],
                         }
                     item = evidence[key]
+                    if is_test:
+                        digest = _sha(parse_frame(bytes(row["raw"])).body)
+                        if item.get("registration_digest") != digest:
+                            item.update(matches=0, evidence_ids=[], registration_digest=digest)
                     item["matches"] = min(item["matches"] + 1, 1000000000)
                     if len(item["evidence_ids"]) < 2:
                         item["evidence_ids"].append(row["id"])
@@ -506,16 +533,25 @@ class RegistryMonitor:
         state["evidence"] = list(evidence.values())
         state["rejected"] = dict(Counter(state["rejected"]) + rejected)
         self._save(state)
-        admitted = {(item["terminal_id"], item["cidr"]) for item in state["admitted"]}
-        return {
+        admitted = {(item["terminal_id"], item["cidr"])
+                    for item in state["admitted"] + state.get("test_admitted", [])}
+        result = {
             "candidates": [{key: item[key] for key in ("terminal_id", "cidr", "matches")}
                            for pair, item in evidence.items()
-                           if item["matches"] >= 2 and pair not in admitted],
+                           if item["matches"] >= 2 and pair not in admitted
+                           and not self._test_identity(pair[0], state)],
             "scanned_through": state["scanned_through"], "highwater": maximum,
             "scanned": scanned, "has_more": state["scanned_through"] < maximum,
             "rejected": dict(rejected), "rejected_total": state["rejected"],
             "new_source_churn": state["churn"], "expires_at": state["expires_at"],
         }
+        if self.allow_unknown_terminals:
+            result["test_candidates"] = [
+                {key: item[key] for key in ("terminal_id", "cidr", "matches")}
+                for pair, item in evidence.items()
+                if item["matches"] >= 2 and pair not in admitted
+                and self._test_identity(pair[0], state)]
+        return result
 
     def _health(self):
         try:
@@ -661,6 +697,9 @@ class RegistryMonitor:
             return {"admitted": additions, "registry_sha256": state["registry_sha256"],
                     "reload_count": state["reloads"], "pid": self.runtime["pid"],
                     "pid_unchanged": True, "registry_changed": False}
+        return self._activate_registry(state, data, original, additions)
+
+    def _activate_registry(self, state, data, original, additions, *, updates=None, within_window=True):
         candidate_bytes = (json.dumps(data, ensure_ascii=True, indent=2) + "\n").encode("utf-8")
         _require(len(candidate_bytes) <= MAX_REGISTRY, "registry_too_large")
         candidate_path = self.registry_path.with_name(".devices.source-rotation.candidate")
@@ -672,7 +711,8 @@ class RegistryMonitor:
             self._write_file(candidate_path, candidate_bytes, state["registry_metadata"])
             self._validate_candidate(candidate_path)
             self._check_runtime()
-            self._within_window(state)
+            if within_window:
+                self._within_window(state)
             _require(_read_bounded(self.registry_path) == original
                      and _metadata(self.registry_path) == state["registry_metadata"],
                      "registry_compare_and_swap_failed")
@@ -688,6 +728,8 @@ class RegistryMonitor:
             state["registry_sha256"] = _sha(candidate_bytes)
             state["last_registry_before_sha256"] = _sha(original)
             state["admitted"].extend(additions)
+            if updates:
+                state.update(updates)
             state["reloads"] += 1
             state.pop("transaction")
             self._save(state)
@@ -716,6 +758,109 @@ class RegistryMonitor:
             raise RegistryError("admission_pre_activation_failed") from None
         finally:
             candidate_path.unlink(missing_ok=True)
+
+    def _test_secret_path(self, terminal):
+        _require(re.fullmatch(r"(?:[0-9]{12}|[0-9]{20})", terminal) is not None,
+                 "invalid_test_terminal")
+        return self.registry_path.with_name(f".{self.work.name}-{terminal}.test-secret")
+
+    def _test_record(self, state, terminal):
+        path = self._test_secret_path(terminal)
+        expected = state["test_secrets"].get(terminal)
+        if not path.exists():
+            token = secrets.token_hex(16).encode("ascii")
+            expected = {"sha256": _sha(token), "uid": 0, "gid": self.runtime["gid"], "mode": 0o640}
+            state["test_secrets"][terminal] = expected
+            self._save(state)
+            self._write_file(path, token, expected)
+        _require(expected is not None and not path.is_symlink()
+                 and {"sha256": _sha(_read_bounded(path)), **_metadata(path)} == expected,
+                 "test_secret_changed")
+        return {
+            "enabled": True, "auth_code_file": str(path), "source_cidrs": [],
+            "description": "TEMPORARY TEST identity; not an approved physical bus",
+        }
+
+    @_bounded(18, rollback_reserve=6)
+    def admit_tests(self, candidates):
+        """Temporarily enroll registrations, never learn or replace a supplied token."""
+        _require(self.allow_unknown_terminals, "test_enrollment_not_authorized")
+        state = self._load()
+        self._within_window(state)
+        _require(not state.get("test_access_revoked"), "test_window_closed")
+        _require(self._protected_preserved(state), "protected_configuration_changed")
+        _require(isinstance(candidates, list) and len(candidates) <= 8, "invalid_candidates")
+        original, data, registry = self._read_registry()
+        known = {(row["terminal_id"], row["cidr"]): row for row in state["evidence"]}
+        admitted = {(row["terminal_id"], row["cidr"]) for row in state["test_admitted"]}
+        nominated = set()
+        for candidate in candidates:
+            _require(isinstance(candidate, dict), "invalid_candidates")
+            terminal, cidr = candidate.get("terminal_id"), candidate.get("cidr")
+            _require(isinstance(terminal, str) and isinstance(cidr, str)
+                     and cidr.endswith("/32") and _public_cidr(cidr[:-3]) == cidr,
+                     "invalid_candidates")
+            pair = terminal, cidr
+            _require(self._test_identity(terminal, state) and pair in known
+                     and known[pair]["matches"] >= 2, "unverified_test_nomination")
+            if pair not in admitted:
+                nominated.add(pair)
+        _require(len(admitted | nominated) + len(state["admitted"]) <= MAX_SOURCES,
+                 "source_limit_exceeded")
+        with self._connection() as connection:
+            _require(self._schema(connection) == state["schema_sha256"], "database_schema_changed")
+            for pair in sorted(nominated):
+                ids = known[pair]["evidence_ids"]
+                _require(len(ids) == len(set(ids)) == 2 and all(
+                    state["raw_start"] < value <= state["scanned_through"] for value in ids),
+                    "unverified_test_nomination")
+                rows = list(self._rows(connection, "id IN (?,?)", ids, 2))
+                _require(len(rows) == 2 and all(
+                    self._qualify(row, registry, state["scope"], state) == pair
+                    and _sha(parse_frame(bytes(row["raw"])).body) == known[pair]["registration_digest"]
+                    for row in rows), "test_evidence_no_longer_matches")
+        if not nominated:
+            return {"test_admitted": [], "identity_verified": False}
+        records = copy.deepcopy(state["test_records"])
+        for terminal, cidr in sorted(nominated):
+            if terminal in records:
+                _require(data["devices"].get(terminal) == records[terminal], "test_record_changed")
+            else:
+                _require(terminal not in data["devices"], "test_identity_already_configured")
+                records[terminal] = self._test_record(state, terminal)
+            records[terminal]["source_cidrs"] = sorted(set(records[terminal]["source_cidrs"] + [cidr]))
+            data["devices"][terminal] = records[terminal]
+        additions = [{"terminal_id": terminal, "cidr": cidr} for terminal, cidr in sorted(nominated)]
+        result = self._activate_registry(
+            state, data, original, [],
+            updates={"test_records": records, "test_admitted": state["test_admitted"] + additions})
+        return {**result, "test_admitted": additions, "identity_verified": False, "temporary": True}
+
+    @_bounded(18, rollback_reserve=6)
+    def revoke_tests(self):
+        """Revoke only this run's exact new records, retaining authenticated known-source additions."""
+        _require(self.allow_unknown_terminals, "test_enrollment_not_authorized")
+        state = self._load()
+        _require(self._protected_preserved(state), "protected_configuration_changed")
+        original, data, _ = self._read_registry()
+        for terminal, expected in state["test_records"].items():
+            _require(data["devices"].get(terminal) == expected, "test_record_changed")
+            del data["devices"][terminal]
+        if state["test_records"]:
+            self._activate_registry(state, data, original, [], within_window=False,
+                                    updates={"test_records": {}, "test_access_revoked": True})
+        for terminal, expected in state["test_secrets"].items():
+            path = self._test_secret_path(terminal)
+            if path.exists():
+                _require(not path.is_symlink()
+                         and {"sha256": _sha(_read_bounded(path)), **_metadata(path)} == expected,
+                         "test_secret_changed")
+                path.unlink()
+        self._sync_directory(self.registry_path.parent)
+        state.update(test_secrets={}, test_access_revoked=True)
+        self._save(state)
+        return {"revoked": True, "terminal_ids": sorted({row["terminal_id"] for row in state["test_admitted"]}),
+                "registry_sha256": state["registry_sha256"]}
 
     def _recover(self, state):
         """A process died after durable intent: restore/reload before resuming."""
@@ -827,6 +972,7 @@ class RegistryMonitor:
         state = self._load()
         protected_preserved = self._protected_preserved(state)
         sources = []
+        test_sources = []
         with self._connection() as connection:
             schema_preserved = self._schema(connection) == state["schema_sha256"]
             arrivals = connection.execute("SELECT COUNT(*) FROM raw_frames WHERE id>?",
@@ -842,11 +988,22 @@ class RegistryMonitor:
                     "accepted_locations": counts[2],
                     "ingest": "observed" if counts[1] and counts[2] else "unverified",
                 })
+            for item in state.get("test_admitted", []):
+                counts = connection.execute(
+                    "SELECT COUNT(*), COALESCE(SUM(accepted=1 AND message_id=256),0), "
+                    "COALESCE(SUM(accepted=1 AND message_id=258),0), "
+                    "COALESCE(SUM(accepted=1 AND message_id=512),0) FROM raw_frames "
+                    "WHERE id>? AND terminal_id=? AND peer_ip=? AND listener='plain'",
+                    (state["raw_start"], item["terminal_id"], item["cidr"][:-3])).fetchone()
+                test_sources.append({**item, "raw_arrivals": counts[0], "accepted_registrations": counts[1],
+                                     "accepted_authentications": counts[2], "accepted_locations": counts[3],
+                                     "identity_verified": False})
         prefix_preserved = self._verify_backup_prefix(state)
         health = self._health()
         self._check_runtime()
         return {
             "sources": sources, "raw_start": state["raw_start"],
+            "test_sources": test_sources, "test_access_revoked": state.get("test_access_revoked", False),
             "scanned_through": state["scanned_through"], "post_start_raw_arrivals": arrivals,
             "registry_sha256": state["registry_sha256"], "ready": health["ready"],
             "pid": self.runtime["pid"], "pid_unchanged": True,
@@ -864,6 +1021,12 @@ class RegistryMonitor:
         expected[str(self.registry_path)] = {
             "sha256": state["registry_sha256"], **state["registry_metadata"],
         }
+        for terminal, metadata in state.get("test_secrets", {}).items():
+            path = self._test_secret_path(terminal)
+            if path.exists():
+                expected[str(path)] = metadata
+            elif terminal in state.get("test_records", {}):
+                return False
         return self.helper.protected_snapshot() == expected
 
     def _verify_backup_prefix(self, state):

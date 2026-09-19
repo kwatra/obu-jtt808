@@ -23,6 +23,8 @@ SIGNAL_ADDITIONS = {"jtt808_server/can_signals.py"}
 SIGNAL_FILES = sorted(SIGNAL_ADDITIONS | NEW_FILES | {"jtt808_server/dashboard.py"})
 PLOTS_PROFILE = "can-plots-v1"
 PLOT_FILES = sorted(NEW_FILES | {"jtt808_server/dashboard.py"})
+IDENTITY_PROFILE = "source-identity-v1"
+IDENTITY_FILES = sorted({"jtt808_server/storage.py", "jtt808_server/dashboard.py", PREFIX + "can.js"})
 MAX_SPEC_CHAIN = 16
 
 
@@ -31,19 +33,30 @@ def numeric_profile(spec):
 
 
 def admitted_files(spec):
-    assert spec["release_profile"] in {PROFILE, SIGNALS_PROFILE, PLOTS_PROFILE}
-    return {PROFILE: FILES, SIGNALS_PROFILE: SIGNAL_FILES, PLOTS_PROFILE: PLOT_FILES}[spec["release_profile"]]
+    assert spec["release_profile"] in {PROFILE, SIGNALS_PROFILE, PLOTS_PROFILE, IDENTITY_PROFILE}
+    return {PROFILE: FILES, SIGNALS_PROFILE: SIGNAL_FILES, PLOTS_PROFILE: PLOT_FILES,
+            IDENTITY_PROFILE: IDENTITY_FILES}[spec["release_profile"]]
 
 
 def additions(spec):
     admitted_files(spec)
-    return {PROFILE: NEW_FILES, SIGNALS_PROFILE: SIGNAL_ADDITIONS, PLOTS_PROFILE: set()}[spec["release_profile"]]
+    return {PROFILE: NEW_FILES, SIGNALS_PROFILE: SIGNAL_ADDITIONS, PLOTS_PROFILE: set(),
+            IDENTITY_PROFILE: set()}[spec["release_profile"]]
 
 
 def release_type(spec):
     admitted_files(spec)
     return {PROFILE: "can_ingest_v1_overlay", SIGNALS_PROFILE: "can_signals_v1_overlay",
-            PLOTS_PROFILE: "can_plots_v1_overlay"}[spec["release_profile"]]
+            PLOTS_PROFILE: "can_plots_v1_overlay",
+            IDENTITY_PROFILE: "source_identity_v1_overlay"}[spec["release_profile"]]
+
+
+def identity_module():
+    try:
+        from . import source_identity
+    except ImportError:
+        import source_identity
+    return source_identity
 
 
 def sha(data):
@@ -93,7 +106,8 @@ def validate_spec(spec):
     for value in spec["derivations"].values():
         assert set(value) == {"operation", "baseline_sha256", "feature_base_sha256", "source_sha256"}
         assert value["operation"] == ("preserve-existing-can-navigation"
-                                      if numeric_profile(spec) else "add-can-navigation-only")
+                                      if numeric_profile(spec) or spec["release_profile"] == IDENTITY_PROFILE
+                                      else "add-can-navigation-only")
         assert all(re.fullmatch(r"[0-9a-f]{64}", value[key])
                    for key in ("baseline_sha256", "feature_base_sha256", "source_sha256"))
 
@@ -107,6 +121,9 @@ def runtime():
 
 
 def before_stage(work, before, spec, *, historical_data=False):
+    if spec["release_profile"] == IDENTITY_PROFILE:
+        assert not historical_data
+        return identity_module().before_stage(work, before, spec)
     remote = runtime()
     active = json.loads((work / "active-terminals.json").read_text())
     with remote.connection() as con:
@@ -135,7 +152,7 @@ def candidate(new, previous, spec):
     for path, proof in spec["derivations"].items():
         prior = (previous / path).read_bytes().replace(b"\r\n", b"\n")
         assert sha(prior) == proof["baseline_sha256"]
-        if numeric_profile(spec):
+        if numeric_profile(spec) or spec["release_profile"] == IDENTITY_PROFILE:
             assert (new / path).read_bytes() == (previous / path).read_bytes(), "Existing map navigation changed"
         else:
             assert strip_navigation(path, (new / path).read_bytes()) == prior
@@ -155,6 +172,8 @@ def candidate(new, previous, spec):
 
 
 def summary(work, state):
+    if state["can_spec"]["release_profile"] == IDENTITY_PROFILE:
+        return identity_module().summary(work, state)
     remote = runtime()
     targets = json.loads((work / "can-terminals.json").read_text())
     fence = state.get("post_restart_baseline", {}).get("database", state["backup"]["database"])["raw_max"]
@@ -323,6 +342,8 @@ def numeric_summary(uploads, fence):
 
 
 def require_ingest(result):
+    if "source_identity" in result["can"]:
+        return identity_module().require_evidence(result["can"]["source_identity"])
     if "historical_verification" in result["can"]:
         assert result["can"]["numeric_interpretation_checked"] is True
         assert result["can"]["physical_ingest_continuity_verified"] is False
@@ -418,7 +439,24 @@ def build_signals(commit, base, feature_base, config, previous_spec, *, require_
                           require_readback=require_readback)
 
 
-def _build_signals(commit, base, feature_base, config, previous_spec, inherited, *, require_readback):
+def build_source_identity(commit, base, feature_base, config, previous_spec, *, require_readback=True,
+                          ancestor_spec=None, ancestry_specs=()):
+    assert previous_spec["release_profile"] == PLOTS_PROFILE, "Identity overlay needs its chart predecessor"
+    inherited = validate_ancestry(previous_spec, ancestor_spec, ancestry_specs)
+    try:
+        from . import package_release as package
+    except ImportError:
+        import package_release as package
+    for path in NEW_FILES:
+        blob = package.git("show", previous_spec["commit"] + ":" + path)
+        assert previous_spec["served_files"][path] == {"sha256": sha(blob), "bytes": len(blob)}
+        inherited[path] = blob
+    return _build_signals(commit, base, feature_base, config, previous_spec, inherited,
+                          require_readback=require_readback, source_identity=True)
+
+
+def _build_signals(commit, base, feature_base, config, previous_spec, inherited, *, require_readback,
+                   source_identity=False):
     try:
         from . import package_release as package, settings
     except ImportError:
@@ -428,7 +466,8 @@ def _build_signals(commit, base, feature_base, config, previous_spec, inherited,
     runtime().admitted_spec(previous_spec, can_profile=True)
     assert previous_spec["commit"] == base
     plots = numeric_profile(previous_spec)
-    changed_files = PLOT_FILES if plots else SIGNAL_FILES
+    assert not source_identity or previous_spec["release_profile"] == PLOTS_PROFILE
+    changed_files = IDENTITY_FILES if source_identity else PLOT_FILES if plots else SIGNAL_FILES
     new_files = set() if plots else SIGNAL_ADDITIONS
     assert base == config["expectedPrevious"]["sourceCommit"]
     for pin in (commit, base, feature_base):
@@ -481,11 +520,12 @@ def _build_signals(commit, base, feature_base, config, previous_spec, inherited,
                                  "baseline_sha256": sha(blob), "feature_base_sha256": sha(parent),
                                  "source_sha256": sha(source)}
     spec = {"commit": commit, "baseline_commit": base, "feature_base": feature_base,
-            "release_profile": PLOTS_PROFILE if plots else SIGNALS_PROFILE, "derivations": derivations,
+            "release_profile": IDENTITY_PROFILE if source_identity else PLOTS_PROFILE if plots else SIGNALS_PROFILE,
+            "derivations": derivations,
             "files": files, "runtime_changed_files": changed_files,
             "baseline_backend_sha256_lf": backend, "served_files": served,
             "archive_bytes": len(data), "archive_sha256": sha(data), **settings.admission(config)}
-    runtime().admitted_spec(spec, can_profile=True)
+    runtime().admitted_spec(spec, can_profile=True, **({"source_identity": True} if source_identity else {}))
     return spec, data, payloads
 
 

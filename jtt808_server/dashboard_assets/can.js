@@ -330,7 +330,7 @@ class CANConsole {
       && Array.isArray(payload.history.series) && payload.history.series.length <= 84000
       && payload.history.series.reduce((total, group) => total + (Array.isArray(group.points) ? group.points.length : 84001), 0) <= 84000
       && payload.history.series.every(group => typeof group.terminal_id === "string"
-        && /^(?:\d{12}|\d{20})$/.test(group.terminal_id) && this.validReading(group.reading)
+        && /^(?:(?:\d{12}|\d{20})|(?:0{12}|0{20})@[0-9a-f:.]+)$/.test(group.terminal_id) && this.validReading(group.reading)
         && Array.isArray(group.points) && group.points.every(point => Array.isArray(point) && point.length === 6
           && Number.isSafeInteger(point[0]) && point[0] > 0
           && Number.isSafeInteger(point[1]) && point[1] >= 0 && point[1] < 84

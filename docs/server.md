@@ -114,6 +114,51 @@ and therefore cannot appear in its ingestion log.
 
 ## Configuration
 
+### Provisional source-scoped all-zero identities
+
+The `source-identity-v1` application overlay separates a legacy
+`000000000000` or 2019 `00000000000000000000` identity by its observed source IP.
+For these ambiguous IDs only, the bus key is `<wire-terminal-id>@<canonical-IP>`.
+Nonzero terminals retain their existing identity across IP changes. This is a
+temporary test identity policy, not a claim of verified physical vehicle identity:
+changing IP splits a device, while carrier NAT can still merge devices that share
+both IP and terminal ID. IPv4-mapped IPv6 addresses normalize to the IPv4 address.
+
+This is an explicit exception to the terminal-only grouping and peer-redaction
+descriptions elsewhere in this reference. The authenticated management APIs
+expose the zero-ID source IP **inside its bus key**; nonzero-terminal peer
+addresses, peer ports, credentials and raw payloads remain withheld. Existing
+`terminal_id` response fields and query parameters carry this scoped key for
+zero IDs so the location and CAN clients use the same selection identity.
+Those objects also expose `bus_key`, the original `wire_terminal_id`,
+`identity_basis: "source_ip_and_terminal"` and `physical_identity_verified: false`.
+An unqualified all-zero filter is rejected rather than silently combining buses.
+The protocol header, raw-frame `terminal_id` column and registration/authentication
+flow remain unchanged. Authentication is connection-local and is never disabled.
+
+New zero-ID locations deduplicate on source-scoped identity plus body timestamp
+and complete body; socket, arrival time and serial still do not define identity.
+Timestamp conflicts are source-local too. Read-only, connection-local dashboard
+views reconstruct zero-ID logical locations from accepted raw arrivals and parsed
+messages. This also recovers a source's location that the old terminal-only key
+classified as another source's duplicate, without modifying any stored row or
+schema. Location counts, duplicate interpretation, latest fix, trails, per-bus
+replay, movement buckets, logs, device details and CAN series all use the scoped
+identity. Persisted duplicate flags remain historical ingest evidence; zero-ID
+dashboard duplicate flags reflect the source-scoped interpretation instead.
+Timezone overrides remain keyed by the original wire ID and apply to every
+source sharing it.
+
+A rejected registration can produce an observed card with no location; it is
+not an authenticated bus. This overlay grants no registry or firewall access.
+The explicit [unknown-terminal cycling option](source-ip-automation.md#explicit-unknown-terminal-test-window)
+still controls temporary admission and revocation. After its window expires,
+retained per-source history remains visible, but new unknown traffic is denied.
+Storage and query regressions are in
+[`test_source_bus_identity.py`](../tests/test_source_bus_identity.py);
+the real-browser synthetic regression is
+[`test_source_bus_browser.py`](../tests/test_source_bus_browser.py).
+
 Copy `.env.example` to `.env` and `config/devices.example.json` to
 `config/devices.json`. The latter is git-ignored.
 

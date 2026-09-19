@@ -35,6 +35,22 @@ def state(clock):
 
 
 class EnvelopeTests(unittest.TestCase):
+    def test_fresh_bundle_allows_only_existing_five_second_clock_skew(self):
+        clock = Clock()
+        value = state(clock)
+        for offset, accepted in ((-5, True), (-0.5, True), (0, True),
+                                 (29, True), (-5.01, False), (30, False)):
+            envelope = signing.bundle(
+                {"AccessKeyId": "SYNTHETIC", "SecretAccessKey": "synthetic-only"},
+                target(), firewall(), now=datetime.fromtimestamp(clock.now(), timezone.utc))
+            with self.subTest(offset=offset), \
+                    patch.object(remote.time, "time", return_value=clock.now() + offset):
+                if accepted:
+                    remote.validate_bundle(value, envelope, firewall())
+                else:
+                    with self.assertRaisesRegex(ValueError, "Fresh signed requests"):
+                        remote.validate_bundle(value, envelope, firewall())
+
     def test_only_exact_bound_payload_endpoint_headers_and_time_are_admitted(self):
         clock = Clock()
         body = {"instanceName": target()["instance"], "portInfos": firewall()}
@@ -264,6 +280,36 @@ class GuardianTests(unittest.TestCase):
             completed = json.loads((work / "private-state.json").read_text())
             self.assertEqual(completed["phase"], "closed")
             self.assertNotIn("bundle", completed)
+
+    def test_evidence_failure_does_not_prevent_host_cleanup_or_claim_verified_evidence(self):
+        for operation in ("scan", "summary"):
+            with self.subTest(operation=operation), TemporaryDirectory() as directory:
+                value = state(Clock())
+                value.update(scan={"candidates": []}, summary={"old_rows_preserved": True})
+                monitor = Mock()
+                monitor.scan.return_value = {"candidates": []}
+                monitor.summary.return_value = {"old_rows_preserved": True}
+                getattr(monitor, operation).side_effect = RuntimeError("private diagnostic")
+                with patch.object(remote, "save", side_effect=self.save), \
+                        patch.object(remote, "put_ports", return_value=["restore"]), \
+                        patch.object(remote, "get_ports", return_value=firewall()), \
+                        patch.object(remote, "peers", return_value=set()), \
+                        patch.object(remote, "drop_peers", return_value=0) as drop, \
+                        patch.object(remote, "monitor", return_value=monitor), \
+                        patch.object(remote.time, "sleep"), \
+                        patch.object(remote.subprocess, "run") as systemctl:
+                    remote.close(Path(directory), value)
+                completed = json.loads((Path(directory) / "status.json").read_text())
+                self.assertEqual(completed["phase"], "closed")
+                self.assertNotIn(operation, completed)
+                self.assertEqual(completed["evidence_errors"],
+                                 {operation: "RuntimeError: final evidence unverified"})
+                self.assertNotIn("private diagnostic", json.dumps(completed))
+                self.assertEqual(drop.call_args_list[-1].args[0], 22)
+                systemctl.assert_called_once()
+                self.assertNotIn("bundle", value)
+                monitor.scan.assert_called_once()
+                monitor.summary.assert_called_once()
 
     def test_pruned_source_reviving_before_or_during_closure_is_retained(self):
         for revived_during_put in (False, True):

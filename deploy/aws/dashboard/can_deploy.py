@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shlex
 import time
@@ -19,13 +20,14 @@ def git_blob(commit, path):
     return deploy.command(["git", "show", commit + ":" + path])
 
 
-def artifact_root(commit):
+def artifact_root(commit, *, source_identity=False):
     assert settings.sha(commit, 40)
-    return settings.STATE / ("can-" + commit)
+    return settings.STATE / (("source-identity-" if source_identity else "can-") + commit)
 
 
-def can_browser(assets, commit, *, signals=False, plots=False):
+def can_browser(assets, commit, *, signals=False, plots=False, identity=False):
     assert not plots or signals
+    assert not identity or plots
     paths = ["tests/test_can_dashboard.py", "tests/can_dashboard_browser.js",
              "jtt808_server/protocol.py", "jtt808_server/dashboard.py"]
     cases = ["tests.test_can_dashboard.CANBrowserTests"]
@@ -42,6 +44,12 @@ def can_browser(assets, commit, *, signals=False, plots=False):
     if plots:
         paths.extend(["tests/test_can_fleet_ui.py", "tests/can_fleet_browser.js"])
         cases.append("tests.test_can_fleet_ui.CANFleetBrowserTests")
+    if identity:
+        paths.extend(["tests/test_source_identity_browser.py", "tests/source_identity_browser.js",
+                      "tests/test_source_bus_browser.py", "tests/source_bus_browser.js",
+                      "tests/test_source_bus_identity.py", "jtt808_server/storage.py"])
+        cases.append("tests.test_source_identity_browser.SourceIdentityBrowserTests")
+        cases.append("tests.test_source_bus_browser.SourceBusBrowserTests")
     for path in paths:
         assert (settings.REPO / path).read_bytes().replace(b"\r\n", b"\n") == git_blob(commit, path)
     script = (
@@ -52,15 +60,36 @@ def can_browser(assets, commit, *, signals=False, plots=False):
         "unittest.defaultTestLoader.loadTestsFromNames(" + repr(cases) + "))\n"
         " assert result.wasSuccessful() and result.testsRun==" + str(len(cases)) + " and not result.skipped\n"
     )
-    deploy.command(["python", "-c", script], timeout=120)
-    return {"actual_can_browser": True, "numeric_signal_browser": signals,
+    environment = {"env": {**os.environ, "JTT808_TEST_BROWSER": settings.browser(deploy.CONFIG)}} if identity else {}
+    deploy.command(["python", "-c", script], timeout=120, **environment)
+    return {"actual_can_browser": True, "numeric_signal_browser": signals, "source_identity_browser": identity,
+            "source_scoped_map_browser": identity,
             "fleet_browser": plots, "synthetic_only": True}
 
 
+def identity_tools():
+    try:
+        from . import source_identity_deploy
+    except ImportError:
+        import source_identity_deploy
+    return source_identity_deploy
+
+
+def profile_browser(assets, spec):
+    if spec["release_profile"] == profile.IDENTITY_PROFILE:
+        identity_tools().pin_sources(spec["commit"])
+        return can_browser(assets, spec["commit"], signals=True, plots=True, identity=True)
+    return can_browser(assets, spec["commit"], signals=profile.numeric_profile(spec),
+                       plots=spec["release_profile"] == profile.PLOTS_PROFILE)
+
+
 def prepare(commit, base, feature_base, *, published=True, previous_spec=None, ancestor_spec=None,
-            ancestry_specs=()):
+            ancestry_specs=(), source_identity=False):
     assert previous_spec is not None or (ancestor_spec is None and not ancestry_specs)
-    builder = profile.build_signals if previous_spec else profile.build
+    if source_identity:
+        assert previous_spec is not None
+        identity_tools().pin_sources(commit)
+    builder = profile.build_source_identity if source_identity else profile.build_signals if previous_spec else profile.build
     extra = {"previous_spec": previous_spec} if previous_spec else {}
     if ancestor_spec:
         extra["ancestor_spec"] = ancestor_spec
@@ -68,7 +97,7 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
         extra["ancestry_specs"] = ancestry_specs
     spec, archive, payloads = builder(commit, base, feature_base, deploy.CONFIG,
                                       require_readback=published, **extra)
-    root = artifact_root(commit)
+    root = artifact_root(commit, source_identity=source_identity)
     assert not root.exists(), "CAN preparation is immutable; inspect previous attempt"
     root.mkdir()
     assets, tests, helpers = root / "assets", root / "base-tests", root / "helpers"
@@ -77,8 +106,10 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
     helpers.mkdir()
     for path in spec["served_files"]:
         blob = payloads[path] if path in payloads else (
+            git_blob(base, path) if source_identity and path in profile.NEW_FILES else
             profile.inherited_asset(previous_spec, path, ancestor_spec, ancestry_specs)
             if previous_spec else git_blob(base, path))
+        assert profile.sha(blob) == spec["served_files"][path]["sha256"]
         (assets / Path(path).name).write_bytes(blob)
     map_base = (profile.spec_chain(previous_spec, ancestor_spec, ancestry_specs)[-1]["baseline_commit"]
                 if previous_spec else base)
@@ -88,12 +119,13 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
             target = tests / Path(path).relative_to("tests")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(git_blob(map_base, path))
-    for name in ("remote_release.py", "can_release.py"):
+    helper_names = ["remote_release.py", "can_release.py"] + (["source_identity.py"] if source_identity else [])
+    for name in helper_names:
         (helpers / name).write_bytes(git_blob(commit, "deploy/aws/dashboard/" + name))
+    identity_unit_evidence = identity_tools().run_identity_tests(commit) if source_identity else None
     started = time.monotonic()
     evidence = {"location": deploy.run_browser(tests, assets, 120),
-                "can": can_browser(assets, commit, signals=profile.numeric_profile(spec),
-                                   plots=spec["release_profile"] == profile.PLOTS_PROFILE)}
+                "can": profile_browser(assets, spec)}
     evidence["browser_seconds"] = time.monotonic() - started
     assert evidence["browser_seconds"] < 60, "Browser verification exceeds CAN rollback budget"
     (root / "payload.tar.gz").write_bytes(archive)
@@ -104,6 +136,10 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
         (root / "initial-can-spec.json").write_text(json.dumps(ancestor_spec, indent=2), encoding="utf-8")
     if ancestry_specs:
         (root / "ancestor-can-specs.json").write_text(json.dumps(list(ancestry_specs), indent=2), encoding="utf-8")
+    if source_identity:
+        evidence["settings_sha256"] = settings.settings_digest(deploy.CONFIG)
+        evidence["source_identity_profile"] = True
+        evidence["source_identity_tests"] = identity_unit_evidence
     evidence["files"] = {path.relative_to(root).as_posix(): profile.sha(path.read_bytes())
                          for path in root.rglob("*") if path.is_file()}
     (root / "preparation.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
@@ -111,10 +147,11 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
                       "browser_seconds": evidence["browser_seconds"], "runtime_files": spec["runtime_changed_files"]}), flush=True)
 
 
-def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancestor_spec=None, ancestry_specs=()):
+def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancestor_spec=None, ancestry_specs=(),
+                      source_identity=False):
     assert previous_spec is not None or (ancestor_spec is None and not ancestry_specs)
-    root = artifact_root(commit)
-    builder = profile.build_signals if previous_spec else profile.build
+    root = artifact_root(commit, source_identity=source_identity)
+    builder = profile.build_source_identity if source_identity else profile.build_signals if previous_spec else profile.build
     extra = {"previous_spec": previous_spec} if previous_spec else {}
     if ancestor_spec:
         extra["ancestor_spec"] = ancestor_spec
@@ -140,6 +177,14 @@ def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancesto
         assert evidence["can"]["numeric_signal_browser"]
     if spec["release_profile"] == profile.PLOTS_PROFILE:
         assert evidence["can"]["fleet_browser"], "Fleet/window browser verification is required"
+    if source_identity:
+        assert evidence["source_identity_profile"] is True
+        assert evidence["settings_sha256"] == settings.settings_digest(deploy.CONFIG), "Prepared settings changed"
+        assert evidence["can"]["source_identity_browser"] is True and evidence["can"]["fleet_browser"] is True
+        assert evidence["can"]["source_scoped_map_browser"] is True
+        assert evidence["source_identity_tests"] == {
+            "tests_run": identity_tools().identity_test_count(commit), "failures": 0, "skipped": 0}
+        identity_tools().validate_frozen(root, spec, previous_spec, ancestor_spec, ancestry_specs)
     return root, spec
 
 
@@ -158,8 +203,7 @@ def served_check(root, spec, previous, deadline):
         (folder / name).write_bytes(blob)
     result = {"kind": "can_served_browser_verified",
               "location": deploy.run_browser(root / "base-tests", folder, 90),
-              "can": can_browser(folder, spec["commit"], signals=profile.numeric_profile(spec),
-                                 plots=spec["release_profile"] == profile.PLOTS_PROFILE),
+              "can": profile_browser(folder, spec),
               "live_payload_exported": False}
     (guard.ROOT / "served-browser.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps({"kind": result["kind"], "location_browser_errors": result["location"]["browser_errors"],
@@ -167,9 +211,10 @@ def served_check(root, spec, previous, deadline):
 
 
 def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, historical_data=False,
-            ancestor_spec=None, ancestry_specs=()):
+            ancestor_spec=None, ancestry_specs=(), source_identity=False):
     root, spec = validate_prepared(commit, base, feature_base, previous_spec=previous_spec,
-                                   ancestor_spec=ancestor_spec, ancestry_specs=ancestry_specs)
+                                   ancestor_spec=ancestor_spec, ancestry_specs=ancestry_specs,
+                                   source_identity=source_identity)
     assert not historical_data or profile.numeric_profile(spec)
     deploy.trust_files()
     assert guard.NETWORK and guard.MUTATIONS
@@ -184,20 +229,23 @@ def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, his
     try:
         guard.open_window(watchdog_run)
         deploy.command(["ssh", *deploy.SSH, deploy.HOST, f"umask 077; mkdir {upload}"])
-        deploy.command(["scp", *deploy.SSH, str(root / "helpers" / "remote_release.py"),
-                        str(root / "helpers" / "can_release.py"), str(root / "payload.tar.gz"),
+        helpers = ["remote_release.py", "can_release.py"] + (["source_identity.py"] if source_identity else [])
+        deploy.command(["scp", *deploy.SSH, *[str(root / "helpers" / name) for name in helpers], str(root / "payload.tar.gz"),
                         str(root / "spec.json"), deploy.HOST + ":" + upload + "/"])
         deploy.command(["ssh", *deploy.SSH, deploy.HOST,
                         f"sudo install -d -m 700 {controller} && "
-                        f"sudo install -m 700 {upload}/remote_release.py {upload}/can_release.py {controller}/ && "
+                        "sudo install -m 700 " + " ".join(upload + "/" + name for name in helpers) + f" {controller}/ && "
                         f"sudo install -m 600 {upload}/payload.tar.gz {upload}/spec.json {controller}/"])
         staged = deploy.remote(
             f"sudo python3 {script} stage --commit {commit} --archive {controller}/payload.tar.gz "
-            f"--spec {controller}/spec.json --can-profile --authorize-change"
+            f"--spec {controller}/spec.json "
+            + ("--source-identity-profile" if source_identity else "--can-profile") + " --authorize-change"
             + (" --historical-data" if historical_data else ""), timeout=300)
         work = next(row["work"] for row in staged if row["kind"] == "staged_not_activated")
         previous = next(row for row in staged if row["kind"] == "preflight")
         assert work.startswith("/var/backups/obu-jtt808/live-dashboard-" + commit[:12] + "-")
+        if source_identity:
+            deploy.verify_inherited_vendor(spec, previous["inherited_vendor_sha256"])
         guard.check("temporary")
         guard.require_watchdog(watchdog_run, minimum_remaining=540)
         deadline = time.monotonic() + 480
@@ -210,15 +258,20 @@ def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, his
             result = deploy.remote(f"sudo python3 {script} verify --work {work}",
                                    timeout=45, read_only=True)[-1]
         profile.require_ingest(result)
-        if not historical_data:
+        if not historical_data and not source_identity:
             assert deploy.ingest_observed(result, False)
         deploy.budget(deadline, 80)
         guard.check("temporary")
         guard.public_checks()
         guard.require_watchdog(watchdog_run, minimum_remaining=120)
+        if source_identity:
+            assert deploy.command(["gh", "api", "repos/" + settings.REPOSITORY + "/git/ref/heads/main",
+                                   "--jq", ".object.sha"]).decode().strip() == commit, (
+                "Published main moved during source-identity verification")
         finalized = deploy.remote(f"sudo python3 {script} finalize --work {work} --authorize-change", timeout=60)[-1]
         (guard.ROOT / "can-finalized.json").write_text(json.dumps(finalized, indent=2), encoding="utf-8")
         print(json.dumps({"kind": "can_deployment_complete", "commit": commit, "work": work,
+                          "release_profile": spec["release_profile"],
                           "can": finalized["can"], "manifest_sha256": finalized["manifest_sha256"]}), flush=True)
     except Exception:
         if attempted_activation and work:

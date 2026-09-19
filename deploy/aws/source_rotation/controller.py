@@ -232,6 +232,9 @@ def recover(config, run_id):
 
 def run(config, args):
     seconds = window_seconds(args.window_minutes)
+    allow_unknown = getattr(args, "allow_unknown_terminals", False)
+    require(not allow_unknown or not args.terminal_id,
+            "Test enrollment cannot be combined with a terminal scope")
     target = identity(config)
     baseline = restricted(ports(config))
     # Repeated rotations use the fresh firewall, not a stale historical list in a settings file.
@@ -245,6 +248,11 @@ def run(config, args):
         "stale_days": stale_days(args.stale_days),
         "temporary_controller_ssh": controller + "/32",
         "scope": args.terminal_id or "enabled registry terminals",
+        "allow_unknown_terminals": allow_unknown,
+        "unknown_terminal_policy": (
+            "TEST ONLY: two matching valid registrations; temporary credentials and exact source /32; "
+            "revoke all new records at expiry; identity is NOT verified"
+            if allow_unknown else "reject unknown terminal identities"),
         "admission": "two valid matching 0x0102 authentication attempts; add exact /32 only",
         "expiry": "close public TCP6807 and owned temporary SSH; retain accumulated whitelist",
         "controller_loss": f"close early within the {LEASE_SECONDS}-second lease, plus AWS response time",
@@ -294,6 +302,7 @@ def run(config, args):
             "run_id": run_id, "target": target, "baseline": baseline, "controller": controller,
             "minutes": args.window_minutes, "scope": args.terminal_id or None,
             "stale_days": args.stale_days,
+            "allow_unknown_terminals": allow_unknown,
             "previous": config["expectedPrevious"],
             "bundle": signed(config, target, baseline, opening=controller_ssh(baseline, controller)),
         }
@@ -337,11 +346,13 @@ def run(config, args):
                 break
             candidates = [{"terminal_id": row["terminal_id"], "cidr": row["cidr"]}
                           for row in status.get("scan", {}).get("candidates", [])][:8]
+            test_candidates = [{"terminal_id": row["terminal_id"], "cidr": row["cidr"]}
+                               for row in status.get("scan", {}).get("test_candidates", [])][:8 - len(candidates)]
             to_prune = [cidr for cidr in status.get("stale", {}).get("prunable", [])
                         if cidr not in {row["cidr"] for row in candidates}]
             conservative = admit_sources(record["conservative"], candidates)
             final = prune_sources(conservative, to_prune)
-            if not candidates and final == record["confirmed_final"] and time.time() < next_renew:
+            if not candidates and not test_candidates and final == record["confirmed_final"] and time.time() < next_renew:
                 time.sleep(min(2, max(0, status["deadline_epoch"] - time.time())))
                 continue
             # Ambiguous admission may safely retain an old IP, never speculatively prune one.
@@ -352,6 +363,7 @@ def run(config, args):
             try:
                 status = remote(config, work, "tick", {
                     "generation": status["generation"], "candidates": candidates, "prune": to_prune,
+                    "test_candidates": test_candidates,
                     "bundle": signed(config, target, final, conservative=conservative),
                 })
             except (ValueError, OSError, subprocess.SubprocessError):
@@ -395,15 +407,23 @@ def run(config, args):
                       finished_epoch=time.time(), last_observation=receipt)
         write(directory / "run.json", record)
         pending = receipt.get("scan", {}).get("candidates", [])
-        print(json.dumps({"event": "finished_with_pending_candidates" if pending else "finished",
+        pending_test = receipt.get("scan", {}).get("test_candidates", [])
+        evidence_errors = receipt.get("evidence_errors", {})
+        event = ("finished_with_incomplete_evidence" if evidence_errors else
+                 "finished_with_pending_candidates" if pending else "finished")
+        print(json.dumps({"event": event, "evidence_errors": evidence_errors,
                           "pending_candidates": pending, "pruning_deferred": receipt.get("pruning_deferred", False),
+                          "pending_test_candidates": pending_test,
+                          "test_cleanup": receipt.get("test_cleanup"),
                           "run_id": run_id, "firewall": record["final"],
                           "host_ssh_cleanup_verified": record["host_ssh_cleanup_verified"],
                           "last_observation": receipt.get("summary"),
                           "vm_final_evidence": work + "/status.json",
                           "next_settings": str(directory / "next-settings.json")}), flush=True)
+        require(not evidence_errors,
+                "Firewall closure verified but final evidence is incomplete; inspect VM status")
     except BaseException:
-        if cloud_prepared:
+        if cloud_prepared and not record.get("cloud_firewall_closed"):
             try:
                 remote(config, work, "request-close", timeout=12)
             except (ValueError, OSError, subprocess.SubprocessError):
@@ -438,6 +458,8 @@ def main(argv=None):
     parser.add_argument("--window-minutes", type=int, default=5, help="Fixed discovery duration, 1-15 (default 5)")
     parser.add_argument("--stale-days", type=int, default=5, help="Prune firewall /32s with last accepted data older than this (default 5)")
     parser.add_argument("--terminal-id", action="append", help="Limit automatic admission to selected enabled IDs")
+    parser.add_argument("--allow-unknown-terminals", action="store_true",
+                        help="TEST ONLY: temporarily enroll unknown registrations; revoke at expiry")
     parser.add_argument("--execute", action="store_true", help="Authorize firewall discovery and authenticated /32 additions")
     parser.add_argument("--yes", action="store_true", help="Accept the printed plan without an interactive prompt")
     parser.add_argument("--recover", help="Restore a previous run's journalled restricted firewall, without opening discovery")

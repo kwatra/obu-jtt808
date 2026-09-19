@@ -35,7 +35,63 @@ from any working directory by absolute path:
 python deploy\aws\source_rotation\controller.py --window-minutes 5 --stale-days 5 --execute
 ```
 
+## Explicit unknown-terminal test window
+
+The default authenticated-only behavior below remains unchanged. To exercise
+new, unapproved terminal IDs for **this window only**, opt in explicitly:
+
+```powershell
+.\deploy\aws\rotate-source-ips.ps1 -AllowUnknownTerminals -WindowMinutes 5 -StaleDays 5 -Execute -Yes
+# Python equivalent:
+python deploy\aws\source_rotation\controller.py --allow-unknown-terminals --window-minutes 5 --stale-days 5 --execute --yes
+```
+
+This mode cannot be combined with `-TerminalId`. Two distinct valid `0x0100`
+registration arrivals with the same body, terminal ID and source IPv4 qualify
+for temporary enrollment. Checksums, body parsing, encryption/subpackage
+rejection and source/churn bounds remain enforced. The existing bound is five
+candidate sources per claimed terminal and 50 overall; excess churn is reported.
+Unknown authentication-only traffic does not qualify. Existing records,
+including disabled records, are never replaced or enabled by this option.
+
+Each new identity receives a random test credential in a root-owned,
+service-group-readable file. Registration retry obtains it through the existing
+`0x8100` response; ordinary `0x0102` authentication is still required. Only
+observed qualifying `/32`s enter the temporary registry record. The option
+does not disable authentication globally, accept malformed frames, deploy
+application code, or send OBU configuration commands.
+
+The guardian closes public discovery, removes its exact temporary records,
+reloads the registry and removes the generated credential files at expiry or
+early closure. Known terminals' authenticated source additions are preserved.
+Test-only sources **never enter the signed final whitelist**. A test source
+already present in the baseline is not removed merely because it also carried
+test traffic; registry revocation denies subsequent unknown-terminal messages,
+including on previously authenticated connections.
+Revocation failures remain visible and retryable, and prevent a `closed` claim.
+The final `test_cleanup.revoked` field must be true before treating cleanup as
+complete. Controller recovery closes the firewall but does not by itself prove
+registry revocation; verify the VM guardian afterward.
+
+This is trust-on-first-registration **test data**, not verified vehicle identity.
+It permits all-zero IDs too. Multiple devices sharing `000000000000` can share
+one credential and mix into one dashboard identity; neither an IP nor a
+registration proves a distinct bus. Retained frames and accepted test locations
+remain in SQLite after revocation, and may appear in historical dashboards.
+The final `summary.test_sources` separates their counts and explicitly records
+`identity_verified: false`. Secrets and raw payloads never appear in controller
+output. Persistent enrollment requires a separate approved registry change.
+
 ## One-time private settings
+
+**Application identity-policy update:** on a deployed `source-identity-v1`
+release, the shared-zero-ID dashboard limitation described above is superseded
+by [source-scoped grouping](server.md#provisional-source-scoped-all-zero-identities).
+Each observed `(IP, all-zero terminal ID)` has a separate provisional bus key,
+including in retained history. This does not create per-IP authentication
+secrets, prove a physical bus identity, extend admission beyond the window or
+relax the five-source churn bound. Existing/disabled registry records and known
+nonzero terminal identities retain their prior behavior.
 
 Use Python 3.11+, AWS CLI v2 with `aws configure export-credentials`, and OpenSSH.
 The controller uses the Python standard library; it does not require a new
@@ -177,6 +233,11 @@ for 15 minutes. Leases cannot extend the fixed overall deadline. Control input
 has a size limit and timeout and is read before the guardian lock; a stalled
 SSH upload cannot hold the deadline watchdog's lock.
 
+Fresh signed bundles allow at most five seconds of controller-ahead clock skew,
+matching the individual signed-request checks; bundles aged 30 seconds or more
+are still rejected. This avoids rejecting a just-issued request during the SSH
+handoff without extending the VM's monotonic discovery deadline or cleanup lease.
+
 Only fixed-payload signed AWS read/restore envelopes cross SSH; the AWS secret
 access key stays on the operator's computer. These envelopes are sensitive
 short-lived capabilities and remain root-only, never in console output or Git.
@@ -236,6 +297,14 @@ independently confirming the final AWS firewall. Only the VM's later `closed`
 record confirms complete host cleanup. Failed host cleanup remains retryable
 without resubmitting an expired AWS request; signed material is removed only
 after complete cleanup.
+
+Final scan or preservation-report failures are recorded under `evidence_errors`
+and do not prevent SSH socket cleanup or guardian retirement. A failed evidence
+field is removed rather than reusing an older successful result. The controller
+still saves the verified firewall and next settings, but reports
+`finished_with_incomplete_evidence` and exits nonzero. A `closed` record proves
+host cleanup, not successful evidence collection; inspect `evidence_errors`
+before claiming packet totals or historical-row preservation.
 
 The isolated VM package imports the existing application only after checking
 the active release, source pin and manifest digest. Packet polling does not
