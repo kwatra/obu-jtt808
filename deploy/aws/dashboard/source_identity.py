@@ -206,7 +206,7 @@ def retained_api_summary(groups):
             "inventory_split_verified": True, "location_log_can_history_activity_checked": True}
 
 
-def summary(work, state):
+def summary(work, state, *, observation_only=False):
     remote = remote_module()
     baseline = json.loads((work / "source-identity-baseline.json").read_text())
     require_revoked(json.loads(Path("/etc/obu-jtt808/devices.json").read_bytes())["devices"])
@@ -230,33 +230,30 @@ def summary(work, state):
     for old in baseline["groups"]:
         current = next(row for row in groups if row["bus_key"] == old["bus_key"])
         assert current["accepted"] == old["accepted"] and current["locations"] == old["locations"]
-    retained = retained_api_summary(groups)
-    for target in known:
-        query = urlencode({"scope": "all", "terminal_id": target["terminal_id"], "limit": "1"})
-        data = json.loads(remote.http_bytes("/api/dashboard?" + query))
-        assert len(data["bus_status"]) == 1
-        identity_rows(data["bus_status"] + data["locations"], target["terminal_id"])
-    return {"source_identity": {
-        "profile": "source-identity-v1", "retained": retained,
+    value = {
+        "profile": "source-identity-v1",
         "zero_enrollment_revoked": True, "new_accepted_zero_frames": unexpected,
         "known_targets": known, "known_targets_required": len(baseline["known_targets"]),
         "fence_raw_id": fence, "physical_ingest_continuity_verified": False,
         "zero_live_traffic_required": False, "live_payload_exported": False,
-    }}
+    }
+    if observation_only:
+        value["observation_only"] = True
+    else:
+        value["retained"] = retained_api_summary(groups)
+        for target in known:
+            query = urlencode({"scope": "all", "terminal_id": target["terminal_id"], "limit": "1"})
+            data = json.loads(remote.http_bytes("/api/dashboard?" + query))
+            assert len(data["bus_status"]) == 1
+            identity_rows(data["bus_status"] + data["locations"], target["terminal_id"])
+    return {"source_identity": value}
 
 
-def require_evidence(value):
+def require_traffic(value):
     assert value["profile"] == "source-identity-v1"
     assert value["zero_enrollment_revoked"] is True and value["new_accepted_zero_frames"] == 0
     assert value["zero_live_traffic_required"] is False
     assert value["physical_ingest_continuity_verified"] is False and value["live_payload_exported"] is False
-    retained = value["retained"]
-    assert retained["inventory_split_verified"] is True and retained["location_log_can_history_activity_checked"] is True
-    assert 2 <= retained["source_groups"] == len(retained["groups"]) <= MAX_SOURCE_GROUPS
-    assert retained["source_groups"] <= retained["total_bus_inventory"] <= MAX_SOURCE_GROUPS
-    assert retained["total_bus_inventory"] <= MAX_CAN_INVENTORY
-    assert retained["location_bearing_source_groups"] >= 2
-    assert all(row["recorded_source_filters_verified"] is True for row in retained["groups"])
     targets = value["known_targets"]
     assert len(targets) == value["known_targets_required"]
     assert len({row["terminal_id"] for row in targets}) == len(targets)
@@ -265,3 +262,20 @@ def require_evidence(value):
         assert row["new_accepted"] > 0, "A preflight-active known terminal did not resume"
         assert all(row["new_accepted_by_message"].get(str(message), 0) > 0
                    for message in row["required_message_ids"]), "A known terminal's prior message class did not resume"
+
+
+def require_observation(value):
+    assert value.get("observation_only") is True and "retained" not in value
+    require_traffic(value)
+
+
+def require_evidence(value):
+    assert not value.get("observation_only"), "Full retained-source verification is required"
+    require_traffic(value)
+    retained = value["retained"]
+    assert retained["inventory_split_verified"] is True and retained["location_log_can_history_activity_checked"] is True
+    assert 2 <= retained["source_groups"] == len(retained["groups"]) <= MAX_SOURCE_GROUPS
+    assert retained["source_groups"] <= retained["total_bus_inventory"] <= MAX_SOURCE_GROUPS
+    assert retained["total_bus_inventory"] <= MAX_CAN_INVENTORY
+    assert retained["location_bearing_source_groups"] >= 2
+    assert all(row["recorded_source_filters_verified"] is True for row in retained["groups"])

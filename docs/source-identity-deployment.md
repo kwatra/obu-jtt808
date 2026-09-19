@@ -252,3 +252,66 @@ git diff --check
 
 These tests use synthetic SQLite/loopback data and mocked cloud/controller
 operations. They do not establish that this tooling ran against AWS.
+
+## Bounded observations and full final audits
+
+The identity profile distinguishes **full verification** from its four
+30-second **continuity observations**. At 22 zero-source groups and two active
+known terminals, a full verification performs 75 JSON API requests in addition
+to runtime hashing, decrypting the verified backup and exact old-row `EXCEPT`
+comparisons. Repeating that entire audit inside each generic 45-second poll
+is not a bounded observation strategy for this inventory.
+
+The controller now requests `verify --observation-only` for these four polls.
+This mode is admitted only for an already activated source-identity release.
+Every observation still checks immutable old/new runtime trees, served overlay
+hashes, protected files, readiness, listeners, schema/count floors, unchanged
+application/Caddy PIDs, complete bounded source inventory, revoked zero
+enrollment, no new accepted zero arrivals, and per-known-terminal post-restart
+message counts. It neither decrypts the old backup again nor repeats the full
+retained-source API matrix. Its receipt explicitly reports
+`observation_only: true` and `full_preservation_check: false`; it does not
+claim that old-row/API verification was performed during that poll.
+
+**Activation and finalization still perform the full, unchanged preservation
+and source-separation assertions.** They check every retained source, including
+all rejection-only sources and complete CAN-absence assertions. Neither cached
+API evidence nor an observation receipt can finalize the release. Finalization
+must independently verify all old rows, schema, protected/runtime bytes and
+all source-filtered APIs again, and every preflight-active known terminal and
+its required location/CAN message classes must have resumed.
+
+The 480-second VM rollback and 720-second independent SSH watchdog are unchanged.
+Observation SSH calls retain their 45-second timeout; controller admission
+reserves all three read-only transport attempts plus retry pauses and rollback
+margin. Full finalization has the same 90-second command allowance as activation,
+rather than the previous 60 seconds. It requires sufficient controller/watchdog
+time first, a bounded 20-second main readback, and another budget check immediately
+before finalization. Existing non-identity profiles retain their prior scheduling.
+Insufficient time still causes rollback, not an extension of either guard.
+
+Identity helpers emit timed `verification_phase` records for runtime integrity,
+dashboard API, database preservation, profile API and completion. Observation
+receipts are saved separately as `observation-*.json`; full receipts additionally
+include `verification_seconds`. Controller completion/timeout records identify
+the operation and elapsed time. On timeout, only allow-listed phase names and
+elapsed times are recovered from partial SSH stdout; command arguments, stderr,
+credentials and payloads are not echoed. A phase start is not a successful check.
+Use these records to distinguish API cost from preservation cost; total elapsed
+time alone cannot identify a slow SQL statement.
+
+Run the additional offline regression suite:
+
+```powershell
+python -m unittest tests.test_source_identity_observation -v
+```
+
+It covers the 22-source matrix, absence of repeated observation API calls,
+continued strict final audits, exact old-row byte comparison, revoked/known
+identity gates, application restart detection, sanitized timeout evidence and
+rollback after a simulated observation timeout. A virtual-clock controller
+case uses 63-second full audits, a 50-second served-browser phase and two-second
+observations: it completes in 304 seconds within the unchanged 480-second
+window. This is a scheduling regression, **not a VM performance measurement**.
+Changes to these executable tools require a new committed source and immutable
+preparation; preserve earlier failed-window artifacts rather than replacing them.

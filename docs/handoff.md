@@ -380,6 +380,76 @@ and source recorded in that entry. For the current release and behavior use
 [Current state](#current-state) above. Original observations, hashes, failed
 attempts and limitations are retained rather than rewritten as later evidence.
 
+## Source discovery and temporary zero-ID enrollment, 19 September 2026
+
+The ordinary rotation `2447a32e3cb14bb38cfbd61b570335a3` admitted three
+authenticated known-terminal sources: `007042279921` at `223.237.24.109/32`,
+`009217060546` at `223.237.11.35/32`, and `009217060558` at
+`117.98.24.22/32`. Its final reporting encountered a bounded SQLite evidence
+timeout; independent guarded inspection subsequently verified closure,
+guardian retirement, preserved state and 1,094 accepted locations. The failed
+controller report is not presented as a clean controller success.
+
+The separately authorized unknown-terminal test window
+`79001053e97742d084d5f284271a6192` used temporary generated credentials, not
+permanent enrollment or disabled authentication. For wire terminal
+`000000000000`, retained evidence showed:
+
+| Recorded source | Accepted authentications | Accepted location arrivals |
+|---|---:|---:|
+| `223.228.200.4` | 1 | 294 |
+| `157.33.160.32` | 1 | 230 |
+| `157.33.161.194` | 1 | 119 |
+| `157.33.160.89` | 0 | 0 |
+
+The fourth source sent two registration requests, not a successful
+authentication. These are three authenticated source observations and **643
+accepted location arrivals**, not proof of four physical buses. Source IP can
+change or be shared behind carrier NAT.
+
+The firewall was restored at `2026-09-19T10:52:54.475700Z`; the VM guardian
+closed at `10:53:04.088157Z`. The controller exited 1 because its summary
+evidence failed. Independent guarded inspection, recorded at
+`10:56:01.624858Z`, verified revoked temporary enrollment, absence of generated
+credentials, inactive/disabled guardian, preserved protected files/schema/old
+rows and unchanged application PID `192371`. The final twelve-source firewall
+retained the nine September 16 sources plus the three known-terminal sources
+above; temporary unknown sources were not retained in TCP6807.
+
+The ignored local `final-verification.json` under that run ID records the
+independent result and original controller error. Credentials, registry
+contents and raw captures were not published. Subsequent source-identity
+deployment does not itself authorize another discovery window or enrollment.
+
+## Source-identity deployment attempts, 19 September 2026
+
+The first deployment window `52edb041f24f41eab76662a00a1cf6e7` stopped before
+backup/activation because the new verifier imposed an unjustified sixteen-source
+limit. A separate guarded read found 22 historical zero-ID/source groups:
+three authenticated/location-bearing and nineteen rejection-only groups.
+Together with six ordinary IDs, all 28 cards fit the existing fifty-bus
+activity/replay and hundred-bus CAN inventory limits. The corrected verifier
+checks every group without truncation; none of these zero-ID sources had
+retained CAN uploads.
+
+The next window `57124a5374db423bbd1c7f10c05d1985` staged and activated source
+`231439b14754279073446ed5e5677eafb4e2d9e3`. The initial VM checks verified all
+22 source groups, preserved old rows/schema/protected files, and renewed
+accepted location/CAN traffic from both active known terminals. Downloaded
+served assets passed synthetic browser checks. A later controller
+`TimeoutExpired` prevented finalization: this was **not a successful rollout**.
+Recovery explicitly reported `rolled_back` at `2026-09-19T12:07:25Z`, with
+the September 16 `86c79c64d606501295b9b57e8e6888d26878d390` release active,
+application PID `216544` and zero automatic restarts.
+
+The exact twelve-source firewall was independently read back after restoration;
+temporary controller SSH was closed, public 80/9108/9110 remained closed, and
+HTTPS required authentication with valid TLS. Watchdog
+`619c0f77cadd4457958a015d12206ba4` retired and exited 0. The encrypted
+same-VM backup and failed-attempt record remain at
+`/var/backups/obu-jtt808/live-dashboard-231439b14754-20260919T120326Z`.
+Do not substitute its failed candidate manifest for the active release pins.
+
 ## Automated source-IP rotation, 16 September 2026
 
 The operator authorized the default five-minute discovery window and removal of

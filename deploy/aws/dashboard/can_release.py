@@ -343,7 +343,9 @@ def numeric_summary(uploads, fence):
 
 def require_ingest(result):
     if "source_identity" in result["can"]:
-        return identity_module().require_evidence(result["can"]["source_identity"])
+        value = result["can"]["source_identity"]
+        verifier = identity_module().require_observation if value.get("observation_only") else identity_module().require_evidence
+        return verifier(value)
     if "historical_verification" in result["can"]:
         assert result["can"]["numeric_interpretation_checked"] is True
         assert result["can"]["physical_ingest_continuity_verified"] is False

@@ -726,9 +726,13 @@ def activate(work):
 
 def finalize(work):
     result = verify(work)
+    assert not result.get("observation_only"), "Full preservation/API verification is required to finalize"
     state = json.loads((work / "state.json").read_text())
     if "can_spec" in state:
-        can_profile_module().require_ingest(result)
+        if state["can_spec"].get("release_profile") == can_profile_module().IDENTITY_PROFILE:
+            can_profile_module().identity_module().require_evidence(result["can"]["source_identity"])
+        else:
+            can_profile_module().require_ingest(result)
     assert state["state"] == "activated"
     marker = work / "finalized"
     pending = work / "finalized.pending"
@@ -775,7 +779,28 @@ def recovery_status(work):
     emit("recovery_status", outcome=outcome, release=str(current), service=service("obu-jtt808"))
 
 
-def verify(work):
+def observe_continuity(work, state, readiness, services):
+    with connection() as con:
+        summary = db_summary(con)
+        active = active_counts(con, json.loads((work / "active-terminals.json").read_text()))
+        approved = active_counts(con, json.loads((work / "approved-terminals.json").read_text()))
+    assert summary["schema_sha256"] == state["backup"]["database"]["schema_sha256"]
+    assert all(summary["counts"][name] >= count
+               for name, count in state["backup"]["database"]["counts"].items())
+    assert services["obu-jtt808"]["MainPID"] == state["verification"]["services"]["obu-jtt808"]["MainPID"], (
+        "Application restarted during the observation window")
+    result = {"observation_only": True, "release": state["new_release"], "asset_commit": state["commit"],
+              "runtime_and_protected_files_checked": True, "full_preservation_check": False,
+              "schema_unchanged": True, "readyz": readiness, "services": services,
+              "listeners": listeners(), "database": summary,
+              "currently_active_approved_ingest": active, "approved_fleet_ingest": approved,
+              "can": can_profile_module().identity_module().summary(work, state, observation_only=True)}
+    save(work / ("observation-" + time.strftime("%H%M%S", time.gmtime()) + ".json"), result)
+    return result
+
+
+def verify(work, *, observation_only=False):
+    started = time.monotonic()
     state = json.loads((work / "state.json").read_text())
     can_profile = "can_spec" in state
     if can_profile:
@@ -787,6 +812,16 @@ def verify(work):
     else:
         assert state["manifest"].get("release_type") not in {
             "can_ingest_v1_overlay", "can_signals_v1_overlay", "can_plots_v1_overlay", "source_identity_v1_overlay"}
+    identity = can_profile and state["can_spec"]["release_profile"] == can_profile_module().IDENTITY_PROFILE
+    if observation_only:
+        assert identity and state["state"] == "activated", "Observations require an activated source-identity release"
+
+    def phase(name):
+        if identity:
+            emit("verification_phase", phase=name, observation_only=observation_only,
+                 elapsed_seconds=round(time.monotonic() - started, 3))
+
+    phase("runtime_integrity")
     previous, new = Path(state["previous_release"]), Path(state["new_release"])
     assert CURRENT.resolve() == new
     assert (work / "backup.key").stat().st_uid == 0
@@ -817,9 +852,18 @@ def verify(work):
     assert json.loads((new / MANIFEST).read_text()) == state["manifest"]
     readiness = json.loads(http_bytes("/readyz", 9108))
     assert readiness == {"database": "open", "listeners": ["plain"], "status": "ready"}
+    if observation_only:
+        phase("continuity_observation")
+        services = {name: service(name) for name in ("obu-jtt808", "caddy")}
+        assert services["caddy"]["MainPID"] == state["before"]["services"]["caddy"]["MainPID"]
+        result = observe_continuity(work, state, readiness, services)
+        phase("complete")
+        return result
+    phase("dashboard_api")
     api = api_summary(require_playback=True)
     services = {name: service(name) for name in ("obu-jtt808", "caddy")}
     assert services["caddy"]["MainPID"] == state["before"]["services"]["caddy"]["MainPID"]
+    phase("database_preservation")
     restored = work / "verify-history.sqlite3"
     try:
         crypt(work / "application.sqlite3.enc", restored, work / "backup.key", decrypt=True)
@@ -845,6 +889,7 @@ def verify(work):
               "approved_fleet_ingest": approved_snapshot,
               "preflight_ingest_state": state["before"]["preflight_ingest_state"]}
     if can_profile:
+        phase("profile_api")
         result["can"] = can_profile_module().summary(work, state)
         assert digest(new / can_profile_module().OLD_JS) == state["manifest"]["preserved_location_javascript_sha256"]
     initial = state["backup"]["database"]
@@ -868,6 +913,9 @@ def verify(work):
             "currently_active_raw": active_snapshot["raw_frames"] - post["currently_active_approved_ingest"]["raw_frames"],
             "currently_active_accepted": active_snapshot["accepted"] - post["currently_active_approved_ingest"]["accepted"],
         }
+    if identity:
+        result["verification_seconds"] = round(time.monotonic() - started, 3)
+    phase("complete")
     save(work / ("verification-" + time.strftime("%H%M%S", time.gmtime()) + ".json"), result)
     return result
 
@@ -886,11 +934,14 @@ def main():
     parser.add_argument("--historical-data", action="store_true",
                         help="Authorized debug numeric dashboard: verify retained data without live-traffic dependency")
     parser.add_argument("--authorize-change", action="store_true")
+    parser.add_argument("--observation-only", action="store_true",
+                        help="Source identity only: continuity observation, never finalization evidence")
     args = parser.parse_args()
     try:
         if not __debug__:
             raise RuntimeError("Optimized Python is forbidden")
         assert not (args.can_profile and args.source_identity_profile), "Select one explicit profile"
+        assert not args.observation_only or args.action == "verify", "Observation mode is only valid for verify"
         assert os.name == "posix" and os.geteuid() == 0, "Remote helper is Linux root-only"
         if args.action in {"stage", "activate", "finalize"}:
             assert args.authorize_change, "Explicit remote change authorization required"
@@ -909,7 +960,7 @@ def main():
         elif args.action == "activate": activate(Path(args.work))
         elif args.action == "finalize": finalize(Path(args.work))
         elif args.action == "recovery-status": recovery_status(Path(args.work))
-        else: emit("verification", **verify(Path(args.work)))
+        else: emit("verification", **verify(Path(args.work), observation_only=args.observation_only))
     except Exception as error:
         emit("failure", category=type(error).__name__,
              callsites=[{"function": frame.name, "line": frame.lineno}

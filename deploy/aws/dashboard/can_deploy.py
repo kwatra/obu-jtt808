@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import subprocess
 import time
 
 try:
@@ -210,6 +211,35 @@ def served_check(root, spec, previous, deadline):
                       "actual_can_browser": True, "live_payload_exported": False}), flush=True)
 
 
+def remote_action(operation, shell, *, timeout, read_only=False, source_identity=False):
+    started = time.monotonic()
+    try:
+        result = deploy.remote(shell, timeout=timeout, read_only=read_only)
+    except subprocess.TimeoutExpired as error:
+        if source_identity:
+            phases = []
+            for line in (error.stdout or b"").splitlines():
+                try:
+                    value = json.loads(line)
+                except (ValueError, UnicodeDecodeError):
+                    continue
+                if (isinstance(value, dict) and value.get("kind") == "verification_phase"
+                        and value.get("phase") in {"runtime_integrity", "dashboard_api",
+                                                   "database_preservation", "profile_api",
+                                                   "continuity_observation", "complete"}
+                        and isinstance(value.get("elapsed_seconds"), (int, float))):
+                    phases.append({name: value[name] for name in ("phase", "elapsed_seconds")})
+            print(json.dumps({"kind": "source_identity_command_timeout", "operation": operation,
+                              "timeout_seconds": error.timeout,
+                              "elapsed_seconds": round(time.monotonic() - started, 3),
+                              "verification_phases": phases}), flush=True)
+        raise
+    if source_identity:
+        print(json.dumps({"kind": "source_identity_command_completed", "operation": operation,
+                          "elapsed_seconds": round(time.monotonic() - started, 3)}), flush=True)
+    return result
+
+
 def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, historical_data=False,
             ancestor_spec=None, ancestry_specs=(), source_identity=False):
     root, spec = validate_prepared(commit, base, feature_base, previous_spec=previous_spec,
@@ -236,11 +266,11 @@ def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, his
                         f"sudo install -d -m 700 {controller} && "
                         "sudo install -m 700 " + " ".join(upload + "/" + name for name in helpers) + f" {controller}/ && "
                         f"sudo install -m 600 {upload}/payload.tar.gz {upload}/spec.json {controller}/"])
-        staged = deploy.remote(
+        staged = remote_action("stage",
             f"sudo python3 {script} stage --commit {commit} --archive {controller}/payload.tar.gz "
             f"--spec {controller}/spec.json "
             + ("--source-identity-profile" if source_identity else "--can-profile") + " --authorize-change"
-            + (" --historical-data" if historical_data else ""), timeout=300)
+            + (" --historical-data" if historical_data else ""), timeout=300, source_identity=source_identity)
         work = next(row["work"] for row in staged if row["kind"] == "staged_not_activated")
         previous = next(row for row in staged if row["kind"] == "preflight")
         assert work.startswith("/var/backups/obu-jtt808/live-dashboard-" + commit[:12] + "-")
@@ -250,25 +280,31 @@ def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, his
         guard.require_watchdog(watchdog_run, minimum_remaining=540)
         deadline = time.monotonic() + 480
         attempted_activation = True
-        deploy.remote(f"sudo python3 {script} activate --work {work} --authorize-change", timeout=90)
+        remote_action("activate", f"sudo python3 {script} activate --work {work} --authorize-change",
+                      timeout=90, source_identity=source_identity)
         served_check(root, spec, previous, deadline)
         for _ in range(1 if historical_data else 4):
-            deploy.budget(deadline, 70)
+            # Include all three read-only SSH attempts plus their retry pauses.
+            deploy.budget(deadline, 170 if source_identity else 70)
             time.sleep(30)
-            result = deploy.remote(f"sudo python3 {script} verify --work {work}",
-                                   timeout=45, read_only=True)[-1]
+            result = remote_action("observe" if source_identity else "verify",
+                                   f"sudo python3 {script} verify --work {work}"
+                                   + (" --observation-only" if source_identity else ""),
+                                   timeout=45, read_only=True, source_identity=source_identity)[-1]
         profile.require_ingest(result)
         if not historical_data and not source_identity:
             assert deploy.ingest_observed(result, False)
-        deploy.budget(deadline, 80)
+        deploy.budget(deadline, 130 if source_identity else 80)
         guard.check("temporary")
         guard.public_checks()
-        guard.require_watchdog(watchdog_run, minimum_remaining=120)
+        guard.require_watchdog(watchdog_run, minimum_remaining=150 if source_identity else 120)
         if source_identity:
             assert deploy.command(["gh", "api", "repos/" + settings.REPOSITORY + "/git/ref/heads/main",
-                                   "--jq", ".object.sha"]).decode().strip() == commit, (
+                                   "--jq", ".object.sha"], timeout=20).decode().strip() == commit, (
                 "Published main moved during source-identity verification")
-        finalized = deploy.remote(f"sudo python3 {script} finalize --work {work} --authorize-change", timeout=60)[-1]
+            deploy.budget(deadline, 90)
+        finalized = remote_action("finalize", f"sudo python3 {script} finalize --work {work} --authorize-change",
+                                  timeout=90 if source_identity else 60, source_identity=source_identity)[-1]
         (guard.ROOT / "can-finalized.json").write_text(json.dumps(finalized, indent=2), encoding="utf-8")
         print(json.dumps({"kind": "can_deployment_complete", "commit": commit, "work": work,
                           "release_profile": spec["release_profile"],
