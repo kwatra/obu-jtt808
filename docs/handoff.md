@@ -11,105 +11,88 @@ document sequence before changing or deploying anything.
 
 ### Active CAN release
 
-**Shared-metric CAN fleet UI finalized on 16 September 2026 at 19:36:00 IST /
-14:06:00 UTC.** The exact four-file chart overlay is live. Its predecessor's
-dated evidence is preserved in the
-[first time-series archive](#can-time-series-release-15-september-2026).
+**Source-scoped zero-ID identity finalized on 19 September 2026 at 18:08:27 IST /
+12:38:27 UTC.** The exact three-file `source-identity-v1` overlay is live over
+the inherited shared-metric CAN fleet UI. The
+[September 16 CAN record](#shared-metric-can-release-16-september-2026) and
+[unsuccessful September 19 attempts](#source-identity-deployment-attempts-19-september-2026)
+are preserved in the historical archive.
 
 | Item | Verified current value |
 |---|---|
-| Runtime source | [`86c79c64d606501295b9b57e8e6888d26878d390`](https://github.com/kwatra/obu-jtt808/commit/86c79c64d606501295b9b57e8e6888d26878d390) |
-| Active release | `/opt/obu-jtt808/releases/live-86c79c64d606501295b9b57e8e6888d26878d390-20260916T140259Z` |
-| Manifest SHA-256 | `a0cfbef1252685dfee617ac59f2092a4c81d3aefae0b91ee31a86d8c569d31ad` |
-| Previous release / rollback target | `/opt/obu-jtt808/releases/live-04c2bd2936454ee01173276a1f6be7e38a04b110-20260915T132054Z` |
-| Backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-86c79c64d606-20260916T140259Z` |
-| Application restart | 19:33:27 IST; PID `179720`, zero automatic restarts observed |
+| Runtime source | [`544361f27b83f65bb873729f8ca6266a7a921c54`](https://github.com/kwatra/obu-jtt808/commit/544361f27b83f65bb873729f8ca6266a7a921c54) |
+| Active release | `/opt/obu-jtt808/releases/live-544361f27b83f65bb873729f8ca6266a7a921c54-20260919T123240Z` |
+| Manifest SHA-256 | `aac7f43c08f93fbc2c35573d0c8783d249b254eea59cc4abc7b3cfa0ed168827` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-86c79c64d606501295b9b57e8e6888d26878d390-20260916T140259Z` |
+| Backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-544361f27b83-20260919T123240Z` |
+| Application restart | `2026-09-19T12:33:43Z`; PID `217073`, zero automatic restarts observed |
 | CAN page | <https://13.234.212.151/can>, existing authenticated Caddy |
-| Recorded CAN inventory at finalization | 2,223 uploads: 358 accepted and 1,865 originally rejected |
-| Traffic observed after the initial activation snapshot | 529 new raw frames, all accepted, including 34 CAN uploads and 479 locations across four reporting buses |
-
-The report-window list and default now match Locations: **Last active >3bus**.
-The request's `>3h` was interpreted as that existing three-bus preset, not a
-new three-hour window. The same location movement-activity resolver supplies
-the latest consecutive qualifying ten-minute receive buckets. Fleet checkbox
-cards, select/deselect-all and sorting use the location UI pattern; selection
-controls all CAN views. Explicit none/no-match stays empty rather than
-displaying previous buses. Custom dates and dual range handles use IST and
-apply together.
-
-**One plot per metric** combines the selected buses on shared time/value axes
-with stable bus colors. Independent CAN sources remain separate paths; legends
-and the inspection-source selector expose overlapping constants. Existing
-raw/card views, historical scanning, null/error gaps, rejected-arrival styling,
-receipt-time provenance and explicit scan limits remain. No decoder mappings
-were added: the RPM/fuel calculations are still conditional interpretations,
-not validated physical measurements; SOC and proprietary signals remain
-unresolved. See the
-[fleet/window contract](parsed-can-signals.md#location-matched-fleet-selection-and-report-windows)
-and [plot contract](parsed-can-signals.md#recorded-time-series-plots).
-
-Final VM checks confirmed exact active-three parity with `/api/dashboard`,
-all three active presets, repeated-terminal selection, explicit none/empty
-and the full seven-observed-bus inventory. The latest qualifying run began
-at `2026-09-16T13:50:00.000Z` (19:20 IST); its active-three check ended at
-`2026-09-16T14:05:54.874Z`, within the still-open receive bucket.
-
-The live API's first bounded historical page per reporting terminal returned:
-
-| Terminal | Uploads scanned | Source series | Scalar points | Numeric points | Distinct receipt instants | More history | New accepted CAN / locations after activation snapshot |
-|---|---:|---:|---:|---:|---:|---|---:|
-| `007042276345` | 500 | 3 | 1,498 | 1,498 | 500 | Yes | 8 / 140 |
-| `007042279921` | 500 | 3 | 1,498 | 1,498 | 500 | Yes | 8 / 100 |
-| `009217060546` | 500 | 3 | 1,461 | 1,461 | 500 | Yes | 9 / 99 |
-| `009217060558` | 201 | 3 | 603 | 450 | 201 | No | 9 / 140 |
-
-These are bounded page counts, not complete inventories where continuation
-is present; all had zero envelope/body decode errors. The source-series count
-is not the frontend chart count: equal metrics now share a chart across buses.
-Unlike the quiet September 15 rollout, new accepted CAN and locations were
-observed. The historical-debug path still records
-`physical_ingest_continuity_verified=false`: observed arrivals are not a
-lossless-delivery or regulatory-portal continuity claim.
+| Historical observed inventory | 28 cards: six ordinary IDs and 22 zero-ID/source groups |
+| Zero-ID source evidence | Three authenticated/location-bearing groups; nineteen rejection-only groups |
 
 | Changed runtime file | Verified SHA-256 |
 |---|---|
-| `dashboard.py` | `7145b265b794f89929114b74f494cd2aa308da37c20589d776b7856b7f984c89` |
-| `can.html` | `fc5384678247d5888f0f3bd2af0be81339fa6ef8e2e971a16167f5c0dc793d4b` |
-| `can.js` | `57b38eee5d0a9c058f062cd27744389ebb496b5ccf6d1e3ac5cde3e4380c6cdd` |
-| `can.css` | `895a7d37a25e3bcde23ee1fe1fc31b804705010a695529ed691f25e1614f1fe8` |
+| `storage.py` | `23b01ac8b7eaad6e89b94bf688c1341828ef8ec5e4ebe250a1fd8548066d5b8f` |
+| `dashboard.py` | `3a6cd847a0f885c442e9daa97f02c9eac6646772a67416a63c90c6caddbc54d7` |
+| `can.js` | `b6fd3194a099c8964b5259216feb4cbee654282ead458a549102b3821759330c` |
 
-The decoder, protocol/ACK path, old database rows/schema, registry/protected
-files and inherited location/vendor assets remained unchanged. Caddy PID
-`44399` stayed unchanged; location JavaScript remains
-`c9c64c3343101b3d8d1562847b7c5d546c164552f110dd9d032aefd21541eec2`.
-Unrelated active-only playback controls on `main` remain undeployed.
+Only 12- or 20-digit all-zero wire terminal IDs use the provisional bus key
+`<terminal-id>@<canonical-source-IP>`. Ordinary IDs retain their previous
+identity across carrier IP changes. The wire ID is preserved; authentication
+remains connection-local and enforced. Source-scoped future location dedup
+and read-only historical projection prevent different zero-ID sources from
+sharing location, log, activity or CAN selections. See
+[`storage.py:19-29`](https://github.com/kwatra/obu-jtt808/blob/544361f27b83f65bb873729f8ca6266a7a921c54/jtt808_server/storage.py#L19-L29),
+[`dashboard.py:330-390`](https://github.com/kwatra/obu-jtt808/blob/544361f27b83f65bb873729f8ca6266a7a921c54/jtt808_server/dashboard.py#L330-L390),
+and [the deployment contract](source-identity-deployment.md).
 
-`python -m unittest discover -s tests -v` ran **231 tests in 125.403 seconds:
-230 passed, one expected capture-data skip**. JS/Python syntax, the PowerShell
-parser, `bash -n deploy/aws/remote-install.sh`, `node tools\check_doc_links.js`
-and `git diff --check` passed. Frozen preparation took 38.375 seconds.
-Inherited-location plus all five CAN browser suites passed against frozen
-and downloaded served assets with synthetic fixtures; live query, history
-and window-parity checks ran separately on the VM, without exporting raw
-CAN payloads for browser tests.
+The temporary test window's three authenticated sources had 643 accepted
+location arrivals, projected as 641 logical reports: 294 at `223.228.200.4`,
+229 at `157.33.160.32`, and 118 at `157.33.161.194`. The fourth nominated IP,
+`157.33.160.89`, only sent registration requests. All 22 historical zero-ID
+source groups received independent source-filter verification, including
+explicitly empty CAN results: none had retained CAN uploads. These are recorded
+sources, **not verified physical buses**; carrier NAT may share an IP, and a
+changed IP produces a new provisional identity. Temporary zero-ID enrollment
+remained revoked, with no accepted zero-ID frames after preflight.
 
-All 16 implementation files and the complete 17-path
-deployed-predecessor-to-main range were read back byte-for-byte from `main`.
-The repeated chart profile reconstructed the explicit predecessor chain;
-see [maintenance deployment](dashboard-deployment.md#repeated-chart-only-maintenance).
-Backup is encrypted/root-only on the same VM, not off-host recovery.
-Rollback was disarmed after durable finalization.
+Both known terminals active at preflight resumed accepted locations and CAN:
+`007042279921` and `009217060546`. The aggregate snapshot recorded 62 new
+accepted frames after its post-activation fence. The later per-terminal query
+recorded 32 and 31 accepted frames, respectively, including eight locations
+each and sixteen/fifteen CAN uploads. These separate live queries are not an
+atomic count snapshot. Observations do not prove lossless physical ingestion
+or regulatory continuity; `physical_ingest_continuity_verified=false` remains
+explicit.
 
-This rollout waited for the separately authorized source-IP rotation to close.
-A separate guarded read confirmed rotation run
-`a9b47668190b4a9c9ee2721748ce76c9` at phase `closed`, its service inactive and
-disabled, before application activation. Deployment window
-`f0231209198a484ab53f98b415bcb23b` preserved the new nine-source firewall and
-registry, removed temporary SSH access from `49.207.221.61/32`, and verified public
-22/80/9108/9110 closed from the controller with authenticated HTTPS/TLS valid.
-Watchdog `358e3ac48f2243cbacfc9e5bd0efbcdc` retired and exited successfully.
-Use the [16 September firewall supersession](#aws-and-firewall-baseline),
-never the older source list, for the next fresh review.
+Full activation and finalization audits verified old rows/schema,
+registry/protected files, previous immutable release, and non-overlay runtime
+unchanged. Protocol/ACK handling, decoder, configuration, inherited map/vendor
+assets and Caddy PID `44399` were preserved. The annotated deployed-commit
+marker remains unchanged; unrelated active-only playback controls remain
+undeployed. Backup is encrypted/root-only on the same VM, not off-host recovery.
+
+The failed attempt's repeated full-audit timeout was corrected without
+extending the 480-second VM rollback or 720-second SSH watchdog. Four
+lightweight thirty-second observations each completed in 1.203-1.703 seconds;
+the final full-audit command completed in 50.000 seconds. The durable
+finalization marker was recorded and VM rollback disarmed. Deployment window
+`52e56c65867d44099f33356eb6de427b` and watchdog
+`85830801fcbb423ba3fd7308a1e8235c` both completed with exit 0. The exact
+[twelve-source firewall](#aws-and-firewall-baseline) was independently read
+back; temporary SSH was closed, public 80/9108/9110 remained closed, and HTTPS
+required authentication with valid TLS. Private rotation settings were updated
+to the finalized source/release/manifest only after watchdog retirement.
+
+`python -m unittest discover -s tests -v` ran **397 tests in 131.901 seconds:
+396 passed, one expected capture-data skip**. Python/PowerShell/Bash syntax,
+documentation links and whitespace checks passed. Frozen preparation took
+34.359 seconds. Inherited-map plus all seven integration browser suites passed
+against frozen and downloaded served assets using synthetic fixtures; actual
+retained-source checks ran on the VM without exporting live payloads.
+All 34 paths in the deployed-predecessor-to-source range were read back
+byte-for-byte from GitHub `main`. Reload an already-open dashboard to obtain
+the new JavaScript.
 
 ### Source-IP rotation tooling
 
@@ -199,7 +182,18 @@ served bytes rather than rewriting vendor files.
 | Public TCP 443 | `0.0.0.0/0` |
 | Public TCP 6807 | `106.194.104.5/32`, `106.210.35.120/32`, `223.228.215.143/32`, `223.237.28.136/32`, `223.237.28.90/32`, `223.237.8.91/32`, `49.207.195.160/32` |
 
-**16 September operational supersession (current at CAN finalization):**
+**19 September operational supersession (current at identity finalization):**
+the complete TCP6807 rule was independently read as `106.194.104.5/32`,
+`106.194.119.153/32`, `106.210.42.211/32`, `117.98.24.22/32`,
+`223.228.208.17/32`, `223.228.219.8/32`, `223.237.11.35/32`,
+`223.237.12.167/32`, `223.237.17.246/32`, `223.237.24.109/32`,
+`223.237.25.52/32` and `223.237.8.155/32`. The application rollout preserved
+all twelve sources and the registry; unknown-terminal test enrollment remained
+revoked. TCP22/443 remain as in the table, with no IPv6 or public 80/9108/9110.
+The temporary controller `49.207.195.157/32` SSH allowance was removed.
+Earlier source lists below are historical evidence, never restore payloads.
+
+**16 September operational supersession (current at that CAN finalization):**
 after the separate source-IP rotation and again after this deployment, the
 full TCP6807 rule was independently read as `106.194.104.5/32`,
 `106.194.119.153/32`, `106.210.42.211/32`, `223.228.208.17/32`,
@@ -449,6 +443,108 @@ HTTPS required authentication with valid TLS. Watchdog
 same-VM backup and failed-attempt record remain at
 `/var/backups/obu-jtt808/live-dashboard-231439b14754-20260919T120326Z`.
 Do not substitute its failed candidate manifest for the active release pins.
+
+## Shared-metric CAN release, 16 September 2026
+
+**Shared-metric CAN fleet UI finalized on 16 September 2026 at 19:36:00 IST /
+14:06:00 UTC.** The exact four-file chart overlay is live. Its predecessor's
+dated evidence is preserved in the
+[first time-series archive](#can-time-series-release-15-september-2026).
+
+| Item | Verified current value |
+|---|---|
+| Runtime source | [`86c79c64d606501295b9b57e8e6888d26878d390`](https://github.com/kwatra/obu-jtt808/commit/86c79c64d606501295b9b57e8e6888d26878d390) |
+| Active release | `/opt/obu-jtt808/releases/live-86c79c64d606501295b9b57e8e6888d26878d390-20260916T140259Z` |
+| Manifest SHA-256 | `a0cfbef1252685dfee617ac59f2092a4c81d3aefae0b91ee31a86d8c569d31ad` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-04c2bd2936454ee01173276a1f6be7e38a04b110-20260915T132054Z` |
+| Backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-86c79c64d606-20260916T140259Z` |
+| Application restart | 19:33:27 IST; PID `179720`, zero automatic restarts observed |
+| CAN page | <https://13.234.212.151/can>, existing authenticated Caddy |
+| Recorded CAN inventory at finalization | 2,223 uploads: 358 accepted and 1,865 originally rejected |
+| Traffic observed after the initial activation snapshot | 529 new raw frames, all accepted, including 34 CAN uploads and 479 locations across four reporting buses |
+
+The report-window list and default now match Locations: **Last active >3bus**.
+The request's `>3h` was interpreted as that existing three-bus preset, not a
+new three-hour window. The same location movement-activity resolver supplies
+the latest consecutive qualifying ten-minute receive buckets. Fleet checkbox
+cards, select/deselect-all and sorting use the location UI pattern; selection
+controls all CAN views. Explicit none/no-match stays empty rather than
+displaying previous buses. Custom dates and dual range handles use IST and
+apply together.
+
+**One plot per metric** combines the selected buses on shared time/value axes
+with stable bus colors. Independent CAN sources remain separate paths; legends
+and the inspection-source selector expose overlapping constants. Existing
+raw/card views, historical scanning, null/error gaps, rejected-arrival styling,
+receipt-time provenance and explicit scan limits remain. No decoder mappings
+were added: the RPM/fuel calculations are still conditional interpretations,
+not validated physical measurements; SOC and proprietary signals remain
+unresolved. See the
+[fleet/window contract](parsed-can-signals.md#location-matched-fleet-selection-and-report-windows)
+and [plot contract](parsed-can-signals.md#recorded-time-series-plots).
+
+Final VM checks confirmed exact active-three parity with `/api/dashboard`,
+all three active presets, repeated-terminal selection, explicit none/empty
+and the full seven-observed-bus inventory. The latest qualifying run began
+at `2026-09-16T13:50:00.000Z` (19:20 IST); its active-three check ended at
+`2026-09-16T14:05:54.874Z`, within the still-open receive bucket.
+
+The live API's first bounded historical page per reporting terminal returned:
+
+| Terminal | Uploads scanned | Source series | Scalar points | Numeric points | Distinct receipt instants | More history | New accepted CAN / locations after activation snapshot |
+|---|---:|---:|---:|---:|---:|---|---:|
+| `007042276345` | 500 | 3 | 1,498 | 1,498 | 500 | Yes | 8 / 140 |
+| `007042279921` | 500 | 3 | 1,498 | 1,498 | 500 | Yes | 8 / 100 |
+| `009217060546` | 500 | 3 | 1,461 | 1,461 | 500 | Yes | 9 / 99 |
+| `009217060558` | 201 | 3 | 603 | 450 | 201 | No | 9 / 140 |
+
+These are bounded page counts, not complete inventories where continuation
+is present; all had zero envelope/body decode errors. The source-series count
+is not the frontend chart count: equal metrics now share a chart across buses.
+Unlike the quiet September 15 rollout, new accepted CAN and locations were
+observed. The historical-debug path still records
+`physical_ingest_continuity_verified=false`: observed arrivals are not a
+lossless-delivery or regulatory-portal continuity claim.
+
+| Changed runtime file | Verified SHA-256 |
+|---|---|
+| `dashboard.py` | `7145b265b794f89929114b74f494cd2aa308da37c20589d776b7856b7f984c89` |
+| `can.html` | `fc5384678247d5888f0f3bd2af0be81339fa6ef8e2e971a16167f5c0dc793d4b` |
+| `can.js` | `57b38eee5d0a9c058f062cd27744389ebb496b5ccf6d1e3ac5cde3e4380c6cdd` |
+| `can.css` | `895a7d37a25e3bcde23ee1fe1fc31b804705010a695529ed691f25e1614f1fe8` |
+
+The decoder, protocol/ACK path, old database rows/schema, registry/protected
+files and inherited location/vendor assets remained unchanged. Caddy PID
+`44399` stayed unchanged; location JavaScript remains
+`c9c64c3343101b3d8d1562847b7c5d546c164552f110dd9d032aefd21541eec2`.
+Unrelated active-only playback controls on `main` remain undeployed.
+
+`python -m unittest discover -s tests -v` ran **231 tests in 125.403 seconds:
+230 passed, one expected capture-data skip**. JS/Python syntax, the PowerShell
+parser, `bash -n deploy/aws/remote-install.sh`, `node tools\check_doc_links.js`
+and `git diff --check` passed. Frozen preparation took 38.375 seconds.
+Inherited-location plus all five CAN browser suites passed against frozen
+and downloaded served assets with synthetic fixtures; live query, history
+and window-parity checks ran separately on the VM, without exporting raw
+CAN payloads for browser tests.
+
+All 16 implementation files and the complete 17-path
+deployed-predecessor-to-main range were read back byte-for-byte from `main`.
+The repeated chart profile reconstructed the explicit predecessor chain;
+see [maintenance deployment](dashboard-deployment.md#repeated-chart-only-maintenance).
+Backup is encrypted/root-only on the same VM, not off-host recovery.
+Rollback was disarmed after durable finalization.
+
+This rollout waited for the separately authorized source-IP rotation to close.
+A separate guarded read confirmed rotation run
+`a9b47668190b4a9c9ee2721748ce76c9` at phase `closed`, its service inactive and
+disabled, before application activation. Deployment window
+`f0231209198a484ab53f98b415bcb23b` preserved the new nine-source firewall and
+registry, removed temporary SSH access from `49.207.221.61/32`, and verified public
+22/80/9108/9110 closed from the controller with authenticated HTTPS/TLS valid.
+Watchdog `358e3ac48f2243cbacfc9e5bd0efbcdc` retired and exited successfully.
+Use the [16 September firewall supersession](#aws-and-firewall-baseline),
+never the older source list, for the next fresh review.
 
 ## Automated source-IP rotation, 16 September 2026
 
