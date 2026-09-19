@@ -5,7 +5,8 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 ZERO_IDS = ("0" * 12, "0" * 20)
-MAX_SOURCE_GROUPS = 16
+MAX_SOURCE_GROUPS = 50
+MAX_CAN_INVENTORY = 100
 
 
 def remote_module():
@@ -38,16 +39,30 @@ def retained_groups(con):
                COALESCE(SUM(accepted=1),0),
                COUNT(DISTINCT CASE WHEN message_id=512 AND accepted=1 AND valid=1 THEN body END),
                COALESCE(SUM(message_id=1797),0),
-               COALESCE(SUM(message_id=1797 AND accepted=1),0)
+               COALESCE(SUM(message_id=1797 AND accepted=1),0),
+               COALESCE(SUM(message_id=258 AND accepted=1 AND valid=1),0),
+               COALESCE(SUM(message_id=512 AND accepted=1 AND valid=1),0)
         FROM raw_frames WHERE terminal_id IN (?,?)
         GROUP BY deployment_source_key(terminal_id,peer_ip),terminal_id
         ORDER BY deployment_source_key(terminal_id,peer_ip)
     """, ZERO_IDS).fetchall()
-    assert 2 <= len(rows) <= MAX_SOURCE_GROUPS, "Need bounded retained multi-source zero-ID evidence"
+    total_buses = con.execute("""
+        SELECT COUNT(DISTINCT deployment_source_key(terminal_id,peer_ip))
+        FROM raw_frames WHERE terminal_id IS NOT NULL
+    """).fetchone()[0]
+    diagnostic = (f"zero_source_groups={len(rows)}, total_bus_inventory={total_buses}, "
+                  f"activity_replay_limit={MAX_SOURCE_GROUPS}, can_inventory_limit={MAX_CAN_INVENTORY}")
+    assert 2 <= len(rows), "Need retained multi-source zero-ID evidence: " + diagnostic
+    assert total_buses <= MAX_SOURCE_GROUPS and total_buses <= MAX_CAN_INVENTORY, (
+        "Retained inventory exceeds full-verification API bounds; no sources truncated: " + diagnostic)
     groups = [dict(zip(("bus_key", "wire_terminal_id", "received", "accepted", "locations",
-                        "can_uploads", "accepted_can_uploads"), row)) for row in rows]
-    assert any(sum(row["wire_terminal_id"] == terminal for row in groups) >= 2 for terminal in ZERO_IDS), (
-        "Different wire-ID lengths alone do not establish a source split")
+                        "can_uploads", "accepted_can_uploads", "accepted_authentications",
+                        "accepted_location_frames"), row)) for row in rows]
+    location_groups = sum(row["locations"] > 0 for row in groups)
+    assert any(sum(row["wire_terminal_id"] == terminal and row["locations"] > 0 for row in groups) >= 2
+               for terminal in ZERO_IDS), (
+        "Need at least two location-bearing source pairs for the same zero ID; "
+        f"location_source_groups={location_groups}, " + diagnostic)
     assert sum(row["locations"] for row in groups) > 0, "No retained zero-ID locations"
     return groups
 
@@ -117,6 +132,9 @@ def retained_api_summary(groups):
     for route in ("/api/dashboard", "/api/can"):
         value = request(route, {"scope": "all", "fleet": "all", "limit": "1"})
         keys = {row["terminal_id"] for row in value["observed_buses"]}
+        assert len(keys) <= MAX_SOURCE_GROUPS and len(keys) <= MAX_CAN_INVENTORY, (
+            f"Observed inventory exceeds API bounds; total_bus_inventory={len(keys)}, "
+            f"activity_replay_limit={MAX_SOURCE_GROUPS}, can_inventory_limit={MAX_CAN_INVENTORY}")
         assert not keys.intersection(ZERO_IDS), "Unscoped zero ID still appears in inventory"
         assert {row["bus_key"] for row in groups}.issubset(keys)
         for group in groups:
@@ -169,6 +187,9 @@ def retained_api_summary(groups):
                 "CAN/location movement counts disagree for a retained zero source")
             reports.append({
                 "source_group": index, "location_reports": group["locations"],
+                "accepted_location_frames": group["accepted_location_frames"],
+                "historical_authentication_observed": group["accepted_authentications"] > 0,
+                "rejection_only": group["accepted"] == 0,
                 "retained_can_uploads": group["can_uploads"],
                 "can_absence_verified": group["can_uploads"] == 0,
                 "history_scanned_uploads": can["history"]["scanned_uploads"],
@@ -176,6 +197,12 @@ def retained_api_summary(groups):
                 "recorded_source_filters_verified": True,
             })
     return {"source_groups": len(groups), "groups": reports,
+            "total_bus_inventory": len(inventories[0]),
+            "activity_replay_limit": MAX_SOURCE_GROUPS, "can_inventory_limit": MAX_CAN_INVENTORY,
+            "historically_authenticated_source_groups": sum(row["accepted_authentications"] > 0 for row in groups),
+            "location_bearing_source_groups": sum(row["locations"] > 0 for row in groups),
+            "rejection_only_source_groups": sum(row["accepted"] == 0 for row in groups),
+            "accepted_location_frames": sum(row["accepted_location_frames"] for row in groups),
             "inventory_split_verified": True, "location_log_can_history_activity_checked": True}
 
 
@@ -226,6 +253,9 @@ def require_evidence(value):
     retained = value["retained"]
     assert retained["inventory_split_verified"] is True and retained["location_log_can_history_activity_checked"] is True
     assert 2 <= retained["source_groups"] == len(retained["groups"]) <= MAX_SOURCE_GROUPS
+    assert retained["source_groups"] <= retained["total_bus_inventory"] <= MAX_SOURCE_GROUPS
+    assert retained["total_bus_inventory"] <= MAX_CAN_INVENTORY
+    assert retained["location_bearing_source_groups"] >= 2
     assert all(row["recorded_source_filters_verified"] is True for row in retained["groups"])
     targets = value["known_targets"]
     assert len(targets) == value["known_targets_required"]

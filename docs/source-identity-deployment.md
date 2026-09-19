@@ -171,8 +171,17 @@ profile, not a blanket relaxation of the original CAN traffic gate.
    integration suites against synthetic data. No vehicle payload is downloaded.
 5. The [read-only evidence helper](../deploy/aws/dashboard/source_identity.py)
    independently groups retained raw arrivals by zero wire ID and canonical
-   source. It requires 2–16 groups, including multiple sources for the same
-   zero-ID width, with retained locations. CAN presence is **not required**:
+   source. It requires at least two **location-bearing** source pairs for the
+   same zero ID. The complete inventory, including known terminals and every
+   rejected-only zero source, must fit the existing 50-bus activity/replay and
+   100-bus CAN-inventory bounds. Exceeding a bound fails with actual zero-source
+   and total-bus counts plus both limits; no source is silently truncated.
+   The evidenced 22 zero-source groups plus six ordinary IDs fit these bounds:
+   all 28 cards remain visible and all 22 source groups receive full verification.
+   Successful historical `0x0102` counts alone establish the three historical
+   authentication observations; the other 19 rejection-only sources are not
+   labelled authenticated or verified physical buses.
+   CAN presence is **not required**:
    location-only and registration-only sources can legitimately have zero CAN.
    For every source without retained CAN, counts must be exactly zero, uploads
    and history/series empty, and scan errors/cursors/continuation absent.
@@ -206,6 +215,9 @@ the frozen commit, work/backup directory and manifest hash. Detailed
 - `retained.source_groups`, per-group location/CAN counts, explicit
   `can_absence_verified`, bounded history scan counts/continuation flags and
   source-filter verification;
+- actual `total_bus_inventory`, both API bounds, historical-authentication,
+  location-bearing and rejection-only source-group totals, and accepted
+  location **arrival** counts (separate from logical deduplicated reports);
 - `zero_enrollment_revoked`, `new_accepted_zero_frames: 0`;
 - `known_targets_required`, each known terminal's post-restart accepted count
   and required/resumed message classes;

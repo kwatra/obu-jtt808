@@ -428,6 +428,78 @@ class SourceIdentityEvidenceTests(SourceIdentityFixture):
         self.assertTrue(all(row["recorded_source_filters_verified"] for row in result["groups"]))
         self.assertEqual(before, "\n".join(self.store.connection.iterdump()))
 
+    def test_exact_22_source_inventory_preserves_3_authenticated_location_and_19_rejected_groups(self):
+        self.remove_synthetic_zero_can()
+        body = bytes(self.store.connection.execute(
+            "SELECT body FROM raw_frames WHERE terminal_id=? AND message_id=512 LIMIT 1",
+            ("0" * 12,)).fetchone()[0])
+        serial = 1000
+        def record(terminal, source, message_id, body, accepted):
+            nonlocal serial
+            serial += 1
+            message = parse_frame(build_frame(message_id, terminal, serial, body))
+            self.store.record_message(message, parse_message_body(message), listener="plain",
+                                      peer_ip=source, peer_port=41000, accepted=accepted,
+                                      message_name="synthetic",
+                                      error_code=None if accepted else "device_not_allowed")
+        for source, extra_locations in (("192.0.2.11", 212), ("192.0.2.12", 212), ("192.0.2.13", 215)):
+            record("0" * 12, source, 258, b"synthetic-test-token", True)
+            for _ in range(extra_locations):
+                record("0" * 12, source, 512, body, True)
+        for index in range(1, 20):
+            record("0" * 12, f"198.51.100.{index}", 256, bytes(37), False)
+        for index in range(124, 129):
+            record(f"{index:012d}", "203.0.113.7", 2, b"", True)
+        self.store.connection.execute("UPDATE raw_frames SET received_at=?", (NOW.isoformat(),))
+        self.store.connection.execute("UPDATE locations SET first_received_at=?", (NOW.isoformat(),))
+        self.store.connection.commit()
+        before = "\n".join(self.store.connection.iterdump())
+        with remote.connection() as con:
+            groups = identity.retained_groups(con)
+        self.assertEqual(len(groups), 22)
+        self.assertEqual(sum(group["accepted_authentications"] > 0 for group in groups), 3)
+        self.assertEqual(sum(group["accepted_location_frames"] for group in groups), 643)
+        result = identity.retained_api_summary(groups)
+        self.assertEqual(result["source_groups"], 22)
+        self.assertEqual(result["total_bus_inventory"], 28)
+        self.assertEqual(result["historically_authenticated_source_groups"], 3)
+        self.assertEqual(result["location_bearing_source_groups"], 3)
+        self.assertEqual(result["rejection_only_source_groups"], 19)
+        self.assertEqual(result["accepted_location_frames"], 643)
+        self.assertEqual(len(result["groups"]), 22, "Every source receives full checks, not a truncated sample")
+        self.assertTrue(all(row["can_absence_verified"] for row in result["groups"]))
+        self.assertTrue(all(not row["historical_authentication_observed"] for row in result["groups"]
+                            if row["rejection_only"]))
+        selected_log_sources = {query["terminal_id"][0] for route, query in self.queries_seen if route == "/api/logs"}
+        self.assertEqual(selected_log_sources, {group["bus_key"] for group in groups})
+        self.assertEqual(before, "\n".join(self.store.connection.iterdump()))
+
+    def test_total_inventory_bounds_fail_with_actual_counts_instead_of_truncating_sources(self):
+        added = 0
+        for total in (51, 101):
+            while added < total - 3:
+                added += 1
+                message = parse_frame(build_frame(2, f"{1000 + added:012d}", added))
+                self.store.record_message(message, {}, listener="plain", peer_ip="203.0.113.1",
+                                          peer_port=40000, accepted=False, message_name="heartbeat")
+            with remote.connection() as con, self.subTest(total=total), self.assertRaisesRegex(
+                    AssertionError, f"zero_source_groups=2, total_bus_inventory={total}, "
+                                    "activity_replay_limit=50, can_inventory_limit=100"):
+                identity.retained_groups(con)
+
+    def test_multiple_contact_pairs_cannot_replace_two_location_bearing_pairs_for_same_zero_id(self):
+        self.store.connection.execute("""
+            DELETE FROM locations WHERE raw_frame_id IN
+            (SELECT id FROM raw_frames WHERE peer_ip='192.0.2.12' AND message_id=512)
+        """)
+        self.store.connection.execute("""
+            UPDATE raw_frames SET accepted=0 WHERE peer_ip='192.0.2.12' AND message_id=512
+        """)
+        self.store.connection.commit()
+        with remote.connection() as con, self.assertRaisesRegex(
+                AssertionError, "two location-bearing source pairs.*location_source_groups=1, zero_source_groups=2"):
+            identity.retained_groups(con)
+
     def test_mixed_sources_validate_absence_and_retained_can_independently(self):
         self.remove_synthetic_zero_can("192.0.2.11")
         with remote.connection() as con:
