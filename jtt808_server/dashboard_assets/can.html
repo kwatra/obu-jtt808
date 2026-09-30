@@ -66,6 +66,7 @@
         <label>CAN dictionary<select id="can-decoder"><option value="vidya-v1" selected>Vidya Bus / WangHu V1.0</option><option value="j1939">Legacy generic J1939 / unverified</option></select></label>
         <label>Reading selection<select id="can-reading-scope"><option value="history" selected>Latest recorded readings</option><option value="page">Latest per bus in raw page</option><option value="selected">Selected upload only</option></select></label>
       </div>
+      <p id="can-dbc-source" class="can-signal-caveat"><strong>Signal mapping source (Vidya): <code>Vidya_Bus_DBC.dbc</code> (WangHu V1.0).</strong> Uses reviewed static mappings derived from this file, not runtime DBC loading. Legacy J1939 uses separate definitions.</p>
       <p class="can-signal-caveat">Vidya uses the supplied DBC's exact CAN identifiers for 27 scalar measurements/limits and indexed cell voltages/temperatures. Pack current: charging negative, discharging positive. Values are DBC-derived, not instrument-validated; confirm the dictionary applies to each selected bus. Status/command fields and ambiguous definitions remain raw. Unmatched identifiers are never guessed or replaced with generic fuel/RPM values. Legacy J1939 is a separate, unverified diagnostic view.</p>
       <p id="can-signals-scope" class="can-muted"></p>
       <div class="can-history-tools"><button id="can-history-all" class="outline" type="button">Search all recorded data</button>

@@ -66,6 +66,11 @@ fault meanings or command semantics are invented.
 
 ## History and compatibility
 
+The source UI names `Vidya_Bus_DBC.dbc` and `WangHu V1.0` directly beneath
+the Vehicle signals controls. The notice identifies reviewed static mappings,
+not runtime file loading, and distinguishes the separate legacy J1939
+definitions. Publication of this wording alone is not an AWS deployment.
+
 `/api/can?signals=1&history=1&series=1&decoder=vidya-v1&scope=all`
 selects the new dictionary explicitly. Omitting `decoder` preserves the
 existing generic `j1939` API contract. The page defaults to Vidya; its

@@ -1,3 +1,4 @@
+import http.client
 import json
 from pathlib import Path
 import random
@@ -112,6 +113,26 @@ class VidyaFixture(CANFixture):
 
 
 class VidyaDashboardTests(VidyaFixture):
+    def test_can_page_names_the_vidya_source_and_distinguishes_legacy(self):
+        server = DashboardServer(self.config, self.database_path, self.metrics, self.readiness)
+        server.start()
+        self.addCleanup(server.stop)
+        connection = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
+        self.addCleanup(connection.close)
+        connection.request("GET", "/can")
+        response = connection.getresponse()
+        self.assertEqual(response.status, 200)
+        page = response.read().decode("utf-8")
+        notice = (
+            '<p id="can-dbc-source" class="can-signal-caveat"><strong>Signal mapping source (Vidya): '
+            '<code>Vidya_Bus_DBC.dbc</code> (WangHu V1.0).</strong> '
+            'Uses reviewed static mappings derived from this file, not runtime DBC loading. '
+            'Legacy J1939 uses separate definitions.</p>'
+        )
+        self.assertIn(notice, page)
+        self.assertLess(page.index(notice), page.index('id="can-signals-scope"'))
+        self.assertLess(page.index(notice), page.index('id="can-raw-details"'))
+
     def test_history_series_distinct_signals_no_write_or_generic_fallback(self):
         before = "\n".join(self.store.connection.iterdump())
         result = self.snapshot(scope="all", decoder="vidya-v1", signals=1, history=1, series=1)
