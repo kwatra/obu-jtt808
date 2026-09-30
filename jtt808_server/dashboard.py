@@ -476,7 +476,7 @@ class DashboardQueries:
                    GROUP BY terminal_id ORDER BY terminal_id LIMIT 101"""
             ).fetchall()
             if fleet:
-                observed_buses = self._bus_status(connection, [dict(row) for row in inventory[:100]], [], current)
+                observed_buses = self._can_bus_status(connection, [row["terminal_id"] for row in inventory[:100]], current)
             if activity_requested:
                 selected_ids = [] if selection else terminal_ids or [row["terminal_id"] for row in inventory]
                 received = self._activity_counts(connection, selected_ids, current)
@@ -1019,6 +1019,58 @@ class DashboardQueries:
             })
         return statuses
 
+    def _can_bus_status(
+        self, connection: sqlite3.Connection, terminal_ids: list[str], now: datetime,
+    ) -> list[dict[str, Any]]:
+        """Keep CAN's bounded request from repeating full projected histories per bus."""
+        if not terminal_ids:
+            return []
+        placeholders = ",".join("?" for _ in terminal_ids)
+        pings = {
+            row["terminal_id"]: row for row in connection.execute(
+                f"""SELECT * FROM (
+                    SELECT terminal_id,received_at,message_id,accepted,error_code,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY terminal_id ORDER BY received_at DESC,id DESC
+                           ) AS ordinal
+                    FROM dashboard_frames WHERE terminal_id IN ({placeholders})
+                ) WHERE ordinal=1""", terminal_ids)
+        }
+        latest = {
+            row["raw_frame_id"]: row["previous_gps_time"] for row in connection.execute(
+                f"""SELECT * FROM (
+                    SELECT raw_frame_id,
+                           LAG(gps_time) OVER (
+                               PARTITION BY terminal_id ORDER BY first_received_at,raw_frame_id
+                           ) AS previous_gps_time,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY terminal_id ORDER BY first_received_at DESC,raw_frame_id DESC
+                           ) AS ordinal
+                    FROM dashboard_locations WHERE terminal_id IN ({placeholders})
+                ) WHERE ordinal=1""", terminal_ids)
+        }
+        locations = {}
+        if latest:
+            ids = ",".join("?" for _ in latest)
+            for row in connection.execute(
+                f"SELECT * FROM dashboard_locations WHERE raw_frame_id IN ({ids})", list(latest)
+            ):
+                locations[row["terminal_id"]] = self._safe_location(
+                    {**dict(row), "previous_gps_time": latest[row["raw_frame_id"]]}, now)
+        statuses = []
+        for terminal in terminal_ids:
+            ping = pings.get(terminal)
+            statuses.append({
+                "terminal_id": terminal,
+                "last_ping": {
+                    "received_at": ping["received_at"],
+                    "message_id": f"0x{int(ping['message_id']):04X}" if ping["message_id"] is not None else None,
+                    "accepted": bool(ping["accepted"]), "error_code": ping["error_code"],
+                } if ping else None,
+                "latest_location": locations.get(terminal),
+            })
+        return statuses
+
     @staticmethod
     def _message_breakdown(
         connection: sqlite3.Connection,
@@ -1189,7 +1241,7 @@ class DashboardQueries:
             )
         return details
 
-    def _safe_location(self, row: sqlite3.Row, now: datetime) -> dict[str, Any]:
+    def _safe_location(self, row: sqlite3.Row | dict[str, Any], now: datetime) -> dict[str, Any]:
         parsed = json.loads(row["parsed_json"])
         wire_terminal = _wire_terminal(row["terminal_id"])
         offset_minutes = self.config.gps_utc_offsets.get(wire_terminal, 0)

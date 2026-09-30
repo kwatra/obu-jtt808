@@ -122,3 +122,26 @@ at least one core comparison and actual numeric readings. Raw vehicle bytes
 are not exported. Restore the exact firewall and retire the guard on every
 outcome. Local tests or publication alone do not establish deployment; see
 the [current handoff](handoff.md#current-state).
+
+### Bounded fleet inventory
+
+The first September 30 attempt rolled back during the retained-source audit.
+Fresh recovery inspection confirmed the old release had the same CAN fleet
+HTTP 503: its query reached the existing two-second SQLite progress deadline.
+The location endpoint completed the comparable full inventory in about 4.35
+seconds. This was not evidence of a bad DBC field.
+
+CAN inventory now batches last contacts and latest-location lookups instead of
+repeatedly scanning projected histories for each bus. It ranks narrow identifiers
+and timestamps first, then fetches only the latest rows' parsed location details;
+large JSON records are not carried through every ranking operation. The location
+endpoint/UI is unchanged. Latest invalid fixes, rejected contacts, receive-time
+tie-breaking, prior GPS time and source-separated identities preserve the
+existing output contract.
+
+[`test_can_inventory_scale.py`](../tests/test_can_inventory_scale.py) compares
+the batched output to the previous helper and exercises 28 identities, 54,000
+additional synthetic arrivals and 27,000 additional locations. Both full
+inventory and the actual active-period/history CAN request must complete
+within the **unchanged two-second deadline**. No timeout, assertion, source
+inventory or full finalization audit was relaxed.
