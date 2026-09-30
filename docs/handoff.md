@@ -11,88 +11,87 @@ document sequence before changing or deploying anything.
 
 ### Active CAN release
 
-**Source-scoped zero-ID identity finalized on 19 September 2026 at 18:08:27 IST /
-12:38:27 UTC.** The exact three-file `source-identity-v1` overlay is live over
-the inherited shared-metric CAN fleet UI. The
-[September 16 CAN record](#shared-metric-can-release-16-september-2026) and
-[unsuccessful September 19 attempts](#source-identity-deployment-attempts-19-september-2026)
-are preserved in the historical archive.
+**Vidya DBC dashboard finalized on 30 September 2026 at 18:13:57 IST /
+12:43:57 UTC.** The exact four-file `vidya-dbc-v1` overlay is live over the
+source-scoped identity release. The
+[September 19 identity record](#source-scoped-identity-release-19-september-2026)
+is preserved verbatim below, alongside the
+[first DBC attempt and recovery](#vidya-dbc-rollout-and-recovery-30-september-2026).
 
 | Item | Verified current value |
 |---|---|
-| Runtime source | [`544361f27b83f65bb873729f8ca6266a7a921c54`](https://github.com/kwatra/obu-jtt808/commit/544361f27b83f65bb873729f8ca6266a7a921c54) |
-| Active release | `/opt/obu-jtt808/releases/live-544361f27b83f65bb873729f8ca6266a7a921c54-20260919T123240Z` |
-| Manifest SHA-256 | `aac7f43c08f93fbc2c35573d0c8783d249b254eea59cc4abc7b3cfa0ed168827` |
-| Previous release / rollback target | `/opt/obu-jtt808/releases/live-86c79c64d606501295b9b57e8e6888d26878d390-20260916T140259Z` |
-| Backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-544361f27b83-20260919T123240Z` |
-| Application restart | `2026-09-19T12:33:43Z`; PID `217073`, zero automatic restarts observed |
+| Runtime source | [`df3b8d281f161f56da217cb37fc68705fea45685`](https://github.com/kwatra/obu-jtt808/commit/df3b8d281f161f56da217cb37fc68705fea45685) |
+| Active release | `/opt/obu-jtt808/releases/live-df3b8d281f161f56da217cb37fc68705fea45685-20260930T123726Z` |
+| Manifest SHA-256 | `7c983096ca857b68d6f4fb0168c235d09b936e5bc84cb4f0bc162036cb4f7d74` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-544361f27b83f65bb873729f8ca6266a7a921c54-20260919T123240Z` |
+| Backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-df3b8d281f16-20260930T123726Z` |
+| Application restart | `2026-09-30T12:38:34Z`; PID `278826`, zero automatic restarts observed |
 | CAN page | <https://13.234.212.151/can>, existing authenticated Caddy |
 | Historical observed inventory | 28 cards: six ordinary IDs and 22 zero-ID/source groups |
-| Zero-ID source evidence | Three authenticated/location-bearing groups; nineteen rejection-only groups |
+| Last accepted vehicle arrival | `2026-09-19T18:25:43.481Z` / 19 September, 23:55:43 IST |
 
 | Changed runtime file | Verified SHA-256 |
 |---|---|
-| `storage.py` | `23b01ac8b7eaad6e89b94bf688c1341828ef8ec5e4ebe250a1fd8548066d5b8f` |
-| `dashboard.py` | `3a6cd847a0f885c442e9daa97f02c9eac6646772a67416a63c90c6caddbc54d7` |
-| `can.js` | `b6fd3194a099c8964b5259216feb4cbee654282ead458a549102b3821759330c` |
+| `can_signals.py` | `75c3b584d132df76d28ac1acc072b0a058679133aaf28a590cb036749eb6f28e` |
+| `dashboard.py` | `a3f21a9cff5d47e8b1a9c388e355dd6cfb12f68ea418dc94a38cb8759e4e016e` |
+| `can.html` | `d868815170f74f5fe931c7f8c78b20fcc342cc867da9e4b1f6dca550108016ab` |
+| `can.js` | `8c092c5cf7106d680b81c730a2469fe0bee3ea65ca0fdc0e0509b8103d12ba10` |
 
-Only 12- or 20-digit all-zero wire terminal IDs use the provisional bus key
-`<terminal-id>@<canonical-source-IP>`. Ordinary IDs retain their previous
-identity across carrier IP changes. The wire ID is preserved; authentication
-remains connection-local and enforced. Source-scoped future location dedup
-and read-only historical projection prevent different zero-ID sources from
-sharing location, log, activity or CAN selections. See
-[`storage.py:19-29`](https://github.com/kwatra/obu-jtt808/blob/544361f27b83f65bb873729f8ca6266a7a921c54/jtt808_server/storage.py#L19-L29),
-[`dashboard.py:330-390`](https://github.com/kwatra/obu-jtt808/blob/544361f27b83f65bb873729f8ca6266a7a921c54/jtt808_server/dashboard.py#L330-L390),
-and [the deployment contract](source-identity-deployment.md).
+The supplied `Vidya_Bus_DBC.dbc` now drives the page's default dictionary:
+27 scalar measurements/limits and nine indexed field slots across ten exact
+CAN IDs. Coverage includes SOC/SOH, battery voltage/current/temperatures,
+motor speed/torque/controller readings, pedals/speed, mileage and indexed
+cells/sensors. ID `18FEF217` is odometer/trip, not the earlier generic fuel
+interpretation. Legacy J1939 remains an explicit diagnostic selection; API
+clients omitting `decoder` retain legacy behavior. See the
+[dictionary contract and source evidence](vidya-can-dictionary.md) and
+[`can_signals.py:139-229`](https://github.com/kwatra/obu-jtt808/blob/df3b8d281f161f56da217cb37fc68705fea45685/jtt808_server/can_signals.py#L139-L229).
+Reload `/can` and use **Search all recorded data** to inspect older uploads.
+Not all 402 DBC fields are dashboard measurements, and matching bytes does
+not establish physical-bus applicability or calibration.
 
-The temporary test window's three authenticated sources had 643 accepted
-location arrivals, projected as 641 logical reports: 294 at `223.228.200.4`,
-229 at `157.33.160.32`, and 118 at `157.33.161.194`. The fourth nominated IP,
-`157.33.160.89`, only sent registration requests. All 22 historical zero-ID
-source groups received independent source-filter verification, including
-explicitly empty CAN results: none had retained CAN uploads. These are recorded
-sources, **not verified physical buses**; carrier NAT may share an IP, and a
-changed IP produces a new provisional identity. Temporary zero-ID enrollment
-remained revoked, with no accepted zero-ID frames after preflight.
+**No renewed vehicle traffic was observed.** Preflight had no active approved
+terminals, and raw/accepted counts did not grow during the rollout. The latest
+accepted arrival above predates this work by eleven days. The dashboard
+decodes retained data; it does not recover missing uploads or prove physical
+ingest continuity. No source-IP rotation, enrollment, physical OBU or
+regulatory-destination change was performed.
 
-Both known terminals active at preflight resumed accepted locations and CAN:
-`007042279921` and `009217060546`. The aggregate snapshot recorded 62 new
-accepted frames after its post-activation fence. The later per-terminal query
-recorded 32 and 31 accepted frames, respectively, including eight locations
-each and sixteen/fifteen CAN uploads. These separate live queries are not an
-atomic count snapshot. Observations do not prove lossless physical ingestion
-or regulatory continuity; `physical_ingest_continuity_verified=false` remains
-explicit.
+Final on-VM audits decoded 10,300 numeric readings from 100 retained uploads
+for each of four known terminals; all four pages had more history. Independently
+re-reading retained body bytes matched **1,160 motor-speed, SOC and odometer
+points**. These are bounded historical samples, not a full capture scan.
+`vehicle_mapping_verified=false` remains explicit. All 22 zero-ID/source
+groups retained correct independent filtering: three authenticated/location
+groups, nineteen rejection-only groups, 643 accepted location arrivals,
+641 logical reports, and no retained CAN. Known-ID continuity and provisional
+zero-ID identity semantics remain unchanged.
 
-Full activation and finalization audits verified old rows/schema,
-registry/protected files, previous immutable release, and non-overlay runtime
-unchanged. Protocol/ACK handling, decoder, configuration, inherited map/vendor
-assets and Caddy PID `44399` were preserved. The annotated deployed-commit
-marker remains unchanged; unrelated active-only playback controls remain
-undeployed. Backup is encrypted/root-only on the same VM, not off-host recovery.
+Full activation/finalization checks preserved all old rows, schema, registry,
+protected files, previous release and non-overlay runtime. Final counts were
+53,213 raw frames/messages, 27,078 locations and 40,028 accepted frames.
+Storage/ingest/ACK/configuration, inherited location/vendor assets and Caddy
+PID `44399` were unchanged. The final full audit took 61.391 seconds;
+the 480-second VM rollback was disarmed only after durable finalization.
+The encrypted verified backup remains root-only on the same VM, not off-host.
 
-The failed attempt's repeated full-audit timeout was corrected without
-extending the 480-second VM rollback or 720-second SSH watchdog. Four
-lightweight thirty-second observations each completed in 1.203-1.703 seconds;
-the final full-audit command completed in 50.000 seconds. The durable
-finalization marker was recorded and VM rollback disarmed. Deployment window
-`52e56c65867d44099f33356eb6de427b` and watchdog
-`85830801fcbb423ba3fd7308a1e8235c` both completed with exit 0. The exact
-[twelve-source firewall](#aws-and-firewall-baseline) was independently read
-back; temporary SSH was closed, public 80/9108/9110 remained closed, and HTTPS
-required authentication with valid TLS. Private rotation settings were updated
-to the finalized source/release/manifest only after watchdog retirement.
+Window `c5404b18a7084f89a57460211f1a95d3` completed with exit 0.
+The exact [twelve-source firewall](#aws-and-firewall-baseline) was independently
+restored; temporary controller SSH was closed, public 80/9108/9110 stayed
+closed, and HTTPS returned 401 with valid TLS. The independent 720-second
+watchdog `81e72d9980f2494aa8539ba67d06c411` retired and exited 0.
+Future rotation/deployment settings need freshly reviewed pins for this
+release; old `544361f` settings are no longer a valid expected-live baseline.
 
-`python -m unittest discover -s tests -v` ran **397 tests in 131.901 seconds:
-396 passed, one expected capture-data skip**. Python/PowerShell/Bash syntax,
-documentation links and whitespace checks passed. Frozen preparation took
-34.359 seconds. Inherited-map plus all seven integration browser suites passed
-against frozen and downloaded served assets using synthetic fixtures; actual
-retained-source checks ran on the VM without exporting live payloads.
-All 34 paths in the deployed-predecessor-to-source range were read back
-byte-for-byte from GitHub `main`. Reload an already-open dashboard to obtain
-the new JavaScript.
+`python -m unittest discover -s tests -v` ran **413 tests in 155.572 seconds:
+412 passed, one expected capture-data skip**. The scaled CAN inventory tests
+retain the two-second query deadline. Frozen preparation took 36.312 seconds;
+inherited-map and all eight CAN integration browser suites passed against
+frozen and downloaded served assets using synthetic fixtures. Real retained
+comparisons ran on the VM without exporting raw payloads. All 24 paths in the
+deployed-predecessor-to-source range were read back byte-for-byte from GitHub
+`main`; the documentation-only handoff publication does not change this
+runtime source.
 
 ### Source-IP rotation tooling
 
@@ -171,6 +170,12 @@ differences from Git's LF files; verify normalized equality and exact inherited
 served bytes rather than rewriting vendor files.
 
 ### AWS and firewall baseline
+
+**30 September DBC finalization:** the complete twelve-source September 19
+TCP6807 rule below, TCP22 baseline and TCP443 rule were re-read unchanged.
+Temporary controller SSH `49.207.195.155/32` was removed; no IPv6 exposure
+or public 80/9108/9110 was added. These are dated observations, not a restore
+payload for a later operation.
 
 | Item | Recorded value |
 |---|---|
@@ -373,6 +378,132 @@ Statements such as "current", "latest" and "now" below apply only to the date
 and source recorded in that entry. For the current release and behavior use
 [Current state](#current-state) above. Original observations, hashes, failed
 attempts and limitations are retained rather than rewritten as later evidence.
+
+## Vidya DBC rollout and recovery, 30 September 2026
+
+The first candidate `0e8585bc2b3c0bc4a9d85d9d6b523be8cb99dceb`
+activated under window `311b1a0364ad4e32ad149ec4c26db18a`, but failed
+the first retained-source CAN fleet inventory audit before served-browser
+verification. Its work directory is
+`/var/backups/obu-jtt808/live-dashboard-0e8585bc2b3c-20260930T122011Z`;
+candidate manifest was
+`da2717b662c9aa8d2196c0e5e0c05d095e295aedb68632d86a79240cef1b4e6b`.
+Automatic rollback reported restoration at `12:22:22Z`. The controller's
+secondary recovery did not confirm the result, so this was not treated as
+successful deployment or unquestioned rollback.
+
+A new guarded inspection at `12:25:41Z` used the installed recovery helper
+and verified outcome `rolled_back`, the exact `544361f` predecessor and
+`aac7f43c` manifest, PID `278213`, zero autorestarts, inactive rollback timer
+and preserved runtime/protected bytes. On that restored release, the comparable
+location inventory returned HTTP 200 in approximately 4.344 seconds, while
+the CAN inventory returned HTTP 503 in 2.002 seconds. Direct read-only
+execution produced `sqlite3.OperationalError: interrupted` at the two-second
+SQLite deadline. No DBC mapping error was inferred from that failure.
+
+Repeated per-bus projected-location scans were replaced by a CAN-only batched
+lookup. A first wide-row ranking still failed the scaled deadline; the final
+implementation ranks narrow IDs/timestamps and fetches only the latest full
+location rows. Output-equivalence and scaled inventory/history tests now
+cover the correction; the location endpoint was not changed. See
+[the bounded-inventory contract](vidya-can-dictionary.md#bounded-fleet-inventory)
+and [`dashboard.py:1022`](https://github.com/kwatra/obu-jtt808/blob/df3b8d281f161f56da217cb37fc68705fea45685/jtt808_server/dashboard.py#L1022).
+No API, audit, VM rollback or SSH guard deadline was extended.
+
+The first rollout watchdog `cfc14f4731c44c1287eb4fe620bb77d6` and
+diagnostic watchdog `c44fc5a6b46d4676bde55f46c0fb112d` both retired and
+exited 0 after exact firewall restoration. Their private receipts and failed
+candidate remain retained, not overwritten by the successful retry.
+The corrected source `df3b8d281f161f56da217cb37fc68705fea45685` then
+passed the real fleet inventory, full source-identity and DBC audits,
+served-asset browser checks and finalization described in the
+[active release](#active-can-release). No arrival growth occurred in either
+attempt; successful decoding must not be described as restored live traffic.
+
+## Source-scoped identity release, 19 September 2026
+
+**Source-scoped zero-ID identity finalized on 19 September 2026 at 18:08:27 IST /
+12:38:27 UTC.** The exact three-file `source-identity-v1` overlay is live over
+the inherited shared-metric CAN fleet UI. The
+[September 16 CAN record](#shared-metric-can-release-16-september-2026) and
+[unsuccessful September 19 attempts](#source-identity-deployment-attempts-19-september-2026)
+are preserved in the historical archive.
+
+| Item | Verified current value |
+|---|---|
+| Runtime source | [`544361f27b83f65bb873729f8ca6266a7a921c54`](https://github.com/kwatra/obu-jtt808/commit/544361f27b83f65bb873729f8ca6266a7a921c54) |
+| Active release | `/opt/obu-jtt808/releases/live-544361f27b83f65bb873729f8ca6266a7a921c54-20260919T123240Z` |
+| Manifest SHA-256 | `aac7f43c08f93fbc2c35573d0c8783d249b254eea59cc4abc7b3cfa0ed168827` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-86c79c64d606501295b9b57e8e6888d26878d390-20260916T140259Z` |
+| Backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-544361f27b83-20260919T123240Z` |
+| Application restart | `2026-09-19T12:33:43Z`; PID `217073`, zero automatic restarts observed |
+| CAN page | <https://13.234.212.151/can>, existing authenticated Caddy |
+| Historical observed inventory | 28 cards: six ordinary IDs and 22 zero-ID/source groups |
+| Zero-ID source evidence | Three authenticated/location-bearing groups; nineteen rejection-only groups |
+
+| Changed runtime file | Verified SHA-256 |
+|---|---|
+| `storage.py` | `23b01ac8b7eaad6e89b94bf688c1341828ef8ec5e4ebe250a1fd8548066d5b8f` |
+| `dashboard.py` | `3a6cd847a0f885c442e9daa97f02c9eac6646772a67416a63c90c6caddbc54d7` |
+| `can.js` | `b6fd3194a099c8964b5259216feb4cbee654282ead458a549102b3821759330c` |
+
+Only 12- or 20-digit all-zero wire terminal IDs use the provisional bus key
+`<terminal-id>@<canonical-source-IP>`. Ordinary IDs retain their previous
+identity across carrier IP changes. The wire ID is preserved; authentication
+remains connection-local and enforced. Source-scoped future location dedup
+and read-only historical projection prevent different zero-ID sources from
+sharing location, log, activity or CAN selections. See
+[`storage.py:19-29`](https://github.com/kwatra/obu-jtt808/blob/544361f27b83f65bb873729f8ca6266a7a921c54/jtt808_server/storage.py#L19-L29),
+[`dashboard.py:330-390`](https://github.com/kwatra/obu-jtt808/blob/544361f27b83f65bb873729f8ca6266a7a921c54/jtt808_server/dashboard.py#L330-L390),
+and [the deployment contract](source-identity-deployment.md).
+
+The temporary test window's three authenticated sources had 643 accepted
+location arrivals, projected as 641 logical reports: 294 at `223.228.200.4`,
+229 at `157.33.160.32`, and 118 at `157.33.161.194`. The fourth nominated IP,
+`157.33.160.89`, only sent registration requests. All 22 historical zero-ID
+source groups received independent source-filter verification, including
+explicitly empty CAN results: none had retained CAN uploads. These are recorded
+sources, **not verified physical buses**; carrier NAT may share an IP, and a
+changed IP produces a new provisional identity. Temporary zero-ID enrollment
+remained revoked, with no accepted zero-ID frames after preflight.
+
+Both known terminals active at preflight resumed accepted locations and CAN:
+`007042279921` and `009217060546`. The aggregate snapshot recorded 62 new
+accepted frames after its post-activation fence. The later per-terminal query
+recorded 32 and 31 accepted frames, respectively, including eight locations
+each and sixteen/fifteen CAN uploads. These separate live queries are not an
+atomic count snapshot. Observations do not prove lossless physical ingestion
+or regulatory continuity; `physical_ingest_continuity_verified=false` remains
+explicit.
+
+Full activation and finalization audits verified old rows/schema,
+registry/protected files, previous immutable release, and non-overlay runtime
+unchanged. Protocol/ACK handling, decoder, configuration, inherited map/vendor
+assets and Caddy PID `44399` were preserved. The annotated deployed-commit
+marker remains unchanged; unrelated active-only playback controls remain
+undeployed. Backup is encrypted/root-only on the same VM, not off-host recovery.
+
+The failed attempt's repeated full-audit timeout was corrected without
+extending the 480-second VM rollback or 720-second SSH watchdog. Four
+lightweight thirty-second observations each completed in 1.203-1.703 seconds;
+the final full-audit command completed in 50.000 seconds. The durable
+finalization marker was recorded and VM rollback disarmed. Deployment window
+`52e56c65867d44099f33356eb6de427b` and watchdog
+`85830801fcbb423ba3fd7308a1e8235c` both completed with exit 0. The exact
+[twelve-source firewall](#aws-and-firewall-baseline) was independently read
+back; temporary SSH was closed, public 80/9108/9110 remained closed, and HTTPS
+required authentication with valid TLS. Private rotation settings were updated
+to the finalized source/release/manifest only after watchdog retirement.
+
+`python -m unittest discover -s tests -v` ran **397 tests in 131.901 seconds:
+396 passed, one expected capture-data skip**. Python/PowerShell/Bash syntax,
+documentation links and whitespace checks passed. Frozen preparation took
+34.359 seconds. Inherited-map plus all seven integration browser suites passed
+against frozen and downloaded served assets using synthetic fixtures; actual
+retained-source checks ran on the VM without exporting live payloads.
+All 34 paths in the deployed-predecessor-to-source range were read back
+byte-for-byte from GitHub `main`. Reload an already-open dashboard to obtain
+the new JavaScript.
 
 ## Source discovery and temporary zero-ID enrollment, 19 September 2026
 
