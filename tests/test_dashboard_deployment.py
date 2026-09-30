@@ -1,6 +1,7 @@
 """Offline controller tests: no AWS, SSH, GitHub, browser, or credential access."""
 from contextlib import redirect_stdout
 from copy import deepcopy
+import base64
 import hashlib
 import io
 import json
@@ -359,6 +360,40 @@ class PackageTests(unittest.TestCase):
 
 
 class MainReadbackTests(unittest.TestCase):
+    def test_non_utf8_blob_fallback_preserves_bytes_and_rejects_drift(self):
+        payload = b"DBC \xd6\xd0\r\n"
+        blob_sha = hashlib.sha1(b"blob " + str(len(payload)).encode() + b"\0" + payload).hexdigest()
+        for drift in (None, "main_blob", "blob_bytes", "size", "moving_main"):
+            heads = [COMMIT.encode(), (("c" * 40) if drift == "moving_main" else COMMIT).encode()]
+            def output(*args):
+                if args[:2] == ("git", "merge-base"):
+                    return b""
+                if args[:2] == ("git", "diff"):
+                    return b"A\0dbc/vendor.dbc\0"
+                if args[:2] == ("git", "show"):
+                    return payload
+                if args[-2:] == ("--jq", ".object.sha"):
+                    return heads.pop(0)
+                if "-H" in args:
+                    return b"re-encoded response"
+                if "/contents/" in args[-1]:
+                    return json.dumps({"sha": "f" * 40 if drift == "main_blob" else blob_sha,
+                                       "size": len(payload) + (drift == "size")}).encode()
+                self.assertTrue(args[-1].endswith("/git/blobs/" + blob_sha))
+                data = b"altered bytes" if drift == "blob_bytes" else payload
+                return json.dumps({"sha": blob_sha, "size": len(data), "encoding": "base64",
+                                   "content": base64.b64encode(data).decode() + "\n"}).encode()
+            with self.subTest(drift=drift), TemporaryDirectory() as folder, \
+                    patch.object(settings, "STATE", Path(folder)), \
+                    patch.object(verify_main, "output", side_effect=output), redirect_stdout(io.StringIO()):
+                if drift:
+                    with self.assertRaises(AssertionError):
+                        verify_main.verify(BASE, COMMIT)
+                    self.assertFalse((Path(folder) / ("main-readback-" + COMMIT + ".json")).exists())
+                else:
+                    result = verify_main.verify(BASE, COMMIT)
+                    self.assertEqual(result["files"]["dbc/vendor.dbc"]["sha256"], hashlib.sha256(payload).hexdigest())
+
     def test_main_start_end_byte_readback_and_safe_url_encoding(self):
         payload = b"synthetic\n"
         calls = []

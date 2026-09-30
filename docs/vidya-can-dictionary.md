@@ -134,6 +134,23 @@ are not exported. Restore the exact firewall and retire the guard on every
 outcome. Local tests or publication alone do not establish deployment; see
 the [current handoff](handoff.md#current-state).
 
+### HTML-only maintenance over an existing Vidya release
+
+`vidya_deploy.py` also admits exactly `can.html` when the immediate predecessor
+is already a verified `vidya-dbc-v1` release. The original identity-to-Vidya
+transition still requires all four original runtime files. A follow-up may
+not change the decoder, API, JavaScript, CSS or any other runtime file.
+The entire predecessor chain is reconstructed, and remote staging additionally
+requires a Vidya manifest. Full identity/DBC audits, backup, rollback,
+observations and all eight browser suites remain mandatory. A source-notice
+follow-up also checks the named-file notice against the prepared/served HTML.
+
+Use the active Vidya spec as `--previous-can-spec`, followed by its identity,
+chart and numeric ancestors newest first. Set `--base` to the actual active
+Vidya source, not a later documentation commit; the last pre-notice commit
+can be `--feature-base` only if its runtime is unchanged from that base.
+Fresh target, firewall, runtime and registry readbacks remain required.
+
 ### Bounded fleet inventory
 
 The first September 30 attempt rolled back during the retained-source audit.

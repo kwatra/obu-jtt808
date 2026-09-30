@@ -28,6 +28,7 @@ IDENTITY_FILES = sorted({"jtt808_server/storage.py", "jtt808_server/dashboard.py
 VIDYA_PROFILE = "vidya-dbc-v1"
 VIDYA_FILES = sorted({"jtt808_server/can_signals.py", "jtt808_server/dashboard.py",
                       PREFIX + "can.html", PREFIX + "can.js"})
+VIDYA_NOTICE_FILES = [PREFIX + "can.html"]
 MAX_SPEC_CHAIN = 16
 
 
@@ -37,6 +38,8 @@ def numeric_profile(spec):
 
 def admitted_files(spec):
     assert spec["release_profile"] in {PROFILE, SIGNALS_PROFILE, PLOTS_PROFILE, IDENTITY_PROFILE, VIDYA_PROFILE}
+    if spec["release_profile"] == VIDYA_PROFILE and spec["runtime_changed_files"] == VIDYA_NOTICE_FILES:
+        return VIDYA_NOTICE_FILES
     return {PROFILE: FILES, SIGNALS_PROFILE: SIGNAL_FILES, PLOTS_PROFILE: PLOT_FILES,
             IDENTITY_PROFILE: IDENTITY_FILES, VIDYA_PROFILE: VIDYA_FILES}[spec["release_profile"]]
 
@@ -137,6 +140,10 @@ def before_stage(work, before, spec, *, historical_data=False):
         assert not historical_data
         if spec["release_profile"] == VIDYA_PROFILE:
             remote = runtime()
+            if spec["runtime_changed_files"] == VIDYA_NOTICE_FILES:
+                manifest = json.loads((Path(before["previous_release"]) / remote.MANIFEST).read_text())
+                assert manifest["release_type"] == "vidya_dbc_v1_overlay", (
+                    "HTML-only maintenance needs an already deployed Vidya decoder")
             units = json.loads(remote.run("systemctl", "list-units", "--all", "--type=service,timer",
                                           "--no-pager", "--output=json", "obu-source-rotation-*", "*aftersales*"))
             evidence = [{key: unit[key] for key in ("unit", "load", "active", "sub")} for unit in units]
@@ -466,8 +473,13 @@ def spec_chain(previous_spec, ancestor_spec=None, ancestry_specs=()):
         assert child["baseline_commit"] == parent["commit"], "CAN ancestry link differs"
         expected = ({SIGNALS_PROFILE} if parent["release_profile"] == PROFILE else
                     {PLOTS_PROFILE, IDENTITY_PROFILE} if parent["release_profile"] == PLOTS_PROFILE else
-                    {VIDYA_PROFILE} if parent["release_profile"] == IDENTITY_PROFILE else {PLOTS_PROFILE})
+                    {VIDYA_PROFILE} if parent["release_profile"] in {IDENTITY_PROFILE, VIDYA_PROFILE}
+                    else {PLOTS_PROFILE})
         assert child["release_profile"] in expected, "Unsupported CAN ancestry transition"
+        if child["release_profile"] == VIDYA_PROFILE:
+            assert child["runtime_changed_files"] == (
+                VIDYA_NOTICE_FILES if parent["release_profile"] == VIDYA_PROFILE else VIDYA_FILES
+            ), "Vidya predecessor and exact overlay scope disagree"
     return chain
 
 
@@ -558,7 +570,8 @@ def build_source_identity(commit, base, feature_base, config, previous_spec, *, 
 
 def build_vidya(commit, base, feature_base, config, previous_spec, *, require_readback=True,
                 ancestor_spec=None, ancestry_specs=()):
-    assert previous_spec["release_profile"] == IDENTITY_PROFILE, "DBC overlay needs reviewed identity predecessor"
+    assert previous_spec["release_profile"] in {IDENTITY_PROFILE, VIDYA_PROFILE}, (
+        "DBC overlay needs reviewed identity or Vidya predecessor")
     inherited = validate_ancestry(previous_spec, ancestor_spec, ancestry_specs)
     try:
         from . import package_release as package
@@ -584,8 +597,9 @@ def _build_signals(commit, base, feature_base, config, previous_spec, inherited,
     assert previous_spec["commit"] == base
     plots = numeric_profile(previous_spec)
     assert not source_identity or previous_spec["release_profile"] == PLOTS_PROFILE
-    assert not vidya or (not source_identity and previous_spec["release_profile"] == IDENTITY_PROFILE)
-    changed_files = VIDYA_FILES if vidya else IDENTITY_FILES if source_identity else PLOT_FILES if plots else SIGNAL_FILES
+    assert not vidya or (not source_identity and previous_spec["release_profile"] in {IDENTITY_PROFILE, VIDYA_PROFILE})
+    changed_files = ((VIDYA_NOTICE_FILES if previous_spec["release_profile"] == VIDYA_PROFILE else VIDYA_FILES)
+                     if vidya else IDENTITY_FILES if source_identity else PLOT_FILES if plots else SIGNAL_FILES)
     new_files = set() if plots or source_identity or vidya else SIGNAL_ADDITIONS
     assert base == config["expectedPrevious"]["sourceCommit"]
     for pin in (commit, base, feature_base):

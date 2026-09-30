@@ -145,6 +145,13 @@ Renames, deletions and type changes are explicitly rejected; handle such a
 publication through a separately reviewed verifier rather than ignoring paths.
 The repository identity is defined once in `settings.py`.
 
+For a non-byte-preserving raw response, such as the archived GB18030 DBC,
+readback resolves that path through `ref=main` and requires its Git blob ID
+to match the committed bytes. It then fetches and base64-decodes the exact
+Git blob, verifies size and complete byte equality, and still checks `main`
+before and after the whole readback. A changed file or moving branch is not
+accepted as an encoding fallback.
+
 Packaging requires that readback cover the reviewed deployed-source-to-new-main
 range, and local `origin/main` must name the new commit. It archives committed
 blobs using command-scoped LF Git options, never changing Git configuration,

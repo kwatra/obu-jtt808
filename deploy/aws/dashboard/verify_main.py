@@ -1,5 +1,6 @@
 """Read every published changed file back through GitHub's main reference."""
 import argparse
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -38,6 +39,15 @@ def verify(base, commit):
         expected = output("git", "show", commit + ":" + path)
         actual = output("gh", "api", "-H", "Accept: application/vnd.github.raw+json",
                         endpoint + "/contents/" + quote(path, safe="/") + "?ref=main")
+        if actual != expected:
+            # GitHub's text response can re-encode non-UTF-8 source files.
+            metadata = json.loads(output("gh", "api", endpoint + "/contents/" + quote(path, safe="/") + "?ref=main"))
+            expected_blob = hashlib.sha1(b"blob " + str(len(expected)).encode() + b"\0" + expected).hexdigest()
+            assert metadata["sha"] == expected_blob, "Published main blob differs: " + path
+            blob = json.loads(output("gh", "api", endpoint + "/git/blobs/" + expected_blob))
+            assert blob["sha"] == expected_blob and blob["encoding"] == "base64"
+            actual = base64.b64decode("".join(blob["content"].split()), validate=True)
+            assert len(actual) == blob["size"] == metadata["size"]
         assert actual == expected, "Published main file byte mismatch: " + path
         files[path] = {"sha256": hashlib.sha256(actual).hexdigest(), "bytes": len(actual)}
     main_end = head()

@@ -55,6 +55,9 @@ def can_browser(assets, commit, *, signals=False, plots=False, identity=False, v
         assert identity
         paths.extend(["tests/test_vidya_signals.py", "tests/vidya_browser.js"])
         cases.append("tests.test_vidya_signals.VidyaBrowserTests")
+        if b'id="can-dbc-source"' in (assets / "can.html").read_bytes():
+            cases.append("tests.test_vidya_signals.VidyaDashboardTests."
+                         "test_can_page_names_the_vidya_source_and_distinguishes_legacy")
     for path in paths:
         assert (settings.REPO / path).read_bytes().replace(b"\r\n", b"\n") == git_blob(commit, path)
     script = (
@@ -197,6 +200,8 @@ def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancesto
         identity_tools().validate_frozen(root, spec, previous_spec, ancestor_spec, ancestry_specs)
     if vidya:
         assert evidence["can"]["vidya_browser"] is True
+        if spec["runtime_changed_files"] == profile.VIDYA_NOTICE_FILES:
+            assert b'id="can-dbc-source"' in (root / "assets" / "can.html").read_bytes()
     return root, spec
 
 

@@ -95,6 +95,67 @@ class VidyaAdmissionTests(unittest.TestCase):
                     stage.assert_called_once()
                 self.assertEqual(run.call_args.args[:2], ("systemctl", "list-units"))
 
+    def notice_inputs(self):
+        previous = self.build()[0]
+        base = self.commit
+        feature, commit = "d" * 40, "e" * 40
+        self.h.trees[feature] = self.h.trees[base].copy()
+        self.h.trees[commit] = self.h.trees[base].copy()
+        self.h.trees[commit][can.VIDYA_NOTICE_FILES[0]] += b"source notice\n"
+        return (commit, base, feature, self.h.config(base), previous), [self.previous, *self.ancestors]
+
+    def test_vidya_notice_is_exactly_html_and_preserves_all_other_bytes(self):
+        args, ancestors = self.notice_inputs()
+        spec, archive, payloads = can.build_vidya(*args, ancestry_specs=ancestors, require_readback=False)
+        self.assertEqual(spec["runtime_changed_files"], can.VIDYA_NOTICE_FILES)
+        self.assertEqual(list(payloads), can.VIDYA_NOTICE_FILES)
+        self.assertTrue(can.identity_checks(spec))
+        self.assertFalse(can.numeric_profile(spec))
+        self.assertIs(remote.admitted_spec(spec, can_profile=True, vidya=True), spec)
+        with self.assertRaises(AssertionError):
+            remote.admitted_spec(spec, can_profile=True)
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as source:
+            self.assertEqual(source.getnames(), can.VIDYA_NOTICE_FILES)
+        for path, value in args[-1]["served_files"].items():
+            if path not in can.VIDYA_NOTICE_FILES:
+                self.assertEqual(spec["served_files"][path], value)
+        for path, digest in spec["baseline_backend_sha256_lf"].items():
+            self.assertEqual(digest, can.sha(self.h.trees[args[1]][path]))
+        can.validate_ancestry(spec, ancestry_specs=[args[-1], *ancestors])
+
+    def test_vidya_notice_rejects_extra_missing_and_tampered_predecessors(self):
+        args, ancestors = self.notice_inputs()
+        original = deepcopy(self.h.trees)
+        for path in ("jtt808_server/can_signals.py", "jtt808_server/dashboard.py",
+                     "jtt808_server/storage.py", can.PREFIX + "can.js", can.PREFIX + "can.css",
+                     can.OLD_JS, "config/devices.json"):
+            self.h.trees[args[0]][path] = b"unexpected\n"
+            with self.subTest(path=path), self.assertRaises(AssertionError):
+                can.build_vidya(*args, ancestry_specs=ancestors, require_readback=False)
+            self.h.trees = deepcopy(original)
+        self.h.trees[args[0]] = self.h.trees[args[1]].copy()
+        with self.assertRaises(AssertionError):
+            can.build_vidya(*args, ancestry_specs=ancestors, require_readback=False)
+        self.h.trees = deepcopy(original)
+        args[-1]["archive_sha256"] = "f" * 64
+        with self.assertRaises(AssertionError):
+            can.build_vidya(*args, ancestry_specs=ancestors, require_readback=False)
+
+    def test_html_only_stage_requires_a_vidya_runtime_manifest(self):
+        args, ancestors = self.notice_inputs()
+        spec = can.build_vidya(*args, ancestry_specs=ancestors, require_readback=False)[0]
+        for release_type in ("source_identity_v1_overlay", "vidya_dbc_v1_overlay"):
+            with patch.object(Path, "read_text", return_value=json.dumps({"release_type": release_type})), \
+                    patch.object(remote, "run", return_value=b"[]"), patch.object(remote, "save"), \
+                    patch.object(can.identity_module(), "before_stage") as stage:
+                if release_type != "vidya_dbc_v1_overlay":
+                    with self.assertRaisesRegex(AssertionError, "already deployed Vidya"):
+                        can.before_stage(Path("synthetic"), {"previous_release": "previous"}, spec)
+                    stage.assert_not_called()
+                else:
+                    can.before_stage(Path("synthetic"), {"previous_release": "previous"}, spec)
+                    stage.assert_called_once()
+
 
 class VidyaEvidenceTests(VidyaFixture):
     def evidence(self, tamper=None):
