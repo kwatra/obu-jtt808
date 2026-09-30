@@ -91,9 +91,15 @@ def main(*, vidya=False):
     parser.add_argument("--prepare", action="store_true")
     parser.add_argument("--local-only-prepare", action="store_true")
     parser.add_argument("--watchdog-run")
+    lifecycle = parser.add_mutually_exclusive_group()
+    lifecycle.add_argument("--stage-only", action="store_true",
+                           help="Back up and stage, then close this window without activation")
+    lifecycle.add_argument("--staged-work",
+                           help="Activate this same source's fresh, unchanged staged work under a new guard")
     settings.arguments(parser, network=True, mutation=True, window=True)
     args = parser.parse_args()
     settings.unoptimized()
+    assert not args.prepare or not (args.stage_only or args.staged_work)
     if not args.prepare:
         settings.permissions(args, mutation=True)
         assert args.window and args.watchdog_run and not args.local_only_prepare
@@ -113,7 +119,8 @@ def main(*, vidya=False):
         can_deploy.prepare(args.commit, args.base, args.feature_base,
                            published=not args.local_only_prepare, **inputs)
     else:
-        can_deploy.execute(args.commit, args.base, args.feature_base, args.watchdog_run, **inputs)
+        can_deploy.execute(args.commit, args.base, args.feature_base, args.watchdog_run,
+                           stage_only=args.stage_only, staged_work=args.staged_work, **inputs)
 
 
 if __name__ == "__main__":

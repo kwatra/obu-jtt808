@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import time
@@ -257,7 +258,13 @@ def remote_action(operation, shell, *, timeout, read_only=False, source_identity
 
 
 def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, historical_data=False,
-            ancestor_spec=None, ancestry_specs=(), source_identity=False, vidya=False):
+            ancestor_spec=None, ancestry_specs=(), source_identity=False, vidya=False,
+            stage_only=False, staged_work=None):
+    assert not (stage_only and staged_work), "Choose staging or staged activation, not both"
+    assert not (stage_only or staged_work) or (source_identity and not historical_data)
+    if staged_work:
+        assert re.fullmatch(r"/var/backups/obu-jtt808/live-dashboard-" + re.escape(commit[:12])
+                            + r"-\d{8}T\d{6}Z", staged_work), "Staged work must name this frozen source"
     root, spec = validate_prepared(commit, base, feature_base, previous_spec=previous_spec,
                                    ancestor_spec=ancestor_spec, ancestry_specs=ancestry_specs,
                                    source_identity=source_identity, **({"vidya": True} if vidya else {}))
@@ -274,25 +281,39 @@ def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, his
     attempted_activation = False
     try:
         guard.open_window(watchdog_run)
-        deploy.command(["ssh", *deploy.SSH, deploy.HOST, f"umask 077; mkdir {upload}"])
-        helpers = ["remote_release.py", "can_release.py"] + (["source_identity.py"] if source_identity else [])
-        deploy.command(["scp", *deploy.SSH, *[str(root / "helpers" / name) for name in helpers], str(root / "payload.tar.gz"),
-                        str(root / "spec.json"), deploy.HOST + ":" + upload + "/"])
-        deploy.command(["ssh", *deploy.SSH, deploy.HOST,
-                        f"sudo install -d -m 700 {controller} && "
-                        "sudo install -m 700 " + " ".join(upload + "/" + name for name in helpers) + f" {controller}/ && "
-                        f"sudo install -m 600 {upload}/payload.tar.gz {upload}/spec.json {controller}/"])
-        staged = remote_action("stage",
-            f"sudo python3 {script} stage --commit {commit} --archive {controller}/payload.tar.gz "
-            f"--spec {controller}/spec.json "
-            + ("--vidya-profile" if vidya else "--source-identity-profile" if source_identity else "--can-profile") + " --authorize-change"
-            + (" --historical-data" if historical_data else ""), timeout=300, source_identity=source_identity)
-        work = next(row["work"] for row in staged if row["kind"] == "staged_not_activated")
-        previous = next(row for row in staged if row["kind"] == "preflight")
+        if staged_work:
+            ready = remote_action("staged-status",
+                f"sudo python3 {script} staged-status --work {shlex.quote(staged_work)}",
+                timeout=45, read_only=True, source_identity=True)[-1]
+            assert ready["kind"] == "staged_ready" and ready["work"] == staged_work
+            assert ready["commit"] == commit and ready["can_spec"] == spec, "Staged source/spec differs"
+            work, previous = staged_work, ready["before"]
+        else:
+            deploy.command(["ssh", *deploy.SSH, deploy.HOST, f"umask 077; mkdir {upload}"])
+            helpers = ["remote_release.py", "can_release.py"] + (["source_identity.py"] if source_identity else [])
+            deploy.command(["scp", *deploy.SSH, *[str(root / "helpers" / name) for name in helpers], str(root / "payload.tar.gz"),
+                            str(root / "spec.json"), deploy.HOST + ":" + upload + "/"])
+            deploy.command(["ssh", *deploy.SSH, deploy.HOST,
+                            f"sudo install -d -m 700 {controller} && "
+                            "sudo install -m 700 " + " ".join(upload + "/" + name for name in helpers) + f" {controller}/ && "
+                            f"sudo install -m 600 {upload}/payload.tar.gz {upload}/spec.json {controller}/"])
+            staged = remote_action("stage",
+                f"sudo python3 {script} stage --commit {commit} --archive {controller}/payload.tar.gz "
+                f"--spec {controller}/spec.json "
+                + ("--vidya-profile" if vidya else "--source-identity-profile" if source_identity else "--can-profile") + " --authorize-change"
+                + (" --historical-data" if historical_data else ""), timeout=300, source_identity=source_identity)
+            work = next(row["work"] for row in staged if row["kind"] == "staged_not_activated")
+            previous = next(row for row in staged if row["kind"] == "preflight")
         assert work.startswith("/var/backups/obu-jtt808/live-dashboard-" + commit[:12] + "-")
         if source_identity:
             deploy.verify_inherited_vendor(spec, previous["inherited_vendor_sha256"])
         guard.check("temporary")
+        if stage_only:
+            receipt = {"kind": "can_staging_complete", "commit": commit, "work": work,
+                       "application_activated": False}
+            (guard.ROOT / "can-staged.json").write_text(json.dumps(receipt, indent=2), encoding="utf-8")
+            print(json.dumps(receipt), flush=True)
+            return
         guard.require_watchdog(watchdog_run, minimum_remaining=540)
         deadline = time.monotonic() + 480
         attempted_activation = True

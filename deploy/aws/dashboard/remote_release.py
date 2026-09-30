@@ -672,11 +672,9 @@ def stage(commit, archive_path, spec_path, allow_quiet_fleet=False, *, can_profi
         raise
 
 
-def activate(work):
-    os.chdir(work)
+def staged_state(work):
     state = json.loads((work / "state.json").read_text())
     assert state["state"] == "staged"
-    before = state["before"]
     previous, new = Path(state["previous_release"]), Path(state["new_release"])
     assert CURRENT.resolve() == previous
     assert tree(previous) == json.loads((work / "previous-tree.json").read_text())
@@ -687,6 +685,31 @@ def activate(work):
     expected = state["manifest"]["files"]
     assert all(digest(new / name) == value["sha256"] for name, value in expected.items())
     assert json.loads((new / MANIFEST).read_text()) == state["manifest"]
+    return state
+
+
+def staged_status(work):
+    state = staged_state(work)
+    assert "can_spec" in state and can_profile_module().identity_checks(state["can_spec"])
+    spec = admitted_spec(state["can_spec"], **can_profile_module().admission_flags(state["can_spec"]))
+    assert state["commit"] == spec["commit"]
+    assert state["previous_release"] == spec["expected_previous_release"]
+    assert state["manifest"]["files"] == spec["files"]
+    assert state["manifest"]["release_type"] == can_profile_module().release_type(spec)
+    assert service("obu-jtt808")["MainPID"] == state["before"]["services"]["obu-jtt808"]["MainPID"], (
+        "Application restarted since staging")
+    units = json.loads(run("systemctl", "list-units", "--all", "--type=service,timer",
+                           "--no-pager", "--output=json", "obu-source-rotation-*"))
+    assert all(unit["active"] == "inactive" for unit in units), "Source rotation is not fully retired"
+    emit("staged_ready", work=str(work), commit=state["commit"], can_spec=spec,
+         before=state["before"], new_release=state["new_release"],
+         manifest_sha256=digest(Path(state["new_release"]) / MANIFEST))
+
+
+def activate(work):
+    os.chdir(work)
+    state = staged_state(work)
+    previous, new = Path(state["previous_release"]), Path(state["new_release"])
     link = APP / ("activate-link-" + state["commit"][:12])
     assert not link.exists() and not link.is_symlink()
     switched = False
@@ -926,7 +949,7 @@ def verify(work, *, observation_only=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["inspect", "stage", "activate", "verify", "finalize", "recovery-status"])
+    parser.add_argument("action", choices=["inspect", "stage", "staged-status", "activate", "verify", "finalize", "recovery-status"])
     parser.add_argument("--commit")
     parser.add_argument("--archive")
     parser.add_argument("--spec")
@@ -963,6 +986,7 @@ def main():
                                           historical_data=args.historical_data,
                                           source_identity=args.source_identity_profile, vidya=args.vidya_profile)
         elif args.action == "activate": activate(Path(args.work))
+        elif args.action == "staged-status": staged_status(Path(args.work))
         elif args.action == "finalize": finalize(Path(args.work))
         elif args.action == "recovery-status": recovery_status(Path(args.work))
         else: emit("verification", **verify(Path(args.work), observation_only=args.observation_only))

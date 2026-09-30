@@ -151,6 +151,19 @@ Vidya source, not a later documentation commit; the last pre-notice commit
 can be `--feature-base` only if its runtime is unchanged from that base.
 Fresh target, firewall, runtime and registry readbacks remain required.
 
+If encrypted backup/staging cannot leave the required 540 seconds on the
+720-second SSH guard, use `--stage-only` to stage without activation and
+restore the firewall. After confirming that guard retired, capture and arm
+a new guarded window and pass `--staged-work` with the exact emitted work
+directory and the same committed source, settings and predecessor chain.
+Do not combine these switches or use a historical work directory blindly.
+The read-only staged check and activation both require staged state,
+unchanged previous/candidate trees and protected files, matching manifest
+and a backup younger than 900 seconds; resume also requires the unchanged
+application PID and exact prepared spec. A stale candidate needs a new
+reviewed staging attempt, not a relaxed deadline. Activation retains its
+540-second remaining-guard requirement and 480-second rollback timer.
+
 ### Bounded fleet inventory
 
 The first September 30 attempt rolled back during the retained-source audit.
