@@ -1,0 +1,1760 @@
+VERSION "WangHu V1.0"
+
+
+NS_ : 
+	NS_DESC_
+	CM_
+	BA_DEF_
+	BA_
+	VAL_
+	CAT_DEF_
+	CAT_
+	FILTER
+	BA_DEF_DEF_
+	EV_DATA_
+	ENVVAR_DATA_
+	SGTYPE_
+	SGTYPE_VAL_
+	BA_DEF_SGTYPE_
+	BA_SGTYPE_
+	SIG_TYPE_REF_
+	VAL_TABLE_
+	SIG_GROUP_
+	SIG_VALTYPE_
+	SIGTYPE_VALTYPE_
+	BO_TX_BU_
+	BA_DEF_REL_
+	BA_REL_
+	BA_DEF_DEF_REL_
+	BU_SG_REL_
+	BU_EV_REL_
+	BU_BO_REL_
+	SG_MUL_VAL_
+
+BS_:
+
+BU_: VCU IP LDCAC BMS TMS MCU DCDC OP_DCAC AP_DCAC PDU
+
+
+BO_ 3221225472 VECTOR__INDEPENDENT_SIG_MSG: 0 Vector__XXX
+ SG_ CoolingPumpEnable : 0|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ CoolingFans1Enable : 0|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ CoolingFans2Enable : 0|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ BatCoolingPumpEnable : 0|1@1+ (1,0) [0|1] "" Vector__XXX
+
+BO_ 2566861296 VCU_MCUCmd: 8 VCU
+ SG_ MCU_Enable : 0|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ Discharge : 7|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ ControlMode : 8|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ GearSTS : 16|4@1+ (1,0) [0|15] "" Vector__XXX
+ SG_ HandBrakeSTS : 20|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ BrakePedalSTS : 22|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ PowerLimit : 24|8@1+ (1,0) [0|250] "KW" Vector__XXX
+ SG_ DemandLimitTorque : 32|16@1+ (1,-3200) [-3200|3200] "Nm" Vector__XXX
+ SG_ DemandLimitSpeed : 48|16@1+ (1,-6000) [-6000|12000] "rpm" Vector__XXX
+
+BO_ 2566865392 MCU_STS1: 8 MCU
+ SG_ MotorSpeed : 0|16@1+ (1,-6000) [-6000|12000] "rpm"  IP
+ SG_ MotorTorque : 16|16@1+ (1,-3200) [-3200|3200] "Nm"  IP
+ SG_ MCUCurrent : 32|16@1+ (1,-1000) [-1000|1000] "A" Vector__XXX
+ SG_ MCUFailLevel : 56|4@1+ (1,0) [0|15] "" Vector__XXX
+ SG_ WorkMode : 60|4@1+ (1,0) [0|15] "" Vector__XXX
+
+BO_ 2566869488 MCU_STS2: 8 MCU
+ SG_ MotorTemp : 0|8@1+ (1,-40) [-40|150] "℃"  IP
+ SG_ MCUTemp : 8|8@1+ (1,-40) [-40|150] "℃"  IP
+ SG_ MCUVol : 16|16@1+ (0.1,0) [0|800] "V" Vector__XXX
+ SG_ TorqueLimit_DriveMode : 32|12@1+ (1,0) [0|3200] "Nm" Vector__XXX
+ SG_ TorqueLimit_GenerateMode : 44|12@1+ (1,0) [0|3200] "Nm" Vector__XXX
+
+BO_ 2566881776 MCU_Fault: 8 MCU
+ SG_ DTCCode : 8|16@1+ (1,0) [0|65535] ""  IP,VCU
+ SG_ DTCCounter : 24|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ SeverityLevel : 32|4@1+ (1,0) [0|15] ""  IP
+
+BO_ 2633880048 MCU_SW_Ver: 8 MCU
+ SG_ ProtocolVersion : 8|4@1+ (0.1,2) [2|3.4] "" Vector__XXX
+ SG_ ProtocolType : 12|4@1+ (1,0) [0|15] "" Vector__XXX
+ SG_ ManufacturerInformation : 16|4@1+ (1,0) [0|15] "" Vector__XXX
+ SG_ VariableValuesENOB : 20|14@1+ (1,0) [0|9999] "" Vector__XXX
+ SG_ VariableValuesAccuracy : 34|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ MCU_SWInformation : 40|24@1+ (1,0) [0|16777215] "" Vector__XXX
+
+BO_ 2364933025 LDCAC_VCU: 8 LDCAC
+ SG_ LDCACWorkingSTS : 0|2@1+ (1,0) [0|3] ""  VCU
+ SG_ OutputVol : 8|8@1+ (1,0) [0|35] "V"  VCU
+ SG_ OutputCurrent : 24|16@1+ (0.1,0) [0|200] "A"  VCU
+ SG_ LDCACLifeSignal : 40|8@1+ (1,0) [0|255] ""  VCU
+ SG_ LDCAC_radiTemp : 48|8@1+ (1,-40) [-40|210] "℃"  VCU
+ SG_ LDCACFaultCode : 56|6@1+ (1,0) [0|63] ""  IP,VCU
+ SG_ Reserved : 62|2@1+ (1,0) [0|3] ""  VCU
+
+BO_ 2566853367 DCDC: 8 DCDC
+ SG_ DCDCInputVol : 0|16@1+ (1,0) [0|1000] "V" Vector__XXX
+ SG_ DCDCOutputCur : 16|16@1+ (0.1,0) [0|500] "A" Vector__XXX
+ SG_ DCDCWorkingSTS : 32|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ DCDCFaultLevel : 34|2@1+ (1,0) [0|3] ""  IP
+ SG_ DCDCInputUnderVol : 40|1@1+ (1,0) [0|1] ""  IP
+ SG_ DCDCInputOverVol : 41|1@1+ (1,0) [0|1] ""  IP
+ SG_ DCDCOutputOverVol : 42|1@1+ (1,0) [0|1] ""  IP
+ SG_ DCDCCurLimitProtection : 43|1@1+ (1,0) [0|1] ""  IP
+ SG_ DCDCOutputOverCur : 44|1@1+ (1,0) [0|1] ""  IP
+ SG_ DCDCShortFault : 45|1@1+ (1,0) [0|1] ""  IP
+ SG_ DCDCOverTemp : 46|1@1+ (1,0) [0|1] ""  IP
+ SG_ DCDCCANCommunicationAbnormal : 47|1@1+ (1,0) [0|1] ""  IP
+ SG_ DCDCTemp : 48|8@1+ (1,-40) [-40|210] "℃" Vector__XXX
+ SG_ DCDCOutputVol : 56|8@1+ (1,0) [0|50] "V" Vector__XXX
+
+BO_ 2550241416 OP_DCAC: 8 OP_DCAC
+ SG_ OP_DCACInputVol : 0|16@1+ (1,0) [0|1000] "V" Vector__XXX
+ SG_ OP_DCACOutputVol : 16|16@1+ (1,0) [0|500] "V" Vector__XXX
+ SG_ OP_DCACOutputCur : 32|8@1+ (0.2,0) [0|50] "A" Vector__XXX
+ SG_ OP_DCACWorkingSTS : 40|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ OP_DCACFaultLevel : 42|2@1+ (1,0) [0|3] ""  IP
+ SG_ OP_DCACtTemp : 48|8@1+ (1,-40) [-40|210] "℃"  IP
+ SG_ OP_DCACInputUnderVol : 56|1@1+ (1,0) [0|1] ""  IP
+ SG_ OP_DCACInputOverVol : 57|1@1+ (1,0) [0|1] ""  IP
+ SG_ OP_DCACPowerFailure : 58|1@1+ (1,0) [0|1] ""  IP
+ SG_ OP_DCACCANCommunicationAbnormal : 59|1@1+ (1,0) [0|1] ""  IP
+ SG_ OP_DCACOverTemp : 60|1@1+ (1,0) [0|1] ""  IP
+ SG_ OP_DCACShortFault : 61|1@1+ (1,0) [0|1] ""  IP
+ SG_ OP_DCACOverload : 62|1@1+ (1,0) [0|1] ""  IP
+ SG_ OP_DCACPhaseLoss : 63|1@1+ (1,0) [0|1] ""  IP
+
+BO_ 2550507676 AP_DCAC: 8 AP_DCAC
+ SG_ AP_DCACInputVol : 0|16@1+ (1,0) [0|1000] "V" Vector__XXX
+ SG_ AP_DCACOutputVol : 16|16@1+ (1,0) [0|500] "V" Vector__XXX
+ SG_ AP_DCACOutputCur : 32|8@1+ (0.2,0) [0|50] "A" Vector__XXX
+ SG_ AP_DCACWorkingSTS : 40|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ AP_DCACFaultLevel : 42|2@1+ (1,0) [0|3] ""  IP
+ SG_ AP_DCACtTemp : 48|8@1+ (1,-40) [-40|210] "℃"  IP
+ SG_ AP_DCACInputUnderVol : 56|1@1+ (1,0) [0|1] ""  IP
+ SG_ AP_DCACInputOverVol : 57|1@1+ (1,0) [0|1] ""  IP
+ SG_ AP_DCACPowerFailure : 58|1@1+ (1,0) [0|1] ""  IP
+ SG_ AP_DCACCANCommunicationAbnormal : 59|1@1+ (1,0) [0|1] ""  IP
+ SG_ AP_DCACOverTemp : 60|1@1+ (1,0) [0|1] ""  IP
+ SG_ AP_DCACShortFault : 61|1@1+ (1,0) [0|1] ""  IP
+ SG_ AP_DCACOverload : 62|1@1+ (1,0) [0|1] ""  IP
+ SG_ AP_DCACPhaseLoss : 63|1@1+ (1,0) [0|1] ""  IP
+
+BO_ 2566906336 PDU_STS: 8 PDU
+ SG_ PDUSelfCheckSTS : 0|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ UPholdPosRelaySTS : 4|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ UPholdPrechargeRelaySTS : 6|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ MainPosRelaySTS : 8|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ PrechargeRelaySTS : 10|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ VicePosRelaySTS : 12|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ VicePrechargeRelaySTS : 14|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ ACRelaySTS : 16|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ PTCRelaySTS : 18|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ EleDefrostingPosRelaySTS : 22|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ EleDefrostingNegRelaySTS : 20|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ MainPreharge_F : 24|16@1+ (0.1,0) [0|65535.5] "" Vector__XXX
+ SG_ MainPrecharge_R : 40|16@1+ (0.1,0) [0|65535.5] "" Vector__XXX
+ SG_ LifeSignal : 56|8@1+ (1,0) [0|255] "" Vector__XXX
+
+BO_ 2566906351 VCU_DCDC_DCAC: 8 VCU
+ SG_ DCDCControlCommand : 0|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ OP_DCACControlCommand : 8|3@1+ (1,0) [0|7] "" Vector__XXX
+ SG_ AP_DCACControlCommand : 16|3@1+ (1,0) [0|7] "" Vector__XXX
+ SG_ LifeSignal : 56|8@1+ (1,0) [0|255] "" Vector__XXX
+
+BO_ 2566906095 VCU_PDU: 8 VCU
+ SG_ MainPosRelayControl : 0|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ PrechargeRelayControl : 2|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ VicePosRelayControl : 4|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ VicePrechargeRelayControl : 6|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ ACRelayControl : 8|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ PTCRelayContorl : 10|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ ElectricDefrostingRelayContorl : 12|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ ElectricDefrostingRelayContorl : 14|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ UPholdPosRelaySTS : 16|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ UPholdPrechargeRelaySTS : 18|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ LifeSignal : 56|8@1+ (1,0) [0|255] "" Vector__XXX
+
+BO_ 2565932527 VCU_LDCAC: 8 VCU
+ SG_ LDCACEnable : 0|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ VehicleSpeed : 48|8@1+ (1,0) [0|255] "km/h" Vector__XXX
+ SG_ LifeSignal : 56|8@1+ (1,0) [0|255] "" Vector__XXX
+
+BO_ 2565819119 VCU_TBox0: 8 IP
+ SG_ VehicleState_Tbox : 0|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ VehicleMode_Tbox : 8|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ GearState_Tbox : 16|4@1+ (1,0) [0|15] "" Vector__XXX
+ SG_ BrakingForceState_Tbox : 20|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ DrivingForceState_Tbox : 21|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ BrakePedalPosition_Tbox : 24|8@1+ (1,0) [0|100] "%" Vector__XXX
+ SG_ AcceleratorPedalPosition_Tbox : 32|8@1+ (1,0) [0|100] "%" Vector__XXX
+ SG_ VehicleSpeed_Tbox : 40|16@1+ (0.1,0) [0|220] "km/h" Vector__XXX
+
+BO_ 2565823215 VCU_TBox1: 8 IP
+ SG_ VehicleFaultLevel_Tbox : 0|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ BMS_DTCNum : 8|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ MCU_DTCNum : 16|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ Other_DTCNum : 24|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ BrakeAlarm_Tbox : 32|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ InverterTempAlarm_Tbox : 33|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ MotorTempAlarm_Tbox : 34|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ DCDCTempAlarm_Tbox : 35|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ DCDCStateAlarm_Tbox : 36|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ TempUnbalanceAlarm_Tbox : 37|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ BatteryOverTempAlarm_Tbox : 38|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ OverVoltageAlarm_Tbox : 39|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ UnderVoltageAlarm_Tbox : 40|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ SOCLowAlarm_Tbox : 41|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ CellOverVoltageAlarm_Tbox : 42|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ CellUnderVoltageAlarm_Tbox : 43|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ SOCHighAlarm_Tbox : 44|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ SOCJumpAlarm_Tbox : 45|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ EnergyStorageMismatch_Tbox : 46|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ CellUnbalanceAlarm_Tbox : 47|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ InsulationAlarm_Tbox : 48|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ HVILAlarm_Tbox : 49|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ CellOverChargeAlarm_Tbox : 50|1@1+ (1,0) [0|1] "" Vector__XXX
+
+BO_ 2550330351 V2B_CMD: 8 VCU
+ SG_ V2B_CMD_LifeSignal : 0|8@1+ (1,0) [0|255] ""  BMS
+ SG_ V2B_CMD_HV_OnOff : 8|2@1+ (1,0) [0|3] ""  BMS
+ SG_ V2B_CMD_10 : 10|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_12 : 12|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_14 : 14|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_VehicleSpeed : 16|8@1+ (1,0) [0|255] "km/h" Vector__XXX
+ SG_ V2B_CMD_MainPosRelayST : 24|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_MainPosRelayFlt : 26|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_28 : 28|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_30 : 30|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_32 : 32|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_34 : 34|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_36 : 36|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_38 : 38|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_40 : 40|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_42 : 42|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_Aux1RelayST : 44|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_Aux1RelayFlt : 46|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_Aux2RelayST : 48|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_Aux2RelayFlt : 50|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_Aux3RelayST : 52|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_Aux3RelayFlt : 54|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_Aux4RelayST : 56|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_Aux4RelayFlt : 58|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_60 : 60|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ V2B_CMD_62 : 62|2@1+ (1,0) [0|3] "" Vector__XXX
+
+BO_ 2566844951 IP_MileageInfo: 8 IP
+ SG_ ODO : 0|32@1+ (0.1,0) [0|999999.9] "km" Vector__XXX
+ SG_ Trip : 32|16@1+ (0.1,0) [0|6553.5] "km" Vector__XXX
+
+BO_ 2566869537 IP_RearBCMSTS: 8 IP
+ SG_ LF_BrakeShoeAlarm : 0|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ RF_BrakeShoeAlarm : 2|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ LR_BrakeShoeAlarm : 4|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ RR_BrakeShoeAlarm : 6|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ MotorCoolingLiquidLow : 8|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ IP_RearBCMSTS_9 : 9|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ IP_RearBCMSTS_12 : 12|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ BrakeLampSTS : 14|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ MiddleDoor_OutsideEmergencyValve : 16|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ MiddleDoor_OutsideEmergency_0000 : 18|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ FrontDoor_OutsideEmergencyValveD : 20|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ FrontDoor_OutsideEmergencyValveR : 22|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ MiddleDoor_InsideEmergencyValveD : 24|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ MiddleDoor_InsideEmergencyValveR : 26|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ FrontDoor_InsideEmergencyValveDe : 28|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ FrontDoor_InsideEmergencyValveRo : 30|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ FrontDoorSTS : 32|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ MiddleDoorSTS : 34|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ IP_RearBCMSTS_36 : 36|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ BCM_FaultState : 48|2@1+ (1,0) [0|3] ""  VCU
+ SG_ BCM_FaultCode : 56|8@1+ (1,0) [0|255] ""  VCU
+
+BO_ 2565873943 IP_SwitchSTS: 8 IP
+ SG_ Defrost_SWStatus : 44|2@1- (1,0) [0|1] "" Vector__XXX
+ SG_ Height_UpdownSWStatus : 42|2@1- (1,0) [0|3] "" Vector__XXX
+ SG_ Height_Selct_SWStatus : 40|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ KneelingSWStatus : 38|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ PositionLampSWStatus : 0|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ LowBeamLampSWStatus : 1|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ HighBeamLampSWStatus : 2|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ F_FogLampSWStatus : 3|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ R_FogLampSWStatus : 4|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ DangerAlarmSWStatus : 5|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ TurnSignalLampSWStatus : 6|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ DriverOverheadLightSWStatus : 8|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ TrunkLight_1SWStatus : 9|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ TrunkLight_2SWStatus : 10|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ SpraySWStatus : 11|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ WiperControlStatus : 12|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ DriverFANSWRequest : 14|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ OvertakingLampSWRequest : 15|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ HornSWStatus : 16|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ AdvertisingLampSWStatus : 17|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ ElectronicSignsSWStatus : 18|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ VentilatorSWStatus : 20|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ HandbrakeSW : 24|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ SafetyBeltSW : 25|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ SeatingPressureSW : 26|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ IGLockSTS : 28|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ F_DoorSWRequest : 32|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ M_DoorSWRequest : 34|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ OutsideF_DoorSWRequest : 36|2@1+ (1,0) [0|3] "" Vector__XXX
+
+BO_ 2364934569 TMS_BMS: 8 TMS
+ SG_ BTMS_close_PDU_High_Relay_Req : 0|2@1+ (1,0) [0|0] ""  BMS
+ SG_ BTMS_High_Relay_Status : 2|2@1+ (1,0) [0|0] ""  VCU,BMS
+ SG_ TMS_Work_mode : 4|4@1+ (1,0) [0|0] ""  BMS
+ SG_ Inlet_Temp : 8|8@1+ (1,-40) [-40|210] "℃"  BMS
+ SG_ Outlet_Temp : 16|8@1+ (1,-40) [-40|210] "℃"  BMS
+ SG_ Compressor_Load_Ratio : 24|8@1+ (1,0) [0|100] "%"  BMS
+ SG_ TMS_Fault_Codes : 48|8@1+ (1,0) [0|63] ""  IP,VCU,BMS
+ SG_ Life : 56|8@1+ (1,0) [0|250] ""  BMS
+
+BO_ 2566000371 B2TMS_Info: 8 BMS
+ SG_ PDU_High_Relay_Status : 0|2@1+ (1,0) [0|1] ""  TMS
+ SG_ B2T_RQ_SetMode_A : 4|4@1+ (1,0) [0|15] ""  TMS
+ SG_ B2T_SetTemp_A : 8|8@1+ (1,-40) [-40|210] ""  TMS
+ SG_ B2T_HTEMP : 16|8@1+ (1,-40) [-40|210] ""  TMS
+ SG_ B2T_LTEMP : 24|8@1+ (1,-40) [-40|210] ""  TMS
+ SG_ B2TM_BMS_ALIV_A : 56|8@1+ (1,0) [0|255] ""  TMS
+
+BO_ 2564943859 B2V_SysCode1: 8 BMS
+ SG_ B2V_SN_FrameNo : 0|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ B2V_SN_SysCodeLength : 8|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ B2V_SN_SysCode_B1_7_13_19 : 16|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ B2V_SN_SysCode_B2_8_14_20 : 24|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ B2V_SN_SysCode_B3_9_15_21 : 32|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ B2V_SN_SysCode_B4_10_16_22 : 40|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ B2V_SN_SysCode_B5_11_17_23 : 48|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ B2V_SN_SysCode_B6_12_18_24 : 56|8@1+ (1,0) [0|255] "" Vector__XXX
+
+BO_ 2565009395 B2V_BattInfo1: 8 BMS
+ SG_ B2V_BI1_RateCap : 0|16@1+ (0.1,0) [0|6554] "Ah" Vector__XXX
+ SG_ B2V_BI1_RateHVolt : 16|16@1+ (0.1,0) [0|6554] "V" Vector__XXX
+ SG_ B2V_BI1_RatePower : 32|16@1+ (0.1,0) [0|6554] "kwh" Vector__XXX
+ SG_ B2V_BI1_BattType : 48|4@1+ (1,0) [0|15] "" Vector__XXX
+ SG_ B2V_BI1_CoolType : 52|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_BI1_BattManufacture : 54|4@1+ (1,0) [0|15] "" Vector__XXX
+ SG_ B2V_BI1_ProtocolEditionH : 58|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_BI1_ProtocolEditionL : 60|4@1+ (1,0) [0|15] "" Vector__XXX
+
+BO_ 2565074931 B2V_BattInfo2: 8 BMS
+ SG_ B2V_BI2_TotCSCNum : 0|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ B2V_BI2_PackTotCellNum : 8|16@1+ (1,0) [0|65535] "" Vector__XXX
+ SG_ B2V_BI2_PackTotTempNum : 24|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ B2V_BI2_HVBranchNum : 32|8@1+ (1,0) [0|5] "" Vector__XXX
+ SG_ B2V_BI2_SingleHVBranchCellNum : 40|8@1+ (1,0) [0|5] "" Vector__XXX
+ SG_ B2V_BI2_BattSysNum : 48|8@1+ (1,0) [0|5] "" Vector__XXX
+ SG_ B2V_BI2_BattSysSeqNum : 56|8@1+ (1,0) [0|5] "" Vector__XXX
+
+BO_ 2565140467 B2V_BattInfo3: 8 BMS
+ SG_ B2V_BI3_PackAvaiMaxVolt : 0|16@1+ (0.1,0) [0|6554] "V" Vector__XXX
+ SG_ B2V_BI3_PackAvaiMinVolt : 16|16@1+ (0.1,0) [0|6554] "V" Vector__XXX
+ SG_ B2V_BI3_AvaiMaxSOC : 32|8@1+ (0.4,0) [0|102] "%" Vector__XXX
+ SG_ B2V_BI3_AvaiMinSOC : 40|8@1+ (0.4,0) [0|102] "%" Vector__XXX
+ SG_ B2V_BI3_AvaiMaxTemp : 48|8@1+ (1,-40) [-40|215] "℃" Vector__XXX
+ SG_ B2V_BI3_AvaiMinTemp : 56|8@1+ (1,-40) [-40|215] "℃" Vector__XXX
+
+BO_ 2562846707 B2V_Ucell: 8 BMS
+ SG_ B2V_Ucell_0 : 0|16@1+ (1,0) [0|65535] "" Vector__XXX
+ SG_ B2V_Ucell_16 : 16|16@1+ (0.001,0) [0|65.54] "V" Vector__XXX
+ SG_ B2V_Ucell_32 : 32|16@1+ (0.001,0) [0|65.54] "V" Vector__XXX
+ SG_ B2V_Ucell_48 : 48|16@1+ (0.001,0) [0|65.54] "V" Vector__XXX
+
+BO_ 2562912243 B2V_Temp: 8 BMS
+ SG_ B2V_Temp_0 : 0|16@1+ (1,0) [0|65535] "" Vector__XXX
+ SG_ B2V_Temp_16 : 16|8@1+ (1,-40) [-40|215] "℃" Vector__XXX
+ SG_ B2V_Temp_24 : 24|8@1+ (1,-40) [-40|215] "℃" Vector__XXX
+ SG_ B2V_Temp_32 : 32|8@1+ (1,-40) [-40|215] "℃" Vector__XXX
+ SG_ B2V_Temp_40 : 40|8@1+ (1,-40) [-40|215] "℃" Vector__XXX
+ SG_ B2V_Temp_48 : 48|8@1+ (1,-40) [-40|215] "℃" Vector__XXX
+ SG_ B2V_Temp_56 : 56|8@1+ (1,-40) [-40|215] "℃" Vector__XXX
+
+BO_ 2558652403 B2V_Fult1: 8 BMS
+ SG_ Reserved : 0|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_Fult1_DelTemp : 2|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_Fult1_OverTemp : 4|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_Fult1_PackOverHVolt : 6|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_Fult1_PackLowHVolt : 8|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_Fult1_LowSOC : 10|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_Fult1_OverUcell : 12|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_Fult1_LowUcell : 14|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_Fult1_LowInsRes : 16|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_Fult1_UcellUniformity : 18|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_Fult1_OverChg : 20|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_Fult1_OverSOC : 22|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_Fult1_SOCChangeFast : 24|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult1_BatSysNotMatch : 25|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult1_HVILFault : 26|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult1_FaultNum_32960 : 27|5@1+ (1,0) [0|31] "" Vector__XXX
+
+BO_ 2558717939 B2V_Fult2: 8 BMS
+ SG_ B2V_Fult2_FaultNum : 0|8@1+ (1,0) [0|255] "" Vector__XXX
+ SG_ B2V_Fult2_CellOverDischrg : 8|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_CellLowTemp : 9|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_PackFireWarning : 10|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_OverDischrgCurr : 11|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_Fult2_OverChrgCurrInTheDrive : 13|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_Fult2_CurrSensorErr : 15|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_PowerSupplyErr : 16|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_TMSErr : 17|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_HeatungFilmErr : 18|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_PackSelfProtect : 19|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_MainLoopPrechrgErr : 20|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_AuxLoopPrechrgErr : 21|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_ChrgInsLowErr : 22|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_ACANLost : 23|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_InnerCommunicationErr : 24|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_DCDCErr : 25|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_BranchBreakErr : 26|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_HeatRelayOpenErr : 27|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_HeatRelayWeldErr : 28|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_MainPosRelayOpenErr : 29|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_MainPosRelayWeldErr : 30|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_MainNegRelayOpenErr : 31|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_MainNegRelayWeldErr : 32|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_DCChrgPos1RelayOpenErr : 33|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_DCChrgPos1RelayWeldErr : 34|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_DCChrgNeg1RelayOpenErr : 35|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_DCChrgNeg1RelayWeldErr : 36|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_DCChrgPos2RelayOpenErr : 37|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_DCChrgPos2RelayWeldErr : 38|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_DCChrgNeg2RelayOpenErr : 39|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_DCChrgNeg2RelayWeldErr : 40|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_ACChrgPosRelayOpenErr : 41|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_ACChrgPosRelayWeldErr : 42|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_ACChrgNegRelayOpenErr : 43|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_ACChrgNegRelayWeldErr : 44|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_PantoChrgPosRelayOpenE : 45|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_PantoChrgPosRelayWeldE : 46|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_PantoChrgNegRelayOpenE : 47|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_PantoChrgNegRelayWeldE : 48|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_ChrgConnectErr : 49|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_OverDischrgCurrWhenInC : 50|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_OverChrgCurrInTheChrg : 51|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_ChrgNTCErr : 52|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_ChrgNTCTempOver : 53|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_Fult2_ELockErr : 55|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_FireDetectorErr : 56|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_ContiDischrgCurrOverLo : 57|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_Fult2_SOCDifferErr : 59|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_Fult2_ContiChrgCurrOverLoad : 60|2@1+ (1,0) [0|3] "" Vector__XXX
+
+BO_ 2558783475 B2V_ST1: 8 BMS
+ SG_ B2V_ST1_0 : 0|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_ST1_MainNegRelaySt : 2|2@1+ (1,0) [0|3] ""  VCU
+ SG_ B2V_ST1_4 : 4|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_ST1_DCChrgPos1RelaySt : 6|2@1+ (1,0) [0|3] ""  VCU
+ SG_ B2V_ST1_DCChrgNeg1RelaySt : 8|2@1+ (1,0) [0|3] ""  VCU
+ SG_ B2V_ST1_DCChrgPos2RelaySt : 10|2@1+ (1,0) [0|3] ""  VCU
+ SG_ B2V_ST1_DCChrgNeg2RelaySt : 12|2@1+ (1,0) [0|3] ""  VCU
+ SG_ B2V_ST1_HeatPosRelaySt : 14|2@1+ (1,0) [0|3] ""  VCU
+ SG_ B2V_ST1_HeatNegRelaySt : 16|2@1+ (1,0) [0|3] ""  VCU
+ SG_ B2V_ST1_18 : 18|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_ST1_20 : 20|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_ST1_22 : 22|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_ST1_24 : 24|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_ST1_26 : 26|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_ST1_28 : 28|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_ST1_30 : 30|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_ST1_BMS_HVStatus : 32|2@1+ (1,0) [0|3] ""  IP,VCU
+ SG_ B2V_ST1_BMS_BalanceStatus : 34|1@1+ (1,0) [0|1] ""  VCU
+ SG_ B2V_ST1_DCChrgConnectSt : 35|2@1+ (1,0) [0|3] ""  IP,VCU
+ SG_ B2V_ST1_37 : 37|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_ST1_38 : 38|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_ST1_ChrgMode : 39|2@1+ (1,0) [0|3] ""  IP,VCU
+ SG_ B2V_ST1_ChrgStatus : 41|2@1+ (1,0) [0|3] ""  IP,VCU
+ SG_ B2V_ST1_HeatingStatus : 43|1@1+ (1,0) [0|1] "" Vector__XXX
+ SG_ B2V_ST1_CoolingStatus : 44|2@1+ (1,0) [0|3] "" Vector__XXX
+ SG_ B2V_ST1_RechrgCycels : 46|18@1+ (1,0) [0|300000] ""  IP
+
+BO_ 2558849011 B2V_ST2: 8 BMS
+ SG_ B2V_ST2_SOC : 0|8@1+ (0.4,0) [0|100] "%"  IP,VCU
+ SG_ B2V_ST2_SOH : 8|8@1+ (0.4,0) [0|100] "%"  IP
+ SG_ B2V_ST2_PackCurrent : 16|16@1+ (0.1,-1000) [-1000|1000] "A"  IP
+ SG_ B2V_ST2_PackInsideVolt : 32|16@1+ (0.1,0) [0|1000] "V"  IP
+ SG_ B2V_ST2_FaultCode : 48|8@1+ (1,0) [0|255] ""  IP
+ SG_ B2V_ST2_FaultLevel : 56|2@1+ (1,0) [0|3] ""  IP
+ SG_ B2V_ST2_RqHVPoerOff : 58|2@1+ (1,0) [0|3] ""  IP
+ SG_ B2V_ST2_Life : 60|4@1+ (1,0) [0|15] "" Vector__XXX
+
+BO_ 2558914547 B2V_ST3: 8 BMS
+ SG_ B2V_ST3_PosInsRes : 0|16@1+ (1,0) [0|60000] "kohm"  IP
+ SG_ B2V_ST3_NegInsRes : 16|16@1+ (1,0) [0|60000] "kohm"  IP
+ SG_ B2V_ST3_NegInsRes : 32|16@1+ (1,0) [0|60000] "kohm"  IP
+ SG_ B2V_ST3_InsDetectorSt : 48|1@1+ (1,0) [0|1] ""  IP
+
+BO_ 2558980083 B2V_ST4: 8 BMS
+ SG_ B2V_ST4_Max_Temp : 0|8@1+ (1,-40) [-40|215] "℃"  IP
+ SG_ B2V_ST4_Min_Temp : 8|8@1+ (1,-40) [-40|215] "℃"  IP
+ SG_ B2V_ST4_Avg_Temp : 16|8@1+ (1,-40) [-40|215] "℃"  IP
+ SG_ B2V_ST4_MaxTemp_CSCNo : 24|8@1+ (1,0) [1|255] ""  IP
+ SG_ B2V_ST4_MaxTemp_Position : 32|8@1+ (1,0) [1|255] ""  IP
+ SG_ B2V_ST4_MinTemp_CSCNo : 40|8@1+ (1,0) [1|255] ""  IP
+ SG_ B2V_ST4_MinTemp_Position : 48|8@1+ (1,0) [1|255] ""  IP
+
+BO_ 2559045619 B2V_ST5: 8 BMS
+ SG_ B2V_ST5_Max_Ucell : 0|16@1+ (0.001,0) [0|65.535] "V"  IP
+ SG_ B2V_ST5_Min_Ucell : 16|16@1+ (0.001,0) [0|65.535] "V"  IP
+ SG_ B2V_ST5_Avg_Ucell : 32|16@1+ (0.001,0) [0|65.535] "V"  IP
+
+BO_ 2559111155 B2V_ST6: 8 BMS
+ SG_ B2V_ST6_MaxUcell_CSCNo : 0|8@1+ (1,0) [0|255] ""  IP
+ SG_ B2V_ST6_MaxUcell_Position : 8|16@1+ (1,0) [0|65535] ""  IP
+ SG_ B2V_ST6_MinUcell_CSCNo : 24|8@1+ (1,0) [0|255] ""  IP
+ SG_ B2V_ST6_MinUcell_Position : 32|16@1+ (1,0) [0|65535] ""  IP
+
+BO_ 2559176691 B2V_ST7: 8 BMS
+ SG_ B2V_ST7_Gun1DCPosTemp : 0|8@1+ (1,-40) [-40|215] "℃" Vector__XXX
+ SG_ B2V_ST7_Gun1DCNegTemp : 8|8@1+ (1,-40) [-40|215] "℃" Vector__XXX
+ SG_ B2V_ST7_Gun2DCPosTemp : 16|8@1+ (1,-40) [-40|215] "℃" Vector__XXX
+ SG_ B2V_ST7_Gun2DCNegTemp : 24|8@1+ (1,-40) [-40|215] "℃" Vector__XXX
+ SG_ B2V_ST7_32 : 32|8@1+ (1,-40) [-40|215] "℃" Vector__XXX
+ SG_ B2V_ST7_40 : 40|8@1+ (1,-40) [-40|215] "℃" Vector__XXX
+
+BO_ 2562977779 B2V_ElecEnergy: 8 BMS
+ SG_ B2V_TotChgEnergy : 0|24@1+ (1,0) [0|20000000] "kwh" Vector__XXX
+ SG_ B2V_TotDischgEnergy : 24|24@1+ (1,0) [0|20000000] "kwh" Vector__XXX
+ SG_ B2V_SingleChgEnergy : 48|16@1+ (0.1,0) [0|6553.5] "kwh" Vector__XXX
+
+BO_ 2563043315 B2V_CurrentLimit: 8 BMS
+ SG_ B2V_AvailInpulseDischrgCurr : 0|16@1+ (0.1,0) [0|6554] "A"  VCU
+ SG_ B2V_AvailInpulseChrgCurr : 16|16@1+ (0.1,0) [0|6554] "A"  VCU
+ SG_ B2V_AvailFollowChrgCurr : 32|16@1+ (0.1,0) [0|6554] "A"  VCU
+
+
+
+CM_ BO_ 3221225472 "This is a message for not used signals, created by Vector CANdb++ DBC OLE DB Provider.";
+CM_ SG_ 3221225472 CoolingPumpEnable "冷却水泵诊断使能";
+CM_ SG_ 3221225472 CoolingFans1Enable "冷却风扇1诊断使能";
+CM_ SG_ 3221225472 CoolingFans2Enable "冷却风扇2诊断使能";
+CM_ SG_ 3221225472 BatCoolingPumpEnable "电池冷却水泵诊断使能";
+CM_ SG_ 2566861296 MCU_Enable "电机控制器使能";
+CM_ SG_ 2566861296 Discharge "快速放电使能";
+CM_ SG_ 2566861296 ControlMode "控制模式";
+CM_ SG_ 2566861296 GearSTS "档位状态";
+CM_ SG_ 2566861296 HandBrakeSTS "手刹状态";
+CM_ SG_ 2566861296 BrakePedalSTS "脚刹状态";
+CM_ SG_ 2566861296 PowerLimit "转速模式功率上限";
+CM_ SG_ 2566861296 DemandLimitTorque "需求转矩/限制转矩";
+CM_ SG_ 2566861296 DemandLimitSpeed "需求转速/限制转速";
+CM_ SG_ 2566865392 MotorSpeed "电机转速";
+CM_ SG_ 2566865392 MotorTorque "电机扭矩";
+CM_ SG_ 2566865392 MCUCurrent "母线电流";
+CM_ SG_ 2566865392 MCUFailLevel "故障等级";
+CM_ SG_ 2566865392 WorkMode "工作模式";
+CM_ SG_ 2566869488 MotorTemp "电机温度";
+CM_ SG_ 2566869488 MCUTemp "电机控制器温度";
+CM_ SG_ 2566869488 MCUVol "电机控制器电压";
+CM_ SG_ 2566869488 TorqueLimit_DriveMode "驱动扭矩限制";
+CM_ SG_ 2566869488 TorqueLimit_GenerateMode "发电扭矩限制";
+CM_ SG_ 2566881776 DTCCode "电控故障码";
+CM_ SG_ 2566881776 DTCCounter "DTC计数器";
+CM_ SG_ 2566881776 SeverityLevel "故障严重等级";
+CM_ SG_ 2633880048 ProtocolVersion "通讯协议版本";
+CM_ SG_ 2633880048 ProtocolType "通讯协议类型";
+CM_ SG_ 2633880048 ManufacturerInformation "厂家信息";
+CM_ SG_ 2633880048 VariableValuesENOB "旋变值有效数字";
+CM_ SG_ 2633880048 VariableValuesAccuracy "旋变值精度";
+CM_ SG_ 2633880048 MCU_SWInformation "电控内部程序版本";
+CM_ SG_ 2364933025 LDCACWorkingSTS "低压工作状态";
+CM_ SG_ 2364933025 OutputVol "输出电压";
+CM_ SG_ 2364933025 OutputCurrent "输出电流";
+CM_ SG_ 2364933025 LDCACLifeSignal "生命信号";
+CM_ SG_ 2364933025 LDCAC_radiTemp "低压控制器散热器温度";
+CM_ SG_ 2364933025 LDCACFaultCode "低压控制器故障码";
+CM_ SG_ 2364933025 Reserved "保留";
+CM_ SG_ 2566853367 DCDCInputVol "输入电压";
+CM_ SG_ 2566853367 DCDCOutputCur "输出电流";
+CM_ SG_ 2566853367 DCDCWorkingSTS "DCDC工作状态";
+CM_ SG_ 2566853367 DCDCFaultLevel "DCDC故障等级";
+CM_ SG_ 2566853367 DCDCInputUnderVol "输入欠压";
+CM_ SG_ 2566853367 DCDCInputOverVol "输入过压";
+CM_ SG_ 2566853367 DCDCOutputOverVol "输出过压";
+CM_ SG_ 2566853367 DCDCCurLimitProtection "限流保护";
+CM_ SG_ 2566853367 DCDCOutputOverCur "输出过流";
+CM_ SG_ 2566853367 DCDCShortFault "短路故障";
+CM_ SG_ 2566853367 DCDCOverTemp "整机过热";
+CM_ SG_ 2566853367 DCDCCANCommunicationAbnormal "CAN通讯异常";
+CM_ SG_ 2566853367 DCDCTemp "DCDC控制器温度";
+CM_ SG_ 2566853367 DCDCOutputVol "输出电压";
+CM_ SG_ 2550241416 OP_DCACInputVol "输入电压";
+CM_ SG_ 2550241416 OP_DCACOutputVol "输出电压";
+CM_ SG_ 2550241416 OP_DCACOutputCur "输出电流";
+CM_ SG_ 2550241416 OP_DCACWorkingSTS "油泵DCAC工作状态";
+CM_ SG_ 2550241416 OP_DCACFaultLevel "油泵DCAC故障等级";
+CM_ SG_ 2550241416 OP_DCACtTemp "散热器温度";
+CM_ SG_ 2550241416 OP_DCACInputUnderVol "输入欠压";
+CM_ SG_ 2550241416 OP_DCACInputOverVol "输入过压";
+CM_ SG_ 2550241416 OP_DCACPowerFailure "驱动电源故障";
+CM_ SG_ 2550241416 OP_DCACCANCommunicationAbnormal "CAN通讯异常";
+CM_ SG_ 2550241416 OP_DCACOverTemp "整机过热";
+CM_ SG_ 2550241416 OP_DCACShortFault "短路故障";
+CM_ SG_ 2550241416 OP_DCACOverload "过载";
+CM_ SG_ 2550241416 OP_DCACPhaseLoss "缺相";
+CM_ SG_ 2550507676 AP_DCACInputVol "输入电压";
+CM_ SG_ 2550507676 AP_DCACOutputVol "输出电压";
+CM_ SG_ 2550507676 AP_DCACOutputCur "输出电流";
+CM_ SG_ 2550507676 AP_DCACWorkingSTS "油泵DCAC工作状态";
+CM_ SG_ 2550507676 AP_DCACFaultLevel "油泵DCAC故障等级";
+CM_ SG_ 2550507676 AP_DCACtTemp "散热器温度";
+CM_ SG_ 2550507676 AP_DCACInputUnderVol "输入欠压";
+CM_ SG_ 2550507676 AP_DCACInputOverVol "输入过压";
+CM_ SG_ 2550507676 AP_DCACPowerFailure "驱动电源故障";
+CM_ SG_ 2550507676 AP_DCACCANCommunicationAbnormal "CAN通讯异常";
+CM_ SG_ 2550507676 AP_DCACOverTemp "整机过热";
+CM_ SG_ 2550507676 AP_DCACShortFault "短路故障";
+CM_ SG_ 2550507676 AP_DCACOverload "过载";
+CM_ SG_ 2550507676 AP_DCACPhaseLoss "缺相";
+CM_ SG_ 2566906336 PDUSelfCheckSTS "PDU自检状态";
+CM_ SG_ 2566906336 UPholdPosRelaySTS "上装（空调）主正继电器状态";
+CM_ SG_ 2566906336 UPholdPrechargeRelaySTS "上装（空调）预充继电器状态";
+CM_ SG_ 2566906336 MainPosRelaySTS "主正继电器状态";
+CM_ SG_ 2566906336 PrechargeRelaySTS "预充继电器状态";
+CM_ SG_ 2566906336 VicePosRelaySTS "附件继电器状态";
+CM_ SG_ 2566906336 VicePrechargeRelaySTS "附件预充继电器状态";
+CM_ SG_ 2566906336 ACRelaySTS "空调继电器状态";
+CM_ SG_ 2566906336 PTCRelaySTS "PTC继电器状态";
+CM_ SG_ 2566906336 EleDefrostingPosRelaySTS "电除霜正继电器状态";
+CM_ SG_ 2566906336 EleDefrostingNegRelaySTS "电除霜负继电器状态";
+CM_ SG_ 2566906336 MainPreharge_F "预充前电压";
+CM_ SG_ 2566906336 MainPrecharge_R "预充后电压";
+CM_ SG_ 2566906336 LifeSignal "生命信号";
+CM_ SG_ 2566906351 DCDCControlCommand "DCDC控制指令";
+CM_ SG_ 2566906351 OP_DCACControlCommand "油泵DCAC控制指令 ";
+CM_ SG_ 2566906351 AP_DCACControlCommand "气泵DCAC控制指令 ";
+CM_ SG_ 2566906351 LifeSignal "生命信号";
+CM_ SG_ 2566906095 MainPosRelayControl "主正继电器吸合指令";
+CM_ SG_ 2566906095 PrechargeRelayControl "预充继电器吸合指令";
+CM_ SG_ 2566906095 VicePosRelayControl "附件继电器吸合指令";
+CM_ SG_ 2566906095 VicePrechargeRelayControl "附件预充继电器吸合指令";
+CM_ SG_ 2566906095 ACRelayControl "空调继电器吸合指令";
+CM_ SG_ 2566906095 PTCRelayContorl "PTC继电器吸合指令";
+CM_ SG_ 2566906095 ElectricDefrostingRelayContorl "电除霜继电器吸合指令电除霜继电器吸合指令";
+CM_ SG_ 2566906095 UPholdPosRelaySTS "上装（空调）主正继电器状态";
+CM_ SG_ 2566906095 UPholdPrechargeRelaySTS "上装（空调）预充继电器状态";
+CM_ SG_ 2566906095 LifeSignal "生命信号";
+CM_ SG_ 2565932527 LDCACEnable "低压使能控制";
+CM_ SG_ 2565932527 VehicleSpeed "车速";
+CM_ SG_ 2565932527 LifeSignal "生命帧";
+CM_ SG_ 2565819119 VehicleState_Tbox "车辆状态";
+CM_ SG_ 2565819119 VehicleMode_Tbox "运行模式";
+CM_ SG_ 2565819119 GearState_Tbox "档位状态";
+CM_ SG_ 2565819119 BrakingForceState_Tbox "制动力状态";
+CM_ SG_ 2565819119 DrivingForceState_Tbox "驱动力状态";
+CM_ SG_ 2565819119 BrakePedalPosition_Tbox "制动踏板行程";
+CM_ SG_ 2565819119 AcceleratorPedalPosition_Tbox "加速踏板行程";
+CM_ SG_ 2565819119 VehicleSpeed_Tbox "车速信号";
+CM_ SG_ 2565823215 VehicleFaultLevel_Tbox "最高报警等级";
+CM_ SG_ 2565823215 BMS_DTCNum "电池系统故障总数";
+CM_ SG_ 2565823215 MCU_DTCNum "驱动电机故障总数";
+CM_ SG_ 2565823215 Other_DTCNum "其他系统故障总数";
+CM_ SG_ 2565823215 BrakeAlarm_Tbox "制动系统报警";
+CM_ SG_ 2565823215 InverterTempAlarm_Tbox "驱动电机控制其温度报警";
+CM_ SG_ 2565823215 MotorTempAlarm_Tbox "驱动电机温度报警";
+CM_ SG_ 2565823215 DCDCTempAlarm_Tbox "DC-DC温度报警";
+CM_ SG_ 2565823215 DCDCStateAlarm_Tbox "DC-DC状态报警";
+CM_ SG_ 2565823215 TempUnbalanceAlarm_Tbox "温度差异报警";
+CM_ SG_ 2565823215 BatteryOverTempAlarm_Tbox "电池高温报警";
+CM_ SG_ 2565823215 OverVoltageAlarm_Tbox "车载储能装置类型过压报警";
+CM_ SG_ 2565823215 UnderVoltageAlarm_Tbox "车载储能装置类型欠压报警";
+CM_ SG_ 2565823215 SOCLowAlarm_Tbox "SOC低报警";
+CM_ SG_ 2565823215 CellOverVoltageAlarm_Tbox "单体电池过压报警";
+CM_ SG_ 2565823215 CellUnderVoltageAlarm_Tbox "单体电池欠压报警";
+CM_ SG_ 2565823215 SOCHighAlarm_Tbox "SOC过高报警";
+CM_ SG_ 2565823215 SOCJumpAlarm_Tbox "SOC跳变报警";
+CM_ SG_ 2565823215 EnergyStorageMismatch_Tbox "可充电储能系统不匹配报警";
+CM_ SG_ 2565823215 CellUnbalanceAlarm_Tbox "电池单体一致性差报警";
+CM_ SG_ 2565823215 InsulationAlarm_Tbox "绝缘报警";
+CM_ SG_ 2565823215 HVILAlarm_Tbox "高压互锁状态报警";
+CM_ SG_ 2565823215 CellOverChargeAlarm_Tbox "车载储能装置类型过充";
+CM_ SG_ 2550330351 V2B_CMD_LifeSignal "VCU生命信号";
+CM_ SG_ 2550330351 V2B_CMD_HV_OnOff "整车发给BMS的主回路上下高压指令";
+CM_ SG_ 2550330351 V2B_CMD_VehicleSpeed "车速";
+CM_ SG_ 2550330351 V2B_CMD_MainPosRelayST "整车端主正继电器触点状态 （MCU主正继电器工作状态）";
+CM_ SG_ 2550330351 V2B_CMD_MainPosRelayFlt "整车端主正继电器故障状态 （MCU主正继电器故障状态）";
+CM_ SG_ 2550330351 V2B_CMD_Aux1RelayST "整车端辅件1接触器触点状态（预充继电器状态）";
+CM_ SG_ 2550330351 V2B_CMD_Aux1RelayFlt "整车端辅件1接触器故障状态（预充继电器状态）";
+CM_ SG_ 2550330351 V2B_CMD_Aux2RelayST "整车端辅件2接触器触点状态（空调继电器状态）";
+CM_ SG_ 2550330351 V2B_CMD_Aux2RelayFlt "整车端辅件2接触器故障状态（空调继电器状态）";
+CM_ SG_ 2550330351 V2B_CMD_Aux3RelayST "整车端辅件3接触器触点状态（暖风继电器状态）";
+CM_ SG_ 2550330351 V2B_CMD_Aux3RelayFlt "整车端辅件3接触器故障状态（暖风继电器状态）";
+CM_ SG_ 2550330351 V2B_CMD_Aux4RelayST "整车端辅件4接触器触点状态（电除霜继电器状态）";
+CM_ SG_ 2550330351 V2B_CMD_Aux4RelayFlt "整车端辅件4接触器故障状态（电除霜继电器状态）";
+CM_ SG_ 2566844951 ODO "累计里程";
+CM_ SG_ 2566844951 Trip "小计里程";
+CM_ SG_ 2566869537 LF_BrakeShoeAlarm "左前制动蹄片报警";
+CM_ SG_ 2566869537 RF_BrakeShoeAlarm "右前制动蹄片报警";
+CM_ SG_ 2566869537 LR_BrakeShoeAlarm "左后制动蹄片报警";
+CM_ SG_ 2566869537 RR_BrakeShoeAlarm "右后制动蹄片报警";
+CM_ SG_ 2566869537 MotorCoolingLiquidLow "电机冷却液位低报警";
+CM_ SG_ 2566869537 BrakeLampSTS "制动灯工作状态";
+CM_ SG_ 2566869537 MiddleDoor_OutsideEmergencyValve "中门外应急阀开盖开关";
+CM_ SG_ 2566869537 MiddleDoor_OutsideEmergency_0000 "中门外应急阀旋钮开关";
+CM_ SG_ 2566869537 FrontDoor_OutsideEmergencyValveD "前门外应急阀开盖开关";
+CM_ SG_ 2566869537 FrontDoor_OutsideEmergencyValveR "前门外应急阀旋钮开关";
+CM_ SG_ 2566869537 MiddleDoor_InsideEmergencyValveD "中门内应急阀开盖开关";
+CM_ SG_ 2566869537 MiddleDoor_InsideEmergencyValveR "中门内应急阀旋钮开关";
+CM_ SG_ 2566869537 FrontDoor_InsideEmergencyValveDe "前门内应急阀开盖开关";
+CM_ SG_ 2566869537 FrontDoor_InsideEmergencyValveRo "前门内应急阀旋钮开关";
+CM_ SG_ 2566869537 FrontDoorSTS "前门状态";
+CM_ SG_ 2566869537 MiddleDoorSTS "中门状态";
+CM_ SG_ 2566869537 IP_RearBCMSTS_36 "下车提示按钮状态";
+CM_ SG_ 2566869537 BCM_FaultState "BCM故障状态";
+CM_ SG_ 2566869537 BCM_FaultCode "BCM故障码";
+CM_ SG_ 2565873943 Defrost_SWStatus "除霜开关状态";
+CM_ SG_ 2565873943 Height_UpdownSWStatus "车身升降开关状态";
+CM_ SG_ 2565873943 Height_Selct_SWStatus "高度选择开关状态";
+CM_ SG_ 2565873943 KneelingSWStatus "侧跪开关状态";
+CM_ SG_ 2565873943 PositionLampSWStatus "位置灯开关状态";
+CM_ SG_ 2565873943 LowBeamLampSWStatus "近光灯开关状态";
+CM_ SG_ 2565873943 HighBeamLampSWStatus "远光灯开关状态";
+CM_ SG_ 2565873943 F_FogLampSWStatus "前雾灯开关状态";
+CM_ SG_ 2565873943 R_FogLampSWStatus "后雾灯开关状态";
+CM_ SG_ 2565873943 DangerAlarmSWStatus "危报开关状态";
+CM_ SG_ 2565873943 TurnSignalLampSWStatus "转向灯开关状态";
+CM_ SG_ 2565873943 DriverOverheadLightSWStatus "司机顶灯开关状态";
+CM_ SG_ 2565873943 SpraySWStatus "喷淋开关状态";
+CM_ SG_ 2565873943 WiperControlStatus "雨刮控制状态";
+CM_ SG_ 2565873943 DriverFANSWRequest "司机风扇开关";
+CM_ SG_ 2565873943 OvertakingLampSWRequest "超车灯开关请求";
+CM_ SG_ 2565873943 HornSWStatus "喇叭开关状态";
+CM_ SG_ 2565873943 VentilatorSWStatus "排气扇开关状态";
+CM_ SG_ 2565873943 HandbrakeSW "手刹开关";
+CM_ SG_ 2565873943 SafetyBeltSW "安全带开关";
+CM_ SG_ 2565873943 SeatingPressureSW "座椅压力开关";
+CM_ SG_ 2565873943 IGLockSTS "点火锁状态";
+CM_ SG_ 2565873943 F_DoorSWRequest "前门开关状态 （同时有效时门开优先级高于门关）";
+CM_ SG_ 2565873943 M_DoorSWRequest "中门开关请求 （同时有效时门开优先级高于门关）";
+CM_ SG_ 2565873943 OutsideF_DoorSWRequest "外部前门开关请求 （同时有效时门开优先级高于门关）";
+CM_ SG_ 2364934569 BTMS_close_PDU_High_Relay_Req "BTMS请求闭合PDU高压继电器";
+CM_ SG_ 2364934569 BTMS_High_Relay_Status "BTMS高压继电器状态";
+CM_ SG_ 2364934569 TMS_Work_mode "热管理系统工作模式";
+CM_ SG_ 2364934569 Inlet_Temp "进水温度";
+CM_ SG_ 2364934569 Outlet_Temp "出水温度";
+CM_ SG_ 2364934569 Compressor_Load_Ratio "压缩机负载比率";
+CM_ SG_ 2364934569 TMS_Fault_Codes "热管理系统故障码";
+CM_ SG_ 2364934569 Life "生命帧";
+CM_ SG_ 2566000371 PDU_High_Relay_Status "PDU高压继电器状态";
+CM_ SG_ 2566000371 B2T_RQ_SetMode_A "BMS请求设定模式";
+CM_ SG_ 2566000371 B2T_SetTemp_A "水冷机组出水口（电池入水口）设定温度";
+CM_ SG_ 2566000371 B2T_HTEMP "电池组最高温度";
+CM_ SG_ 2566000371 B2T_LTEMP "电池组最低温度";
+CM_ SG_ 2566000371 B2TM_BMS_ALIV_A "BMS生命帧";
+CM_ SG_ 2564943859 B2V_SN_FrameNo "电池编码信息帧序号";
+CM_ SG_ 2564943859 B2V_SN_SysCodeLength "电池编码长度";
+CM_ SG_ 2564943859 B2V_SN_SysCode_B1_7_13_19 "电池编码(SN)字符1,7,13,19(ASCII)";
+CM_ SG_ 2564943859 B2V_SN_SysCode_B2_8_14_20 "电池编码(SN)字符2,8,14,20(ASCII)";
+CM_ SG_ 2564943859 B2V_SN_SysCode_B3_9_15_21 "电池编码(SN)字符3,9,15,21(ASCII)";
+CM_ SG_ 2564943859 B2V_SN_SysCode_B4_10_16_22 "_电池编码(SN)字符4,10,16,22(ASCII)";
+CM_ SG_ 2564943859 B2V_SN_SysCode_B5_11_17_23 "电池编码(SN)字符5,11,17,23(ASCII)";
+CM_ SG_ 2564943859 B2V_SN_SysCode_B6_12_18_24 "电池编码(SN)字符6,12,18,24(ASCII)";
+CM_ SG_ 2565009395 B2V_BI1_RateCap "电池包额定容量";
+CM_ SG_ 2565009395 B2V_BI1_RateHVolt "电池包额定电压";
+CM_ SG_ 2565009395 B2V_BI1_RatePower "电池包额定总能量";
+CM_ SG_ 2565009395 B2V_BI1_BattType "电池类型";
+CM_ SG_ 2565009395 B2V_BI1_CoolType "电池冷却方式";
+CM_ SG_ 2565009395 B2V_BI1_BattManufacture "电池厂家";
+CM_ SG_ 2565009395 B2V_BI1_ProtocolEditionH "通讯协议版本高位（例：版本为3.1，则此处发3）";
+CM_ SG_ 2565009395 B2V_BI1_ProtocolEditionL "通讯协议版本低位（例：版本为3.1，则此处发1）";
+CM_ SG_ 2565074931 B2V_BI2_TotCSCNum "电池系统中CSC总的数目(电池监控单元数目)";
+CM_ SG_ 2565074931 B2V_BI2_PackTotCellNum "PACK中单体电芯的总数目";
+CM_ SG_ 2565074931 B2V_BI2_PackTotTempNum "PACK中电芯温度点(探针)的总数目";
+CM_ SG_ 2565074931 B2V_BI2_HVBranchNum "电池系统高压支路数";
+CM_ SG_ 2565074931 B2V_BI2_SingleHVBranchCellNum "电池系统单支路电芯数";
+CM_ SG_ 2565074931 B2V_BI2_BattSysNum "可充电储能系统数目（EV默认1，满足GB32960要求）";
+CM_ SG_ 2565074931 B2V_BI2_BattSysSeqNum "可充电储能系统序号（EV默认1，满足GB32960要求）";
+CM_ SG_ 2565140467 B2V_BI3_PackAvaiMaxVolt "PACK可用电压上限(根据技术协议)";
+CM_ SG_ 2565140467 B2V_BI3_PackAvaiMinVolt "PACK可用电压下限(根据技术协议)";
+CM_ SG_ 2565140467 B2V_BI3_AvaiMaxSOC "PACK可用最高SOC(根据技术协议)";
+CM_ SG_ 2565140467 B2V_BI3_AvaiMinSOC "PACK可用最低SOC(根据技术协议)";
+CM_ SG_ 2565140467 B2V_BI3_AvaiMaxTemp "PACK可用温度上限(根据技术协议)";
+CM_ SG_ 2565140467 B2V_BI3_AvaiMinTemp "PACK可用温度下限(根据技术协议)";
+CM_ SG_ 2562846707 B2V_Ucell_0 "本帧起始单体电压序号（从1开始）";
+CM_ SG_ 2562846707 B2V_Ucell_16 "本帧第1号电池电压（最后一帧发不满，则发送0xFFFF）";
+CM_ SG_ 2562846707 B2V_Ucell_32 "本帧第2号电池电压（最后一帧发不满，则发送0xFFFF）";
+CM_ SG_ 2562846707 B2V_Ucell_48 "本帧第3号电池电压（最后一帧发不满，则发送0xFFFF）";
+CM_ SG_ 2562912243 B2V_Temp_0 "本帧起始单体温度序号（从1开始）";
+CM_ SG_ 2562912243 B2V_Temp_16 "本帧第1号电池温度（最后一帧发不满，则发送0xFF）";
+CM_ SG_ 2562912243 B2V_Temp_24 "本帧第2号电池温度（最后一帧发不满，则发送0xFF）";
+CM_ SG_ 2562912243 B2V_Temp_32 "本帧第3号电池温度（最后一帧发不满，则发送0xFF）";
+CM_ SG_ 2562912243 B2V_Temp_40 "本帧第4号电池温度（最后一帧发不满，则发送0xFF）";
+CM_ SG_ 2562912243 B2V_Temp_48 "本帧第5号电池温度（最后一帧发不满，则发送0xFF）";
+CM_ SG_ 2562912243 B2V_Temp_56 "本帧第6号电池温度（最后一帧发不满，则发送0xFF）";
+CM_ SG_ 2558652403 Reserved "预留";
+CM_ SG_ 2558652403 B2V_Fult1_DelTemp "电芯温差异常报警";
+CM_ SG_ 2558652403 B2V_Fult1_OverTemp "电芯温度过高报警";
+CM_ SG_ 2558652403 B2V_Fult1_PackOverHVolt "PACK过压报警";
+CM_ SG_ 2558652403 B2V_Fult1_PackLowHVolt "PACK欠压报警";
+CM_ SG_ 2558652403 B2V_Fult1_LowSOC "SOC过低报警";
+CM_ SG_ 2558652403 B2V_Fult1_OverUcell "单体电压过高报警";
+CM_ SG_ 2558652403 B2V_Fult1_LowUcell "单体电压欠压报警";
+CM_ SG_ 2558652403 B2V_Fult1_LowInsRes "绝缘报警";
+CM_ SG_ 2558652403 B2V_Fult1_UcellUniformity "电池一致性差报警";
+CM_ SG_ 2558652403 B2V_Fult1_OverChg "车载储能装置过充报警";
+CM_ SG_ 2558652403 B2V_Fult1_OverSOC "SOC过高报警";
+CM_ SG_ 2558652403 B2V_Fult1_SOCChangeFast "SOC跳变报警";
+CM_ SG_ 2558652403 B2V_Fult1_BatSysNotMatch "可充电储能系统不匹配报警";
+CM_ SG_ 2558652403 B2V_Fult1_HVILFault "高压互锁报警";
+CM_ SG_ 2558652403 B2V_Fult1_FaultNum_32960 "当前故障数目（GB32960）";
+CM_ SG_ 2558717939 B2V_Fult2_FaultNum "BMS当前发生的故障总数目 （GB32960）";
+CM_ SG_ 2558717939 B2V_Fult2_CellOverDischrg "电芯过放故障";
+CM_ SG_ 2558717939 B2V_Fult2_CellLowTemp "电芯低温报警";
+CM_ SG_ 2558717939 B2V_Fult2_PackFireWarning "电池包火灾报警";
+CM_ SG_ 2558717939 B2V_Fult2_OverDischrgCurr "放电电流超限报警";
+CM_ SG_ 2558717939 B2V_Fult2_OverChrgCurrInTheDrive "回充电流超限报警";
+CM_ SG_ 2558717939 B2V_Fult2_CurrSensorErr "电流传感器故障";
+CM_ SG_ 2558717939 B2V_Fult2_PowerSupplyErr "BMS低压供电电压异常报警";
+CM_ SG_ 2558717939 B2V_Fult2_TMSErr "热管理机组故障";
+CM_ SG_ 2558717939 B2V_Fult2_HeatungFilmErr "加热膜加热回路故障";
+CM_ SG_ 2558717939 B2V_Fult2_PackSelfProtect "电池包自保护故障";
+CM_ SG_ 2558717939 B2V_Fult2_MainLoopPrechrgErr "主回路预充或预检故障";
+CM_ SG_ 2558717939 B2V_Fult2_AuxLoopPrechrgErr "辅件回路预充或预检故障";
+CM_ SG_ 2558717939 B2V_Fult2_ChrgInsLowErr "充电绝缘阻值低";
+CM_ SG_ 2558717939 B2V_Fult2_ACANLost "ACAN通讯故障";
+CM_ SG_ 2558717939 B2V_Fult2_InnerCommunicationErr "BMS内部通信故障";
+CM_ SG_ 2558717939 B2V_Fult2_DCDCErr "BMS-DC-DC故障";
+CM_ SG_ 2558717939 B2V_Fult2_BranchBreakErr "支路断路故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_HeatRelayOpenErr "加热膜或TMS接触器故障无法闭合报警";
+CM_ SG_ 2558717939 B2V_Fult2_HeatRelayWeldErr "加热膜或TMS接触器故障无法断开报警";
+CM_ SG_ 2558717939 B2V_Fult2_MainPosRelayOpenErr "主正接触器无法闭合故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_MainPosRelayWeldErr "主正接触器无法断开故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_MainNegRelayOpenErr "主负接触器无法闭合故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_MainNegRelayWeldErr "主负接触器无法断开故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_DCChrgPos1RelayOpenErr "直流充电A正接触器无法闭合故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_DCChrgPos1RelayWeldErr "直流充电A正接触器无法断开故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_DCChrgNeg1RelayOpenErr "直流充电A负接触器无法闭合故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_DCChrgNeg1RelayWeldErr "直流充电A负接触器无法断开故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_DCChrgPos2RelayOpenErr "直流充电B正接触器无法闭合故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_DCChrgPos2RelayWeldErr "直流充电B正接触器无法断开故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_DCChrgNeg2RelayOpenErr "直流充电B负接触器无法闭合故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_DCChrgNeg2RelayWeldErr "直流充电B负接触器无法断开故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_ACChrgPosRelayOpenErr "交流充电正接触器无法闭合故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_ACChrgPosRelayWeldErr "交流充电正接触器无法断开故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_ACChrgNegRelayOpenErr "交流充电负接触器无法闭合故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_ACChrgNegRelayWeldErr "交流充电负接触器无法断开故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_PantoChrgPosRelayOpenE "集电弓正接触器无法闭合故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_PantoChrgPosRelayWeldE "集电弓正接触器无法断开故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_PantoChrgNegRelayOpenE "集电弓负接触器无法闭合故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_PantoChrgNegRelayWeldE "集电弓负接触器无法断开故障报警";
+CM_ SG_ 2558717939 B2V_Fult2_ChrgConnectErr "插枪连接信号异常";
+CM_ SG_ 2558717939 B2V_Fult2_OverDischrgCurrWhenInC "充电时放电电流过大";
+CM_ SG_ 2558717939 B2V_Fult2_OverChrgCurrInTheChrg "充电电流超限报警";
+CM_ SG_ 2558717939 B2V_Fult2_ChrgNTCErr "充电插座NTC故障";
+CM_ SG_ 2558717939 B2V_Fult2_ChrgNTCTempOver "充电插座过温报警";
+CM_ SG_ 2558717939 B2V_Fult2_ELockErr "电子锁故障";
+CM_ SG_ 2558717939 B2V_Fult2_FireDetectorErr "火警探测器故障";
+CM_ SG_ 2558717939 B2V_Fult2_ContiDischrgCurrOverLo "持续回充过流故障";
+CM_ SG_ 2558717939 B2V_Fult2_SOCDifferErr "SOC差异过大";
+CM_ SG_ 2558717939 B2V_Fult2_ContiChrgCurrOverLoad "持续放电过流故障";
+CM_ SG_ 2558783475 B2V_ST1_MainNegRelaySt "主负继电器状态(如继电器状态由BMS检测)";
+CM_ SG_ 2558783475 B2V_ST1_DCChrgPos1RelaySt "直流充正继电器1状态(如继电器状态由BMS检测)";
+CM_ SG_ 2558783475 B2V_ST1_DCChrgNeg1RelaySt "直流充负继电器1状态(如继电器状态由BMS检测)";
+CM_ SG_ 2558783475 B2V_ST1_DCChrgPos2RelaySt "直流充正继电器2状态(如继电器状态由BMS检测)";
+CM_ SG_ 2558783475 B2V_ST1_DCChrgNeg2RelaySt "直流充负继电器2状态(如继电器状态由BMS检测)";
+CM_ SG_ 2558783475 B2V_ST1_HeatPosRelaySt "加热正继电器状态(如继电器状态由BMS检测)";
+CM_ SG_ 2558783475 B2V_ST1_HeatNegRelaySt "加热负继电器状态(如继电器状态由BMS检测)";
+CM_ SG_ 2558783475 B2V_ST1_BMS_HVStatus "BMS当前高压状态";
+CM_ SG_ 2558783475 B2V_ST1_BMS_BalanceStatus "BMS当前均衡状态";
+CM_ SG_ 2558783475 B2V_ST1_DCChrgConnectSt "直流充电枪连接状态";
+CM_ SG_ 2558783475 B2V_ST1_ChrgMode "BMS当前充电模式";
+CM_ SG_ 2558783475 B2V_ST1_ChrgStatus "充电状态";
+CM_ SG_ 2558783475 B2V_ST1_HeatingStatus "当前加热状态";
+CM_ SG_ 2558783475 B2V_ST1_CoolingStatus "当前冷却状态";
+CM_ SG_ 2558783475 B2V_ST1_RechrgCycels "充电次数";
+CM_ SG_ 2558849011 B2V_ST2_SOC "电池包SOC";
+CM_ SG_ 2558849011 B2V_ST2_SOH "电池包SOH";
+CM_ SG_ 2558849011 B2V_ST2_PackCurrent "电池包总电流（充电为负值，放电为正值）";
+CM_ SG_ 2558849011 B2V_ST2_PackInsideVolt "电池包内侧电压";
+CM_ SG_ 2558849011 B2V_ST2_FaultCode "故障码";
+CM_ SG_ 2558849011 B2V_ST2_FaultLevel "当前最高故障等级";
+CM_ SG_ 2558849011 B2V_ST2_RqHVPoerOff "BMS下高压请求";
+CM_ SG_ 2558849011 B2V_ST2_Life "BMS生命信号";
+CM_ SG_ 2558914547 B2V_ST3_PosInsRes "BMS正极绝缘值";
+CM_ SG_ 2558914547 B2V_ST3_NegInsRes "BMS负极绝缘值BMS系统绝缘值";
+CM_ SG_ 2558914547 B2V_ST3_InsDetectorSt "BMS绝缘检测状态";
+CM_ SG_ 2558980083 B2V_ST4_Max_Temp "电芯温度最大值";
+CM_ SG_ 2558980083 B2V_ST4_Min_Temp "电芯温度最小值";
+CM_ SG_ 2558980083 B2V_ST4_Avg_Temp "电芯温度平均值";
+CM_ SG_ 2558980083 B2V_ST4_MaxTemp_CSCNo "最高温度探针所在的CSC编号";
+CM_ SG_ 2558980083 B2V_ST4_MaxTemp_Position "最高温度探针在系统中的位置";
+CM_ SG_ 2558980083 B2V_ST4_MinTemp_CSCNo "最低温度探针所在的CSC编号";
+CM_ SG_ 2558980083 B2V_ST4_MinTemp_Position "最低温度探针在系统中的位置";
+CM_ SG_ 2559045619 B2V_ST5_Max_Ucell "电芯电压最大值";
+CM_ SG_ 2559045619 B2V_ST5_Min_Ucell "电芯电压最小值";
+CM_ SG_ 2559045619 B2V_ST5_Avg_Ucell "电芯电压平均值";
+CM_ SG_ 2559111155 B2V_ST6_MaxUcell_CSCNo "最高电压电芯在的CSC编号";
+CM_ SG_ 2559111155 B2V_ST6_MaxUcell_Position "最高电压电芯在系统中的位置";
+CM_ SG_ 2559111155 B2V_ST6_MinUcell_CSCNo "最低电压电芯在的CSC编号";
+CM_ SG_ 2559111155 B2V_ST6_MinUcell_Position "最低电压电芯在系统中的位置";
+CM_ SG_ 2559176691 B2V_ST7_Gun1DCPosTemp "直流充电A枪DC+温度传感器温度（无该温度传感器发默认发0xFF）";
+CM_ SG_ 2559176691 B2V_ST7_Gun1DCNegTemp "直流充电A枪DC-温度传感器温度（无该温度传感器发默认发0xFF）";
+CM_ SG_ 2559176691 B2V_ST7_Gun2DCPosTemp "直流充电B枪DC+温度传感器温度（无该温度传感器发默认发0xFF）";
+CM_ SG_ 2559176691 B2V_ST7_Gun2DCNegTemp "直流充电B枪DC-温度传感器温度（无该温度传感器发默认发0xFF）";
+CM_ SG_ 2562977779 B2V_TotChgEnergy "累计充电电量";
+CM_ SG_ 2562977779 B2V_TotDischgEnergy "累计放电电量";
+CM_ SG_ 2562977779 B2V_SingleChgEnergy "单次充电电量(充电机在线时)";
+CM_ SG_ 2563043315 B2V_AvailInpulseDischrgCurr "BMS允许的脉冲放电电流（瞬时电流）";
+CM_ SG_ 2563043315 B2V_AvailInpulseChrgCurr "BMS允许的脉冲回充电流（瞬时电流）";
+CM_ SG_ 2563043315 B2V_AvailFollowChrgCurr "BMS允许的持续回充电流（燃料电池或PHEV才有）";
+BA_DEF_ EV_  "GenEnvIsGeneratedDsp" ENUM  "No","Yes";
+BA_DEF_ EV_  "GenEnvAutoGenCtrl" ENUM  "No","Yes";
+BA_DEF_ EV_  "GenEnvMsgOffset" INT 0 2147483647;
+BA_DEF_ EV_  "GenEnvMsgName" STRING ;
+BA_DEF_ EV_  "GenEnvIsGeneratedSnd" ENUM  "No","Yes";
+BA_DEF_ SG_  "GenSigStartValue" FLOAT 0 1215752192;
+BA_DEF_ SG_  "GenSigTimeoutValue" FLOAT 0 1215752192;
+BA_DEF_ SG_  "GenSigInactiveValue" FLOAT 0 1215752192;
+BA_DEF_ SG_  "GenSigMinValue" INT 0 2147483647;
+BA_DEF_ SG_  "GenSigMaxValue" INT 0 2147483647;
+BA_DEF_ SG_  "GenSigSendType" ENUM  "Cycle";
+BA_DEF_ SG_  "GenSigEnvVarType" ENUM  "int","float","undef";
+BA_DEF_ BO_  "GenMsgDelayTime" INT 0 0;
+BA_DEF_ BO_  "GenMsgNrOfRepetition" INT 0 0;
+BA_DEF_ BO_  "GenMsgCycleTimeFast" INT 0 0;
+BA_DEF_ BO_  "NmMessage" ENUM  "No","Yes";
+BA_DEF_ BO_  "GenMsgCycleTime" INT 0 65535;
+BA_DEF_ BO_  "GenMsgSendType" ENUM  "Cycle";
+BA_DEF_ BU_  "NmStationAddress" HEX 0 127;
+BA_DEF_ BU_  "CANoeStartDelay" INT 0 0;
+BA_DEF_ BU_  "CANoeDrift" INT 0 0;
+BA_DEF_ BU_  "CANoeJitterMin" INT 0 0;
+BA_DEF_ BU_  "CANoeJitterMax" INT 0 0;
+BA_DEF_ BU_  "ECU" STRING ;
+BA_DEF_ BU_  "NodeLayerModules" STRING ;
+BA_DEF_  "BusType" STRING ;
+BA_DEF_  "GenEnvVarPrefix" STRING ;
+BA_DEF_  "GenEnvVarEndingSnd" STRING ;
+BA_DEF_  "GenEnvVarEndingDsp" STRING ;
+BA_DEF_  "DBName" STRING ;
+BA_DEF_ BO_  "_Cdb_Sc_CTm_FAW_v3_0" INT 0 0;
+BA_DEF_ BO_  "_Cdb_Sc_CTm_FAW_v2_3" INT 0 0;
+BA_DEF_ BO_  "_Cdb_Sc_CTm_FAW_v3_1" INT 0 0;
+BA_DEF_ BO_  "_Cdb_Sc_CTm_FAW_v2_2" INT 0 0;
+BA_DEF_ BO_  "_Cdb_Sc_CTm_FAW_v2_1" INT 0 0;
+BA_DEF_ SG_  "SystemSignalLongSymbol" STRING ;
+BA_DEF_DEF_  "GenEnvIsGeneratedDsp" "No";
+BA_DEF_DEF_  "GenEnvAutoGenCtrl" "No";
+BA_DEF_DEF_  "GenEnvMsgOffset" 0;
+BA_DEF_DEF_  "GenEnvMsgName" "";
+BA_DEF_DEF_  "GenEnvIsGeneratedSnd" "No";
+BA_DEF_DEF_  "GenSigStartValue" 0;
+BA_DEF_DEF_  "GenSigTimeoutValue" 0;
+BA_DEF_DEF_  "GenSigInactiveValue" 0;
+BA_DEF_DEF_  "GenSigMinValue" 0;
+BA_DEF_DEF_  "GenSigMaxValue" 0;
+BA_DEF_DEF_  "GenSigSendType" "Cycle";
+BA_DEF_DEF_  "GenSigEnvVarType" "undef";
+BA_DEF_DEF_  "GenMsgDelayTime" 0;
+BA_DEF_DEF_  "GenMsgNrOfRepetition" 0;
+BA_DEF_DEF_  "GenMsgCycleTimeFast" 0;
+BA_DEF_DEF_  "NmMessage" "No";
+BA_DEF_DEF_  "GenMsgCycleTime" 0;
+BA_DEF_DEF_  "GenMsgSendType" "Cycle";
+BA_DEF_DEF_  "NmStationAddress" 0;
+BA_DEF_DEF_  "CANoeStartDelay" 0;
+BA_DEF_DEF_  "CANoeDrift" 0;
+BA_DEF_DEF_  "CANoeJitterMin" 0;
+BA_DEF_DEF_  "CANoeJitterMax" 0;
+BA_DEF_DEF_  "ECU" "";
+BA_DEF_DEF_  "NodeLayerModules" "";
+BA_DEF_DEF_  "BusType" "CAN";
+BA_DEF_DEF_  "GenEnvVarPrefix" "PE";
+BA_DEF_DEF_  "GenEnvVarEndingSnd" "_Ps";
+BA_DEF_DEF_  "GenEnvVarEndingDsp" "_Pd";
+BA_DEF_DEF_  "DBName" "";
+BA_DEF_DEF_  "_Cdb_Sc_CTm_FAW_v3_0" 0;
+BA_DEF_DEF_  "_Cdb_Sc_CTm_FAW_v2_3" 0;
+BA_DEF_DEF_  "_Cdb_Sc_CTm_FAW_v3_1" 0;
+BA_DEF_DEF_  "_Cdb_Sc_CTm_FAW_v2_2" 0;
+BA_DEF_DEF_  "_Cdb_Sc_CTm_FAW_v2_1" 0;
+BA_DEF_DEF_  "SystemSignalLongSymbol" "";
+BA_ "DBName" "CanMatrix";
+BA_ "GenMsgCycleTime" BO_ 2566861296 20;
+BA_ "GenMsgCycleTime" BO_ 2566865392 20;
+BA_ "GenMsgCycleTime" BO_ 2566869488 20;
+BA_ "GenMsgCycleTime" BO_ 2566881776 100;
+BA_ "GenMsgCycleTime" BO_ 2633880048 5000;
+BA_ "GenMsgCycleTime" BO_ 2364933025 500;
+BA_ "GenMsgCycleTime" BO_ 2566853367 500;
+BA_ "GenMsgCycleTime" BO_ 2550241416 100;
+BA_ "GenMsgCycleTime" BO_ 2550507676 100;
+BA_ "GenMsgCycleTime" BO_ 2566906336 100;
+BA_ "GenMsgCycleTime" BO_ 2566906351 100;
+BA_ "GenMsgCycleTime" BO_ 2566906095 100;
+BA_ "GenMsgCycleTime" BO_ 2565932527 100;
+BA_ "GenMsgCycleTime" BO_ 2565819119 100;
+BA_ "GenMsgCycleTime" BO_ 2565823215 500;
+BA_ "GenMsgCycleTime" BO_ 2550330351 100;
+BA_ "GenMsgCycleTime" BO_ 2566844951 1000;
+BA_ "GenMsgCycleTime" BO_ 2566869537 500;
+BA_ "GenMsgCycleTime" BO_ 2565873943 500;
+BA_ "GenMsgCycleTime" BO_ 2364934569 500;
+BA_ "GenMsgCycleTime" BO_ 2566000371 200;
+BA_ "GenMsgCycleTime" BO_ 2564943859 1000;
+BA_ "GenMsgCycleTime" BO_ 2565009395 1000;
+BA_ "GenMsgCycleTime" BO_ 2565074931 1000;
+BA_ "GenMsgCycleTime" BO_ 2565140467 1000;
+BA_ "GenMsgCycleTime" BO_ 2562846707 100;
+BA_ "GenMsgCycleTime" BO_ 2562912243 200;
+BA_ "GenMsgCycleTime" BO_ 2558652403 500;
+BA_ "GenMsgCycleTime" BO_ 2558717939 500;
+BA_ "GenMsgCycleTime" BO_ 2558783475 100;
+BA_ "GenMsgCycleTime" BO_ 2558849011 200;
+BA_ "GenMsgCycleTime" BO_ 2558914547 500;
+BA_ "GenMsgCycleTime" BO_ 2558980083 500;
+BA_ "GenMsgCycleTime" BO_ 2559045619 500;
+BA_ "GenMsgCycleTime" BO_ 2559111155 500;
+BA_ "GenMsgCycleTime" BO_ 2559176691 500;
+BA_ "GenMsgCycleTime" BO_ 2562977779 1000;
+BA_ "GenMsgCycleTime" BO_ 2563043315 200;
+BA_ "GenSigMaxValue" SG_ 3221225472 CoolingPumpEnable 1;
+BA_ "GenSigMaxValue" SG_ 3221225472 CoolingFans1Enable 1;
+BA_ "GenSigMaxValue" SG_ 3221225472 CoolingFans2Enable 1;
+BA_ "GenSigMaxValue" SG_ 3221225472 BatCoolingPumpEnable 1;
+BA_ "GenSigMaxValue" SG_ 2566861296 MCU_Enable 1;
+BA_ "GenSigMaxValue" SG_ 2566861296 Discharge 1;
+BA_ "GenSigMaxValue" SG_ 2566861296 ControlMode 3;
+BA_ "GenSigMaxValue" SG_ 2566861296 GearSTS 15;
+BA_ "GenSigMaxValue" SG_ 2566861296 HandBrakeSTS 3;
+BA_ "GenSigMaxValue" SG_ 2566861296 BrakePedalSTS 3;
+BA_ "GenSigMaxValue" SG_ 2566861296 PowerLimit 250;
+BA_ "GenSigMaxValue" SG_ 2566861296 DemandLimitTorque 6400;
+BA_ "GenSigStartValue" SG_ 2566861296 DemandLimitTorque 3200;
+BA_ "GenSigMaxValue" SG_ 2566861296 DemandLimitSpeed 18000;
+BA_ "GenSigStartValue" SG_ 2566861296 DemandLimitSpeed 6000;
+BA_ "GenSigMaxValue" SG_ 2566865392 MotorSpeed 18000;
+BA_ "GenSigStartValue" SG_ 2566865392 MotorSpeed 6000;
+BA_ "GenSigMaxValue" SG_ 2566865392 MotorTorque 6400;
+BA_ "GenSigStartValue" SG_ 2566865392 MotorTorque 3200;
+BA_ "GenSigMaxValue" SG_ 2566865392 MCUCurrent 2000;
+BA_ "GenSigStartValue" SG_ 2566865392 MCUCurrent 1000;
+BA_ "GenSigMaxValue" SG_ 2566865392 MCUFailLevel 15;
+BA_ "GenSigMaxValue" SG_ 2566865392 WorkMode 15;
+BA_ "GenSigMaxValue" SG_ 2566869488 MotorTemp 190;
+BA_ "GenSigStartValue" SG_ 2566869488 MotorTemp 40;
+BA_ "GenSigMaxValue" SG_ 2566869488 MCUTemp 190;
+BA_ "GenSigStartValue" SG_ 2566869488 MCUTemp 40;
+BA_ "GenSigMaxValue" SG_ 2566869488 MCUVol 800;
+BA_ "GenSigMaxValue" SG_ 2566869488 TorqueLimit_DriveMode 3200;
+BA_ "GenSigMaxValue" SG_ 2566869488 TorqueLimit_GenerateMode 3200;
+BA_ "GenSigMaxValue" SG_ 2566881776 DTCCode 65535;
+BA_ "GenSigMaxValue" SG_ 2566881776 DTCCounter 255;
+BA_ "GenSigMaxValue" SG_ 2566881776 SeverityLevel 15;
+BA_ "GenSigMaxValue" SG_ 2633880048 ProtocolVersion 15;
+BA_ "GenSigMaxValue" SG_ 2633880048 ProtocolType 15;
+BA_ "GenSigMaxValue" SG_ 2633880048 ManufacturerInformation 15;
+BA_ "GenSigMaxValue" SG_ 2633880048 VariableValuesENOB 9999;
+BA_ "GenSigMaxValue" SG_ 2633880048 VariableValuesAccuracy 3;
+BA_ "GenSigMaxValue" SG_ 2633880048 MCU_SWInformation 16777215;
+BA_ "GenSigMaxValue" SG_ 2364933025 LDCACWorkingSTS 3;
+BA_ "GenSigMaxValue" SG_ 2364933025 OutputVol 35;
+BA_ "GenSigMaxValue" SG_ 2364933025 OutputCurrent 200;
+BA_ "GenSigMaxValue" SG_ 2364933025 LDCACLifeSignal 255;
+BA_ "GenSigMaxValue" SG_ 2364933025 LDCAC_radiTemp 250;
+BA_ "GenSigMaxValue" SG_ 2364933025 LDCACFaultCode 63;
+BA_ "GenSigMaxValue" SG_ 2364933025 Reserved 3;
+BA_ "GenSigMaxValue" SG_ 2566853367 DCDCInputVol 1000;
+BA_ "GenSigMaxValue" SG_ 2566853367 DCDCOutputCur 5000;
+BA_ "GenSigMaxValue" SG_ 2566853367 DCDCWorkingSTS 3;
+BA_ "GenSigMaxValue" SG_ 2566853367 DCDCFaultLevel 3;
+BA_ "GenSigMaxValue" SG_ 2566853367 DCDCInputUnderVol 1;
+BA_ "GenSigMaxValue" SG_ 2566853367 DCDCInputOverVol 1;
+BA_ "GenSigMaxValue" SG_ 2566853367 DCDCOutputOverVol 1;
+BA_ "GenSigMaxValue" SG_ 2566853367 DCDCCurLimitProtection 1;
+BA_ "GenSigMaxValue" SG_ 2566853367 DCDCOutputOverCur 1;
+BA_ "GenSigMaxValue" SG_ 2566853367 DCDCShortFault 1;
+BA_ "GenSigMaxValue" SG_ 2566853367 DCDCOverTemp 1;
+BA_ "GenSigMaxValue" SG_ 2566853367 DCDCCANCommunicationAbnormal 1;
+BA_ "GenSigMaxValue" SG_ 2566853367 DCDCTemp 250;
+BA_ "GenSigMaxValue" SG_ 2566853367 DCDCOutputVol 50;
+BA_ "GenSigMaxValue" SG_ 2550241416 OP_DCACInputVol 1000;
+BA_ "GenSigMaxValue" SG_ 2550241416 OP_DCACOutputVol 500;
+BA_ "GenSigMaxValue" SG_ 2550241416 OP_DCACOutputCur 250;
+BA_ "GenSigMaxValue" SG_ 2550241416 OP_DCACWorkingSTS 3;
+BA_ "GenSigMaxValue" SG_ 2550241416 OP_DCACFaultLevel 3;
+BA_ "GenSigMaxValue" SG_ 2550241416 OP_DCACtTemp 250;
+BA_ "GenSigMaxValue" SG_ 2550241416 OP_DCACInputUnderVol 1;
+BA_ "GenSigMaxValue" SG_ 2550241416 OP_DCACInputOverVol 1;
+BA_ "GenSigMaxValue" SG_ 2550241416 OP_DCACPowerFailure 1;
+BA_ "GenSigMaxValue" SG_ 2550241416 OP_DCACCANCommunicationAbnormal 1;
+BA_ "GenSigMaxValue" SG_ 2550241416 OP_DCACOverTemp 1;
+BA_ "GenSigMaxValue" SG_ 2550241416 OP_DCACShortFault 1;
+BA_ "GenSigMaxValue" SG_ 2550241416 OP_DCACOverload 1;
+BA_ "GenSigMaxValue" SG_ 2550241416 OP_DCACPhaseLoss 1;
+BA_ "GenSigMaxValue" SG_ 2550507676 AP_DCACInputVol 1000;
+BA_ "GenSigMaxValue" SG_ 2550507676 AP_DCACOutputVol 500;
+BA_ "GenSigMaxValue" SG_ 2550507676 AP_DCACOutputCur 250;
+BA_ "GenSigMaxValue" SG_ 2550507676 AP_DCACWorkingSTS 3;
+BA_ "GenSigMaxValue" SG_ 2550507676 AP_DCACFaultLevel 3;
+BA_ "GenSigMaxValue" SG_ 2550507676 AP_DCACtTemp 250;
+BA_ "GenSigMaxValue" SG_ 2550507676 AP_DCACInputUnderVol 1;
+BA_ "GenSigMaxValue" SG_ 2550507676 AP_DCACInputOverVol 1;
+BA_ "GenSigMaxValue" SG_ 2550507676 AP_DCACPowerFailure 1;
+BA_ "GenSigMaxValue" SG_ 2550507676 AP_DCACCANCommunicationAbnormal 1;
+BA_ "GenSigMaxValue" SG_ 2550507676 AP_DCACOverTemp 1;
+BA_ "GenSigMaxValue" SG_ 2550507676 AP_DCACShortFault 1;
+BA_ "GenSigMaxValue" SG_ 2550507676 AP_DCACOverload 1;
+BA_ "GenSigMaxValue" SG_ 2550507676 AP_DCACPhaseLoss 1;
+BA_ "GenSigMaxValue" SG_ 2566906336 PDUSelfCheckSTS 3;
+BA_ "GenSigMaxValue" SG_ 2566906336 UPholdPosRelaySTS 3;
+BA_ "GenSigMaxValue" SG_ 2566906336 UPholdPrechargeRelaySTS 3;
+BA_ "GenSigMaxValue" SG_ 2566906336 MainPosRelaySTS 3;
+BA_ "GenSigMaxValue" SG_ 2566906336 PrechargeRelaySTS 3;
+BA_ "GenSigMaxValue" SG_ 2566906336 VicePosRelaySTS 3;
+BA_ "GenSigMaxValue" SG_ 2566906336 VicePrechargeRelaySTS 3;
+BA_ "GenSigMaxValue" SG_ 2566906336 ACRelaySTS 3;
+BA_ "GenSigMaxValue" SG_ 2566906336 PTCRelaySTS 3;
+BA_ "GenSigMaxValue" SG_ 2566906336 EleDefrostingPosRelaySTS 3;
+BA_ "GenSigMaxValue" SG_ 2566906336 EleDefrostingNegRelaySTS 3;
+BA_ "GenSigMaxValue" SG_ 2566906336 MainPreharge_F 65535;
+BA_ "GenSigMaxValue" SG_ 2566906336 MainPrecharge_R 65535;
+BA_ "GenSigMaxValue" SG_ 2566906336 LifeSignal 255;
+BA_ "GenSigMaxValue" SG_ 2566906351 DCDCControlCommand 3;
+BA_ "GenSigMaxValue" SG_ 2566906351 OP_DCACControlCommand 3;
+BA_ "GenSigMaxValue" SG_ 2566906351 AP_DCACControlCommand 3;
+BA_ "GenSigMaxValue" SG_ 2566906351 LifeSignal 255;
+BA_ "GenSigMaxValue" SG_ 2566906095 MainPosRelayControl 3;
+BA_ "GenSigMaxValue" SG_ 2566906095 PrechargeRelayControl 3;
+BA_ "GenSigMaxValue" SG_ 2566906095 VicePosRelayControl 3;
+BA_ "GenSigMaxValue" SG_ 2566906095 VicePrechargeRelayControl 3;
+BA_ "GenSigMaxValue" SG_ 2566906095 ACRelayControl 3;
+BA_ "GenSigMaxValue" SG_ 2566906095 PTCRelayContorl 3;
+BA_ "GenSigMaxValue" SG_ 2566906095 ElectricDefrostingRelayContorl 3;
+BA_ "GenSigMaxValue" SG_ 2566906095 UPholdPosRelaySTS 3;
+BA_ "GenSigMaxValue" SG_ 2566906095 UPholdPrechargeRelaySTS 3;
+BA_ "GenSigMaxValue" SG_ 2566906095 LifeSignal 255;
+BA_ "GenSigMaxValue" SG_ 2565932527 LDCACEnable 3;
+BA_ "GenSigMaxValue" SG_ 2565932527 VehicleSpeed 255;
+BA_ "GenSigMaxValue" SG_ 2565932527 LifeSignal 255;
+BA_ "GenSigMaxValue" SG_ 2565819119 VehicleState_Tbox 255;
+BA_ "GenSigMaxValue" SG_ 2565819119 VehicleMode_Tbox 255;
+BA_ "GenSigMaxValue" SG_ 2565819119 GearState_Tbox 15;
+BA_ "GenSigMaxValue" SG_ 2565819119 BrakingForceState_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565819119 DrivingForceState_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565819119 BrakePedalPosition_Tbox 100;
+BA_ "GenSigMaxValue" SG_ 2565819119 AcceleratorPedalPosition_Tbox 100;
+BA_ "GenSigMaxValue" SG_ 2565819119 VehicleSpeed_Tbox 2200;
+BA_ "GenSigMaxValue" SG_ 2565823215 VehicleFaultLevel_Tbox 255;
+BA_ "GenSigMaxValue" SG_ 2565823215 BMS_DTCNum 255;
+BA_ "GenSigMaxValue" SG_ 2565823215 MCU_DTCNum 255;
+BA_ "GenSigMaxValue" SG_ 2565823215 Other_DTCNum 255;
+BA_ "GenSigMaxValue" SG_ 2565823215 BrakeAlarm_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565823215 InverterTempAlarm_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565823215 MotorTempAlarm_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565823215 DCDCTempAlarm_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565823215 DCDCStateAlarm_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565823215 TempUnbalanceAlarm_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565823215 BatteryOverTempAlarm_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565823215 OverVoltageAlarm_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565823215 UnderVoltageAlarm_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565823215 SOCLowAlarm_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565823215 CellOverVoltageAlarm_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565823215 CellUnderVoltageAlarm_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565823215 SOCHighAlarm_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565823215 SOCJumpAlarm_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565823215 EnergyStorageMismatch_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565823215 CellUnbalanceAlarm_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565823215 InsulationAlarm_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565823215 HVILAlarm_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2565823215 CellOverChargeAlarm_Tbox 1;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_LifeSignal 255;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_HV_OnOff 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_10 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_12 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_14 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_VehicleSpeed 255;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_MainPosRelayST 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_MainPosRelayFlt 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_28 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_30 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_32 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_34 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_36 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_38 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_40 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_42 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_Aux1RelayST 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_Aux1RelayFlt 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_Aux2RelayST 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_Aux2RelayFlt 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_Aux3RelayST 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_Aux3RelayFlt 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_Aux4RelayST 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_Aux4RelayFlt 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_60 3;
+BA_ "GenSigMaxValue" SG_ 2550330351 V2B_CMD_62 3;
+BA_ "GenSigMaxValue" SG_ 2566844951 ODO -1;
+BA_ "GenSigMaxValue" SG_ 2566844951 Trip -1;
+BA_ "GenSigMaxValue" SG_ 2566869537 LF_BrakeShoeAlarm 1;
+BA_ "GenSigMaxValue" SG_ 2566869537 RF_BrakeShoeAlarm 1;
+BA_ "GenSigMaxValue" SG_ 2566869537 LR_BrakeShoeAlarm 1;
+BA_ "GenSigMaxValue" SG_ 2566869537 RR_BrakeShoeAlarm 1;
+BA_ "GenSigMaxValue" SG_ 2566869537 MotorCoolingLiquidLow 1;
+BA_ "GenSigMaxValue" SG_ 2566869537 IP_RearBCMSTS_9 1;
+BA_ "GenSigMaxValue" SG_ 2566869537 IP_RearBCMSTS_12 1;
+BA_ "GenSigMaxValue" SG_ 2566869537 BrakeLampSTS 1;
+BA_ "GenSigMaxValue" SG_ 2566869537 MiddleDoor_OutsideEmergencyValve 1;
+BA_ "SystemSignalLongSymbol" SG_ 2566869537 MiddleDoor_OutsideEmergencyValve "MiddleDoor_OutsideEmergencyValveDecapSW";
+BA_ "GenSigMaxValue" SG_ 2566869537 MiddleDoor_OutsideEmergency_0000 1;
+BA_ "SystemSignalLongSymbol" SG_ 2566869537 MiddleDoor_OutsideEmergency_0000 "MiddleDoor_OutsideEmergencyValveRotaryKnob";
+BA_ "GenSigMaxValue" SG_ 2566869537 FrontDoor_OutsideEmergencyValveD 1;
+BA_ "SystemSignalLongSymbol" SG_ 2566869537 FrontDoor_OutsideEmergencyValveD "FrontDoor_OutsideEmergencyValveDecapSW";
+BA_ "GenSigMaxValue" SG_ 2566869537 FrontDoor_OutsideEmergencyValveR 1;
+BA_ "SystemSignalLongSymbol" SG_ 2566869537 FrontDoor_OutsideEmergencyValveR "FrontDoor_OutsideEmergencyValveRotaryKnob";
+BA_ "GenSigMaxValue" SG_ 2566869537 MiddleDoor_InsideEmergencyValveD 1;
+BA_ "SystemSignalLongSymbol" SG_ 2566869537 MiddleDoor_InsideEmergencyValveD "MiddleDoor_InsideEmergencyValveDecapSW";
+BA_ "GenSigMaxValue" SG_ 2566869537 MiddleDoor_InsideEmergencyValveR 1;
+BA_ "SystemSignalLongSymbol" SG_ 2566869537 MiddleDoor_InsideEmergencyValveR "MiddleDoor_InsideEmergencyValveRotaryKnob";
+BA_ "GenSigMaxValue" SG_ 2566869537 FrontDoor_InsideEmergencyValveDe 1;
+BA_ "SystemSignalLongSymbol" SG_ 2566869537 FrontDoor_InsideEmergencyValveDe "FrontDoor_InsideEmergencyValveDecapSW";
+BA_ "GenSigMaxValue" SG_ 2566869537 FrontDoor_InsideEmergencyValveRo 1;
+BA_ "SystemSignalLongSymbol" SG_ 2566869537 FrontDoor_InsideEmergencyValveRo "FrontDoor_InsideEmergencyValveRotaryKnob";
+BA_ "GenSigMaxValue" SG_ 2566869537 FrontDoorSTS 1;
+BA_ "GenSigMaxValue" SG_ 2566869537 MiddleDoorSTS 1;
+BA_ "GenSigMaxValue" SG_ 2566869537 IP_RearBCMSTS_36 1;
+BA_ "GenSigMaxValue" SG_ 2566869537 BCM_FaultState 3;
+BA_ "GenSigMaxValue" SG_ 2566869537 BCM_FaultCode 255;
+BA_ "GenSigMaxValue" SG_ 2565873943 PositionLampSWStatus 1;
+BA_ "GenSigMaxValue" SG_ 2565873943 LowBeamLampSWStatus 1;
+BA_ "GenSigMaxValue" SG_ 2565873943 HighBeamLampSWStatus 1;
+BA_ "GenSigMaxValue" SG_ 2565873943 F_FogLampSWStatus 1;
+BA_ "GenSigMaxValue" SG_ 2565873943 R_FogLampSWStatus 1;
+BA_ "GenSigMaxValue" SG_ 2565873943 DangerAlarmSWStatus 1;
+BA_ "GenSigMaxValue" SG_ 2565873943 TurnSignalLampSWStatus 3;
+BA_ "GenSigMaxValue" SG_ 2565873943 DriverOverheadLightSWStatus 1;
+BA_ "GenSigMaxValue" SG_ 2565873943 TrunkLight_1SWStatus 1;
+BA_ "GenSigMaxValue" SG_ 2565873943 TrunkLight_2SWStatus 1;
+BA_ "GenSigMaxValue" SG_ 2565873943 SpraySWStatus 1;
+BA_ "GenSigMaxValue" SG_ 2565873943 WiperControlStatus 3;
+BA_ "GenSigMaxValue" SG_ 2565873943 DriverFANSWRequest 1;
+BA_ "GenSigMaxValue" SG_ 2565873943 OvertakingLampSWRequest 1;
+BA_ "GenSigMaxValue" SG_ 2565873943 HornSWStatus 1;
+BA_ "GenSigMaxValue" SG_ 2565873943 AdvertisingLampSWStatus 1;
+BA_ "GenSigMaxValue" SG_ 2565873943 ElectronicSignsSWStatus 1;
+BA_ "GenSigMaxValue" SG_ 2565873943 VentilatorSWStatus 3;
+BA_ "GenSigMaxValue" SG_ 2565873943 HandbrakeSW 1;
+BA_ "GenSigMaxValue" SG_ 2565873943 SafetyBeltSW 1;
+BA_ "GenSigMaxValue" SG_ 2565873943 SeatingPressureSW 1;
+BA_ "GenSigMaxValue" SG_ 2565873943 IGLockSTS 3;
+BA_ "GenSigMaxValue" SG_ 2565873943 F_DoorSWRequest 3;
+BA_ "GenSigMaxValue" SG_ 2565873943 M_DoorSWRequest 3;
+BA_ "GenSigMaxValue" SG_ 2565873943 OutsideF_DoorSWRequest 3;
+BA_ "GenSigMaxValue" SG_ 2364934569 BTMS_close_PDU_High_Relay_Req 1;
+BA_ "GenSigMaxValue" SG_ 2364934569 BTMS_High_Relay_Status 1;
+BA_ "GenSigMaxValue" SG_ 2364934569 TMS_Work_mode 15;
+BA_ "GenSigMaxValue" SG_ 2364934569 Inlet_Temp 250;
+BA_ "GenSigMaxValue" SG_ 2364934569 Outlet_Temp 250;
+BA_ "GenSigMaxValue" SG_ 2364934569 Compressor_Load_Ratio 100;
+BA_ "GenSigTimeoutValue" SG_ 2364934569 Compressor_Load_Ratio 255;
+BA_ "GenSigMaxValue" SG_ 2364934569 TMS_Fault_Codes 63;
+BA_ "GenSigMaxValue" SG_ 2364934569 Life 255;
+BA_ "GenSigMaxValue" SG_ 2566000371 PDU_High_Relay_Status 1;
+BA_ "GenSigMaxValue" SG_ 2566000371 B2T_RQ_SetMode_A 15;
+BA_ "GenSigMaxValue" SG_ 2566000371 B2T_SetTemp_A 250;
+BA_ "GenSigStartValue" SG_ 2566000371 B2T_SetTemp_A 40;
+BA_ "GenSigMaxValue" SG_ 2566000371 B2T_HTEMP 250;
+BA_ "GenSigStartValue" SG_ 2566000371 B2T_HTEMP 40;
+BA_ "GenSigMaxValue" SG_ 2566000371 B2T_LTEMP 250;
+BA_ "GenSigStartValue" SG_ 2566000371 B2T_LTEMP 40;
+BA_ "GenSigMaxValue" SG_ 2566000371 B2TM_BMS_ALIV_A 255;
+BA_ "GenSigMaxValue" SG_ 2564943859 B2V_SN_FrameNo 255;
+BA_ "GenSigMaxValue" SG_ 2564943859 B2V_SN_SysCodeLength 255;
+BA_ "GenSigMaxValue" SG_ 2564943859 B2V_SN_SysCode_B1_7_13_19 255;
+BA_ "GenSigMaxValue" SG_ 2564943859 B2V_SN_SysCode_B2_8_14_20 255;
+BA_ "GenSigMaxValue" SG_ 2564943859 B2V_SN_SysCode_B3_9_15_21 255;
+BA_ "GenSigMaxValue" SG_ 2564943859 B2V_SN_SysCode_B4_10_16_22 255;
+BA_ "GenSigMaxValue" SG_ 2564943859 B2V_SN_SysCode_B5_11_17_23 255;
+BA_ "GenSigMaxValue" SG_ 2564943859 B2V_SN_SysCode_B6_12_18_24 255;
+BA_ "GenSigMaxValue" SG_ 2565009395 B2V_BI1_RateCap 65535;
+BA_ "GenSigTimeoutValue" SG_ 2565009395 B2V_BI1_RateCap 65535;
+BA_ "GenSigMaxValue" SG_ 2565009395 B2V_BI1_RateHVolt 65535;
+BA_ "GenSigTimeoutValue" SG_ 2565009395 B2V_BI1_RateHVolt 65535;
+BA_ "GenSigMaxValue" SG_ 2565009395 B2V_BI1_RatePower 65535;
+BA_ "GenSigTimeoutValue" SG_ 2565009395 B2V_BI1_RatePower 65535;
+BA_ "GenSigMaxValue" SG_ 2565009395 B2V_BI1_BattType 15;
+BA_ "GenSigMaxValue" SG_ 2565009395 B2V_BI1_CoolType 3;
+BA_ "GenSigMaxValue" SG_ 2565009395 B2V_BI1_BattManufacture 15;
+BA_ "GenSigMaxValue" SG_ 2565009395 B2V_BI1_ProtocolEditionH 3;
+BA_ "GenSigMaxValue" SG_ 2565009395 B2V_BI1_ProtocolEditionL 15;
+BA_ "GenSigMaxValue" SG_ 2565074931 B2V_BI2_TotCSCNum 255;
+BA_ "GenSigTimeoutValue" SG_ 2565074931 B2V_BI2_TotCSCNum 255;
+BA_ "GenSigMaxValue" SG_ 2565074931 B2V_BI2_PackTotCellNum 65535;
+BA_ "GenSigTimeoutValue" SG_ 2565074931 B2V_BI2_PackTotCellNum 65535;
+BA_ "GenSigMaxValue" SG_ 2565074931 B2V_BI2_PackTotTempNum 255;
+BA_ "GenSigTimeoutValue" SG_ 2565074931 B2V_BI2_PackTotTempNum 255;
+BA_ "GenSigMaxValue" SG_ 2565074931 B2V_BI2_HVBranchNum 5;
+BA_ "GenSigTimeoutValue" SG_ 2565074931 B2V_BI2_HVBranchNum 255;
+BA_ "GenSigMaxValue" SG_ 2565074931 B2V_BI2_SingleHVBranchCellNum 5;
+BA_ "GenSigTimeoutValue" SG_ 2565074931 B2V_BI2_SingleHVBranchCellNum 255;
+BA_ "GenSigMaxValue" SG_ 2565074931 B2V_BI2_BattSysNum 5;
+BA_ "GenSigTimeoutValue" SG_ 2565074931 B2V_BI2_BattSysNum 255;
+BA_ "GenSigMaxValue" SG_ 2565074931 B2V_BI2_BattSysSeqNum 5;
+BA_ "GenSigTimeoutValue" SG_ 2565074931 B2V_BI2_BattSysSeqNum 255;
+BA_ "GenSigMaxValue" SG_ 2565140467 B2V_BI3_PackAvaiMaxVolt 65535;
+BA_ "GenSigTimeoutValue" SG_ 2565140467 B2V_BI3_PackAvaiMaxVolt 65535;
+BA_ "GenSigMaxValue" SG_ 2565140467 B2V_BI3_PackAvaiMinVolt 65535;
+BA_ "GenSigTimeoutValue" SG_ 2565140467 B2V_BI3_PackAvaiMinVolt 65535;
+BA_ "GenSigMaxValue" SG_ 2565140467 B2V_BI3_AvaiMaxSOC 255;
+BA_ "GenSigTimeoutValue" SG_ 2565140467 B2V_BI3_AvaiMaxSOC 255;
+BA_ "GenSigMaxValue" SG_ 2565140467 B2V_BI3_AvaiMinSOC 255;
+BA_ "GenSigTimeoutValue" SG_ 2565140467 B2V_BI3_AvaiMinSOC 255;
+BA_ "GenSigMaxValue" SG_ 2565140467 B2V_BI3_AvaiMaxTemp 255;
+BA_ "GenSigTimeoutValue" SG_ 2565140467 B2V_BI3_AvaiMaxTemp 255;
+BA_ "GenSigMaxValue" SG_ 2565140467 B2V_BI3_AvaiMinTemp 255;
+BA_ "GenSigTimeoutValue" SG_ 2565140467 B2V_BI3_AvaiMinTemp 255;
+BA_ "GenSigMaxValue" SG_ 2562846707 B2V_Ucell_0 65535;
+BA_ "GenSigTimeoutValue" SG_ 2562846707 B2V_Ucell_0 65535;
+BA_ "GenSigMaxValue" SG_ 2562846707 B2V_Ucell_16 65535;
+BA_ "GenSigTimeoutValue" SG_ 2562846707 B2V_Ucell_16 65535;
+BA_ "GenSigMaxValue" SG_ 2562846707 B2V_Ucell_32 65535;
+BA_ "GenSigTimeoutValue" SG_ 2562846707 B2V_Ucell_32 65535;
+BA_ "GenSigMaxValue" SG_ 2562846707 B2V_Ucell_48 65535;
+BA_ "GenSigTimeoutValue" SG_ 2562846707 B2V_Ucell_48 65535;
+BA_ "GenSigMaxValue" SG_ 2562912243 B2V_Temp_0 65535;
+BA_ "GenSigTimeoutValue" SG_ 2562912243 B2V_Temp_0 65535;
+BA_ "GenSigMaxValue" SG_ 2562912243 B2V_Temp_16 255;
+BA_ "GenSigTimeoutValue" SG_ 2562912243 B2V_Temp_16 255;
+BA_ "GenSigMaxValue" SG_ 2562912243 B2V_Temp_24 255;
+BA_ "GenSigTimeoutValue" SG_ 2562912243 B2V_Temp_24 255;
+BA_ "GenSigMaxValue" SG_ 2562912243 B2V_Temp_32 255;
+BA_ "GenSigTimeoutValue" SG_ 2562912243 B2V_Temp_32 255;
+BA_ "GenSigMaxValue" SG_ 2562912243 B2V_Temp_40 255;
+BA_ "GenSigTimeoutValue" SG_ 2562912243 B2V_Temp_40 255;
+BA_ "GenSigMaxValue" SG_ 2562912243 B2V_Temp_48 255;
+BA_ "GenSigTimeoutValue" SG_ 2562912243 B2V_Temp_48 255;
+BA_ "GenSigMaxValue" SG_ 2562912243 B2V_Temp_56 255;
+BA_ "GenSigTimeoutValue" SG_ 2562912243 B2V_Temp_56 255;
+BA_ "GenSigMaxValue" SG_ 2558652403 Reserved 3;
+BA_ "GenSigMaxValue" SG_ 2558652403 B2V_Fult1_DelTemp 3;
+BA_ "GenSigMaxValue" SG_ 2558652403 B2V_Fult1_OverTemp 3;
+BA_ "GenSigMaxValue" SG_ 2558652403 B2V_Fult1_PackOverHVolt 3;
+BA_ "GenSigMaxValue" SG_ 2558652403 B2V_Fult1_PackLowHVolt 3;
+BA_ "GenSigMaxValue" SG_ 2558652403 B2V_Fult1_LowSOC 3;
+BA_ "GenSigMaxValue" SG_ 2558652403 B2V_Fult1_OverUcell 3;
+BA_ "GenSigMaxValue" SG_ 2558652403 B2V_Fult1_LowUcell 3;
+BA_ "GenSigMaxValue" SG_ 2558652403 B2V_Fult1_LowInsRes 3;
+BA_ "GenSigMaxValue" SG_ 2558652403 B2V_Fult1_UcellUniformity 3;
+BA_ "GenSigMaxValue" SG_ 2558652403 B2V_Fult1_OverChg 3;
+BA_ "GenSigMaxValue" SG_ 2558652403 B2V_Fult1_OverSOC 3;
+BA_ "GenSigMaxValue" SG_ 2558652403 B2V_Fult1_SOCChangeFast 1;
+BA_ "GenSigMaxValue" SG_ 2558652403 B2V_Fult1_BatSysNotMatch 1;
+BA_ "GenSigMaxValue" SG_ 2558652403 B2V_Fult1_HVILFault 1;
+BA_ "GenSigMaxValue" SG_ 2558652403 B2V_Fult1_FaultNum_32960 31;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_FaultNum 255;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_CellOverDischrg 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_CellLowTemp 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_PackFireWarning 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_OverDischrgCurr 3;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_OverChrgCurrInTheDrive 3;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_CurrSensorErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_PowerSupplyErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_TMSErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_HeatungFilmErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_PackSelfProtect 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_MainLoopPrechrgErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_AuxLoopPrechrgErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_ChrgInsLowErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_ACANLost 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_InnerCommunicationErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_DCDCErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_BranchBreakErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_HeatRelayOpenErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_HeatRelayWeldErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_MainPosRelayOpenErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_MainPosRelayWeldErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_MainNegRelayOpenErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_MainNegRelayWeldErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_DCChrgPos1RelayOpenErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_DCChrgPos1RelayWeldErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_DCChrgNeg1RelayOpenErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_DCChrgNeg1RelayWeldErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_DCChrgPos2RelayOpenErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_DCChrgPos2RelayWeldErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_DCChrgNeg2RelayOpenErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_DCChrgNeg2RelayWeldErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_ACChrgPosRelayOpenErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_ACChrgPosRelayWeldErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_ACChrgNegRelayOpenErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_ACChrgNegRelayWeldErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_PantoChrgPosRelayOpenE 1;
+BA_ "SystemSignalLongSymbol" SG_ 2558717939 B2V_Fult2_PantoChrgPosRelayOpenE "B2V_Fult2_PantoChrgPosRelayOpenErr";
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_PantoChrgPosRelayWeldE 1;
+BA_ "SystemSignalLongSymbol" SG_ 2558717939 B2V_Fult2_PantoChrgPosRelayWeldE "B2V_Fult2_PantoChrgPosRelayWeldErr";
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_PantoChrgNegRelayOpenE 1;
+BA_ "SystemSignalLongSymbol" SG_ 2558717939 B2V_Fult2_PantoChrgNegRelayOpenE "B2V_Fult2_PantoChrgNegRelayOpenErr";
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_PantoChrgNegRelayWeldE 1;
+BA_ "SystemSignalLongSymbol" SG_ 2558717939 B2V_Fult2_PantoChrgNegRelayWeldE "B2V_Fult2_PantoChrgNegRelayWeldErr";
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_ChrgConnectErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_OverDischrgCurrWhenInC 1;
+BA_ "SystemSignalLongSymbol" SG_ 2558717939 B2V_Fult2_OverDischrgCurrWhenInC "B2V_Fult2_OverDischrgCurrWhenInChrg";
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_OverChrgCurrInTheChrg 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_ChrgNTCErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_ChrgNTCTempOver 3;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_ELockErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_FireDetectorErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_ContiDischrgCurrOverLo 3;
+BA_ "SystemSignalLongSymbol" SG_ 2558717939 B2V_Fult2_ContiDischrgCurrOverLo "B2V_Fult2_ContiDischrgCurrOverLoad";
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_SOCDifferErr 1;
+BA_ "GenSigMaxValue" SG_ 2558717939 B2V_Fult2_ContiChrgCurrOverLoad 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_0 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_MainNegRelaySt 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_4 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_DCChrgPos1RelaySt 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_DCChrgNeg1RelaySt 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_DCChrgPos2RelaySt 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_DCChrgNeg2RelaySt 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_HeatPosRelaySt 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_HeatNegRelaySt 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_18 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_20 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_22 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_24 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_26 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_28 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_30 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_BMS_HVStatus 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_BMS_BalanceStatus 1;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_DCChrgConnectSt 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_37 1;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_38 1;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_ChrgMode 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_ChrgStatus 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_HeatingStatus 1;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_CoolingStatus 3;
+BA_ "GenSigMaxValue" SG_ 2558783475 B2V_ST1_RechrgCycels 300000;
+BA_ "GenSigMaxValue" SG_ 2558849011 B2V_ST2_SOC 250;
+BA_ "GenSigTimeoutValue" SG_ 2558849011 B2V_ST2_SOC 255;
+BA_ "GenSigMaxValue" SG_ 2558849011 B2V_ST2_SOH 250;
+BA_ "GenSigTimeoutValue" SG_ 2558849011 B2V_ST2_SOH 255;
+BA_ "GenSigMaxValue" SG_ 2558849011 B2V_ST2_PackCurrent 20000;
+BA_ "GenSigTimeoutValue" SG_ 2558849011 B2V_ST2_PackCurrent 65535;
+BA_ "GenSigMaxValue" SG_ 2558849011 B2V_ST2_PackInsideVolt 10000;
+BA_ "GenSigTimeoutValue" SG_ 2558849011 B2V_ST2_PackInsideVolt 65535;
+BA_ "GenSigMaxValue" SG_ 2558849011 B2V_ST2_FaultCode 255;
+BA_ "GenSigTimeoutValue" SG_ 2558849011 B2V_ST2_FaultCode 255;
+BA_ "GenSigMaxValue" SG_ 2558849011 B2V_ST2_FaultLevel 3;
+BA_ "GenSigMaxValue" SG_ 2558849011 B2V_ST2_RqHVPoerOff 3;
+BA_ "GenSigMaxValue" SG_ 2558849011 B2V_ST2_Life 15;
+BA_ "GenSigTimeoutValue" SG_ 2558849011 B2V_ST2_Life 15;
+BA_ "GenSigMaxValue" SG_ 2558914547 B2V_ST3_PosInsRes 60000;
+BA_ "GenSigTimeoutValue" SG_ 2558914547 B2V_ST3_PosInsRes 65535;
+BA_ "GenSigMaxValue" SG_ 2558914547 B2V_ST3_NegInsRes 60000;
+BA_ "GenSigTimeoutValue" SG_ 2558914547 B2V_ST3_NegInsRes 65535;
+BA_ "GenSigMaxValue" SG_ 2558914547 B2V_ST3_InsDetectorSt 1;
+BA_ "GenSigMaxValue" SG_ 2558980083 B2V_ST4_Max_Temp 255;
+BA_ "GenSigTimeoutValue" SG_ 2558980083 B2V_ST4_Max_Temp 255;
+BA_ "GenSigMaxValue" SG_ 2558980083 B2V_ST4_Min_Temp 255;
+BA_ "GenSigTimeoutValue" SG_ 2558980083 B2V_ST4_Min_Temp 255;
+BA_ "GenSigMaxValue" SG_ 2558980083 B2V_ST4_Avg_Temp 255;
+BA_ "GenSigTimeoutValue" SG_ 2558980083 B2V_ST4_Avg_Temp 255;
+BA_ "GenSigStartValue" SG_ 2558980083 B2V_ST4_MaxTemp_CSCNo 1;
+BA_ "GenSigMaxValue" SG_ 2558980083 B2V_ST4_MaxTemp_CSCNo 255;
+BA_ "GenSigMinValue" SG_ 2558980083 B2V_ST4_MaxTemp_CSCNo 1;
+BA_ "GenSigStartValue" SG_ 2558980083 B2V_ST4_MaxTemp_Position 1;
+BA_ "GenSigMaxValue" SG_ 2558980083 B2V_ST4_MaxTemp_Position 255;
+BA_ "GenSigMinValue" SG_ 2558980083 B2V_ST4_MaxTemp_Position 1;
+BA_ "GenSigStartValue" SG_ 2558980083 B2V_ST4_MinTemp_CSCNo 1;
+BA_ "GenSigMaxValue" SG_ 2558980083 B2V_ST4_MinTemp_CSCNo 255;
+BA_ "GenSigMinValue" SG_ 2558980083 B2V_ST4_MinTemp_CSCNo 1;
+BA_ "GenSigStartValue" SG_ 2558980083 B2V_ST4_MinTemp_Position 1;
+BA_ "GenSigMaxValue" SG_ 2558980083 B2V_ST4_MinTemp_Position 255;
+BA_ "GenSigMinValue" SG_ 2558980083 B2V_ST4_MinTemp_Position 1;
+BA_ "GenSigMaxValue" SG_ 2559045619 B2V_ST5_Max_Ucell 65535;
+BA_ "GenSigTimeoutValue" SG_ 2559045619 B2V_ST5_Max_Ucell 65535;
+BA_ "GenSigMaxValue" SG_ 2559045619 B2V_ST5_Min_Ucell 65535;
+BA_ "GenSigTimeoutValue" SG_ 2559045619 B2V_ST5_Min_Ucell 65535;
+BA_ "GenSigMaxValue" SG_ 2559045619 B2V_ST5_Avg_Ucell 65535;
+BA_ "GenSigTimeoutValue" SG_ 2559045619 B2V_ST5_Avg_Ucell 65535;
+BA_ "GenSigMaxValue" SG_ 2559111155 B2V_ST6_MaxUcell_CSCNo 255;
+BA_ "GenSigTimeoutValue" SG_ 2559111155 B2V_ST6_MaxUcell_CSCNo 255;
+BA_ "GenSigMaxValue" SG_ 2559111155 B2V_ST6_MaxUcell_Position 65535;
+BA_ "GenSigMaxValue" SG_ 2559111155 B2V_ST6_MinUcell_CSCNo 255;
+BA_ "GenSigTimeoutValue" SG_ 2559111155 B2V_ST6_MinUcell_CSCNo 255;
+BA_ "GenSigMaxValue" SG_ 2559111155 B2V_ST6_MinUcell_Position 65535;
+BA_ "GenSigMaxValue" SG_ 2559176691 B2V_ST7_Gun1DCPosTemp 255;
+BA_ "GenSigTimeoutValue" SG_ 2559176691 B2V_ST7_Gun1DCPosTemp 255;
+BA_ "GenSigMaxValue" SG_ 2559176691 B2V_ST7_Gun1DCNegTemp 255;
+BA_ "GenSigTimeoutValue" SG_ 2559176691 B2V_ST7_Gun1DCNegTemp 255;
+BA_ "GenSigMaxValue" SG_ 2559176691 B2V_ST7_Gun2DCPosTemp 255;
+BA_ "GenSigTimeoutValue" SG_ 2559176691 B2V_ST7_Gun2DCPosTemp 255;
+BA_ "GenSigMaxValue" SG_ 2559176691 B2V_ST7_Gun2DCNegTemp 255;
+BA_ "GenSigTimeoutValue" SG_ 2559176691 B2V_ST7_Gun2DCNegTemp 255;
+BA_ "GenSigMaxValue" SG_ 2559176691 B2V_ST7_32 255;
+BA_ "GenSigTimeoutValue" SG_ 2559176691 B2V_ST7_32 255;
+BA_ "GenSigMaxValue" SG_ 2559176691 B2V_ST7_40 255;
+BA_ "GenSigTimeoutValue" SG_ 2559176691 B2V_ST7_40 255;
+BA_ "GenSigMaxValue" SG_ 2562977779 B2V_TotChgEnergy 20000000;
+BA_ "GenSigMaxValue" SG_ 2562977779 B2V_TotDischgEnergy 20000000;
+BA_ "GenSigMaxValue" SG_ 2562977779 B2V_SingleChgEnergy 65535;
+BA_ "GenSigMaxValue" SG_ 2563043315 B2V_AvailInpulseDischrgCurr 65535;
+BA_ "GenSigMaxValue" SG_ 2563043315 B2V_AvailInpulseChrgCurr 65535;
+BA_ "GenSigMaxValue" SG_ 2563043315 B2V_AvailFollowChrgCurr 65535;
+VAL_ 3221225472 CoolingPumpEnable 0 "无效" 1 "诊断使能" ;
+VAL_ 3221225472 CoolingFans1Enable 0 "无效" 1 "诊断使能" ;
+VAL_ 3221225472 CoolingFans2Enable 0 "无效" 1 "诊断使能" ;
+VAL_ 3221225472 BatCoolingPumpEnable 0 "无效" 1 "诊断使能" ;
+VAL_ 2566861296 MCU_Enable 0 "Disable" 1 "Enable" ;
+VAL_ 2566861296 Discharge 0 "Disable" 1 "Enable" ;
+VAL_ 2566861296 ControlMode 0 "不控制" 1 "转速控制" 2 "转矩控制" 3 "保留" ;
+VAL_ 2566861296 GearSTS 0 "N档" 1 "D档" 2 "R档" ;
+VAL_ 2566861296 HandBrakeSTS 0 "手刹未拉" 1 "手刹拉起" ;
+VAL_ 2566861296 BrakePedalSTS 0 "无脚刹" 1 "有脚刹" ;
+VAL_ 2566865392 MCUFailLevel 0 "无故障" 2 "告警故障（限功率）" 3 "严重故障（电机关断）" 4 "很严重故障（停车）" ;
+VAL_ 2566865392 WorkMode 0 "Ready（上电完成MCU已开管不控制）" 1 "Enable（上电完成MCU未开管）" 2 "PowerUp（低压上电）" 3 "错误（严重故障时发送模式）" 4 "防溜坡控制状态" 5 "转速模式扭矩受限" 6 "扭矩模式转速受限" 7 "快速下电中" 8 "扭矩控制" 9 "转速控制" ;
+VAL_ 2566881776 SeverityLevel 0 "无故障" 1 "告警" 5 "故障软关断" 6 "严重故障" ;
+VAL_ 2633880048 ProtocolType 1 "1A协议" 2 "1B协议" 3 "1C协议" 4 "2A协议" ;
+VAL_ 2633880048 ManufacturerInformation 1 "电驱动" 2 "精进" ;
+VAL_ 2364933025 LDCACWorkingSTS 0 "停机" 1 "运行" 2 "故障" 3 "未定义" ;
+VAL_ 2364933025 LDCACFaultCode 1 "控制器过温故障" 2 "电机过温故障" 3 "过流故障" 4 "电机过载故障" 5 "母线欠压故障" 6 "母线过压故障" 7 "EEPROM故障" 8 "电机未初始化" 9 "CAN失联" ;
+VAL_ 2566853367 DCDCWorkingSTS 0 "停机" 1 "工作" 2 "故障" 3 "保留" ;
+VAL_ 2566853367 DCDCFaultLevel 0 "无故障" 1 "一级故障报警" 2 "二级故障限功" 3 "三级故障停机" ;
+VAL_ 2566853367 DCDCInputUnderVol 0 "正常" 1 "故障" ;
+VAL_ 2566853367 DCDCInputOverVol 0 "正常" 1 "故障" ;
+VAL_ 2566853367 DCDCOutputOverVol 0 "正常" 1 "故障" ;
+VAL_ 2566853367 DCDCCurLimitProtection 0 "正常" 1 "故障" ;
+VAL_ 2566853367 DCDCOutputOverCur 0 "正常" 1 "故障" ;
+VAL_ 2566853367 DCDCShortFault 0 "正常" 1 "故障" ;
+VAL_ 2566853367 DCDCOverTemp 0 "正常" 1 "故障" ;
+VAL_ 2566853367 DCDCCANCommunicationAbnormal 0 "正常" 1 "故障" ;
+VAL_ 2550241416 OP_DCACWorkingSTS 0 "停机" 1 "工作" 2 "故障" 3 "保留" ;
+VAL_ 2550241416 OP_DCACFaultLevel 0 "无故障" 1 "一级故障报警" 2 "二级故障限功" 3 "三级故障停机" ;
+VAL_ 2550241416 OP_DCACInputUnderVol 0 "正常" 1 "故障" ;
+VAL_ 2550241416 OP_DCACInputOverVol 0 "正常" 1 "故障" ;
+VAL_ 2550241416 OP_DCACPowerFailure 0 "正常" 1 "故障" ;
+VAL_ 2550241416 OP_DCACCANCommunicationAbnormal 0 "正常" 1 "故障" ;
+VAL_ 2550241416 OP_DCACOverTemp 0 "正常" 1 "故障" ;
+VAL_ 2550241416 OP_DCACShortFault 0 "正常" 1 "故障" ;
+VAL_ 2550241416 OP_DCACOverload 0 "正常" 1 "故障" ;
+VAL_ 2550241416 OP_DCACPhaseLoss 0 "正常" 1 "故障" ;
+VAL_ 2550507676 AP_DCACWorkingSTS 0 "停机" 1 "工作" 2 "故障" 3 "保留" ;
+VAL_ 2550507676 AP_DCACFaultLevel 0 "无故障" 1 "一级故障报警" 2 "二级故障限功" 3 "三级故障停机" ;
+VAL_ 2550507676 AP_DCACInputUnderVol 0 "正常" 1 "故障" ;
+VAL_ 2550507676 AP_DCACInputOverVol 0 "正常" 1 "故障" ;
+VAL_ 2550507676 AP_DCACPowerFailure 0 "正常" 1 "故障" ;
+VAL_ 2550507676 AP_DCACCANCommunicationAbnormal 0 "正常" 1 "故障" ;
+VAL_ 2550507676 AP_DCACOverTemp 0 "正常" 1 "故障" ;
+VAL_ 2550507676 AP_DCACShortFault 0 "正常" 1 "故障" ;
+VAL_ 2550507676 AP_DCACOverload 0 "正常" 1 "故障" ;
+VAL_ 2550507676 AP_DCACPhaseLoss 0 "正常" 1 "故障" ;
+VAL_ 2566906336 PDUSelfCheckSTS 0 "自检中" 1 "正常" 2 "故障" 3 "保留" ;
+VAL_ 2566906336 UPholdPosRelaySTS 0 "断开" 1 "连接" 2 "保留" 3 "保留" ;
+VAL_ 2566906336 UPholdPrechargeRelaySTS 0 "断开" 1 "连接" 2 "保留" 3 "保留" ;
+VAL_ 2566906336 MainPosRelaySTS 0 "断开" 1 "吸合" 2 "粘连" 3 "保留" ;
+VAL_ 2566906336 PrechargeRelaySTS 0 "断开" 1 "吸合" 2 "粘连" 3 "保留" ;
+VAL_ 2566906336 VicePosRelaySTS 0 "断开" 1 "吸合" 2 "粘连" 3 "保留" ;
+VAL_ 2566906336 VicePrechargeRelaySTS 0 "断开" 1 "吸合" 2 "粘连" 3 "保留" ;
+VAL_ 2566906336 ACRelaySTS 0 "断开" 1 "吸合" 2 "粘连" 3 "保留" ;
+VAL_ 2566906336 PTCRelaySTS 0 "断开" 1 "吸合" 2 "粘连" 3 "保留" ;
+VAL_ 2566906336 EleDefrostingPosRelaySTS 0 "断开" 1 "吸合" 2 "粘连" 3 "保留" ;
+VAL_ 2566906336 EleDefrostingNegRelaySTS 0 "断开" 1 "吸合" 2 "粘连" 3 "保留" ;
+VAL_ 2566906351 DCDCControlCommand 0 "工作" 1 "停机" 2 "保留" 3 "保留" ;
+VAL_ 2566906351 OP_DCACControlCommand 0 "工作" 1 "停机" 2 "保留" 3 "保留" ;
+VAL_ 2566906351 AP_DCACControlCommand 0 "工作" 1 "停机" 2 "保留" 3 "保留" ;
+VAL_ 2566906095 MainPosRelayControl 0 "断开" 1 "吸合" 2 "保留" 3 "保留" ;
+VAL_ 2566906095 PrechargeRelayControl 0 "断开" 1 "吸合" 2 "保留" 3 "保留" ;
+VAL_ 2566906095 VicePosRelayControl 0 "断开" 1 "吸合" 2 "保留" 3 "保留" ;
+VAL_ 2566906095 VicePrechargeRelayControl 0 "断开" 1 "吸合" 2 "保留" 3 "保留" ;
+VAL_ 2566906095 ACRelayControl 0 "断开" 1 "吸合" 2 "保留" 3 "保留" ;
+VAL_ 2566906095 PTCRelayContorl 0 "断开" 1 "吸合" 2 "保留" 3 "保留" ;
+VAL_ 2566906095 ElectricDefrostingRelayContorl 0 "断开" 1 "吸合" 2 "保留" 3 "保留" ;
+VAL_ 2566906095 UPholdPosRelaySTS 0 "断开" 1 "连接" 2 "保留" 3 "保留" ;
+VAL_ 2566906095 UPholdPrechargeRelaySTS 0 "断开" 1 "连接" 2 "保留" 3 "保留" ;
+VAL_ 2565932527 LDCACEnable 0 "停机" 1 "启动" 2 "预留" 3 "测试" ;
+VAL_ 2565819119 VehicleState_Tbox 1 "车辆启动" 2 "熄火状态" 3 "其他" 254 "异常" 255 "无效" ;
+VAL_ 2565819119 VehicleMode_Tbox 1 "纯电" 2 "混动" 3 "燃油" 254 "异常" 255 "无效" ;
+VAL_ 2565819119 GearState_Tbox 0 "N档" 1 "1档" 2 "2档" 3 "3档" 4 "4档" 5 "5...档" 13 "R档" 14 "D档" 15 "P档" ;
+VAL_ 2565819119 BrakingForceState_Tbox 0 "无制动力" 1 "有制动力" ;
+VAL_ 2565819119 DrivingForceState_Tbox 0 "无驱动力" 1 "有驱动力" ;
+VAL_ 2565819119 BrakePedalPosition_Tbox 0 "制动开关无效" 101 "制动开关有效" 254 "异常" 255 "无效" ;
+VAL_ 2565819119 AcceleratorPedalPosition_Tbox 254 "异常" 255 "无效" ;
+VAL_ 2565823215 VehicleFaultLevel_Tbox 0 "无故障" 1 "一级故障" 2 "二级故障" 3 "三级故障" 254 "异常" 255 "无效" ;
+VAL_ 2565823215 BrakeAlarm_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2565823215 InverterTempAlarm_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2565823215 MotorTempAlarm_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2565823215 DCDCTempAlarm_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2565823215 DCDCStateAlarm_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2565823215 TempUnbalanceAlarm_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2565823215 BatteryOverTempAlarm_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2565823215 OverVoltageAlarm_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2565823215 UnderVoltageAlarm_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2565823215 SOCLowAlarm_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2565823215 CellOverVoltageAlarm_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2565823215 CellUnderVoltageAlarm_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2565823215 SOCHighAlarm_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2565823215 SOCJumpAlarm_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2565823215 EnergyStorageMismatch_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2565823215 CellUnbalanceAlarm_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2565823215 InsulationAlarm_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2565823215 HVILAlarm_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2565823215 CellOverChargeAlarm_Tbox 0 "正常" 1 "报警" ;
+VAL_ 2550330351 V2B_CMD_HV_OnOff 0 "保留" 1 "高压上电" 2 "高压下电" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_10 0 "保留" 1 "高压上电" 2 "高压下电" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_12 0 "保留" 1 "高压上电" 2 "高压下电" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_14 0 "保留" 1 "高压上电" 2 "高压下电" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_MainPosRelayST 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_MainPosRelayFlt 0 "正常" 1 "黏连" 2 "开路故障" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_28 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_30 0 "正常" 1 "黏连" 2 "开路故障" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_32 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_34 0 "正常" 1 "黏连" 2 "开路故障" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_36 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_38 0 "正常" 1 "黏连" 2 "开路故障" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_40 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_42 0 "正常" 1 "黏连" 2 "开路故障" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_Aux1RelayST 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_Aux1RelayFlt 0 "正常" 1 "黏连" 2 "开路故障" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_Aux2RelayST 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_Aux2RelayFlt 0 "正常" 1 "黏连" 2 "开路故障" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_Aux3RelayST 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_Aux3RelayFlt 0 "正常" 1 "黏连" 2 "开路故障" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_Aux4RelayST 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2550330351 V2B_CMD_Aux4RelayFlt 0 "正常" 1 "黏连" 2 "开路故障" 3 "无效" ;
+VAL_ 2566869537 LF_BrakeShoeAlarm 0 "正常" 1 "报警" ;
+VAL_ 2566869537 RF_BrakeShoeAlarm 0 "正常" 1 "报警" ;
+VAL_ 2566869537 LR_BrakeShoeAlarm 0 "正常" 1 "报警" ;
+VAL_ 2566869537 RR_BrakeShoeAlarm 0 "正常" 1 "报警" ;
+VAL_ 2566869537 MotorCoolingLiquidLow 0 "正常" 1 "报警" ;
+VAL_ 2566869537 IP_RearBCMSTS_9 0 "正常" 1 "报警" ;
+VAL_ 2566869537 IP_RearBCMSTS_12 0 "关闭" 1 "开启" ;
+VAL_ 2566869537 BrakeLampSTS 0 "关闭" 1 "开启" ;
+VAL_ 2566869537 MiddleDoor_OutsideEmergencyValve 0 "关闭" 1 "开启" ;
+VAL_ 2566869537 MiddleDoor_OutsideEmergency_0000 0 "关闭" 1 "开启" ;
+VAL_ 2566869537 FrontDoor_OutsideEmergencyValveD 0 "关闭" 1 "开启" ;
+VAL_ 2566869537 FrontDoor_OutsideEmergencyValveR 0 "关闭" 1 "开启" ;
+VAL_ 2566869537 MiddleDoor_InsideEmergencyValveD 0 "关闭" 1 "开启" ;
+VAL_ 2566869537 MiddleDoor_InsideEmergencyValveR 0 "关闭" 1 "开启" ;
+VAL_ 2566869537 FrontDoor_InsideEmergencyValveDe 0 "关闭" 1 "开启" ;
+VAL_ 2566869537 FrontDoor_InsideEmergencyValveRo 0 "关闭" 1 "开启" ;
+VAL_ 2566869537 FrontDoorSTS 0 "关闭" 1 "开启" ;
+VAL_ 2566869537 MiddleDoorSTS 0 "关闭" 1 "开启" ;
+VAL_ 2566869537 IP_RearBCMSTS_36 0 "无效" 1 "下车提示" ;
+VAL_ 2566869537 BCM_FaultState 0 "NoFault" 1 "Level1" 2 "Level2" 3 "Level3" ;
+VAL_ 2565873943 Defrost_SWStatus 1 "打开" 0 "关闭" ;
+VAL_ 2565873943 Height_UpdownSWStatus 3 "无效" 2 "下降" 1 "上升" 0 "关闭" ;
+VAL_ 2565873943 Height_Selct_SWStatus 3 "无效" 2 "正常高度2" 1 "正常高度1" 0 "关闭" ;
+VAL_ 2565873943 KneelingSWStatus 1 "打开" 0 "关闭" ;
+VAL_ 2565873943 PositionLampSWStatus 0 "关闭" 1 "打开" ;
+VAL_ 2565873943 LowBeamLampSWStatus 0 "关闭" 1 "打开" ;
+VAL_ 2565873943 HighBeamLampSWStatus 0 "关闭" 1 "打开" ;
+VAL_ 2565873943 F_FogLampSWStatus 0 "关闭" 1 "打开" ;
+VAL_ 2565873943 R_FogLampSWStatus 0 "关闭" 1 "打开" ;
+VAL_ 2565873943 DangerAlarmSWStatus 0 "关闭" 1 "打开" ;
+VAL_ 2565873943 TurnSignalLampSWStatus 0 "关闭" 1 "左转打开" 2 "右转打开" 3 "无效" ;
+VAL_ 2565873943 DriverOverheadLightSWStatus 0 "关闭" 1 "打开" ;
+VAL_ 2565873943 TrunkLight_1SWStatus 0 "关闭" 1 "打开" ;
+VAL_ 2565873943 TrunkLight_2SWStatus 0 "关闭" 1 "打开" ;
+VAL_ 2565873943 SpraySWStatus 0 "关闭" 1 "打开" ;
+VAL_ 2565873943 WiperControlStatus 0 "关闭" 1 "雨刮低速请求" 2 "雨刮高速请求" 3 "雨刮间歇请求" ;
+VAL_ 2565873943 DriverFANSWRequest 0 "关闭" 1 "打开" ;
+VAL_ 2565873943 OvertakingLampSWRequest 0 "关闭" 1 "打开" ;
+VAL_ 2565873943 HornSWStatus 0 "关闭" 1 "打开" ;
+VAL_ 2565873943 AdvertisingLampSWStatus 0 "关闭" 1 "打开" ;
+VAL_ 2565873943 ElectronicSignsSWStatus 0 "关闭" 1 "打开" ;
+VAL_ 2565873943 VentilatorSWStatus 0 "关闭" 1 "进气" 2 "排气" 3 "无效" ;
+VAL_ 2565873943 HandbrakeSW 0 "手刹未拉" 1 "手刹拉起" ;
+VAL_ 2565873943 SafetyBeltSW 0 "安全带未系" 1 "安全带连接" ;
+VAL_ 2565873943 SeatingPressureSW 0 "离座信号" 1 "压力信号" ;
+VAL_ 2565873943 IGLockSTS 0 "IG_Off" 1 "IG_Acc" 2 "IG_On" 3 "IG_Start" ;
+VAL_ 2565873943 F_DoorSWRequest 0 "无效" 1 "门开请求" 2 "门关请求" 3 "无效" ;
+VAL_ 2565873943 M_DoorSWRequest 0 "无效" 1 "门开请求" 2 "门关请求" 3 "无效" ;
+VAL_ 2565873943 OutsideF_DoorSWRequest 0 "无效" 1 "门开请求" 2 "门关请求" 3 "无效" ;
+VAL_ 2364934569 BTMS_close_PDU_High_Relay_Req 0 "闭合" 1 "断开" ;
+VAL_ 2364934569 BTMS_High_Relay_Status 0 "闭合" 1 "断开" ;
+VAL_ 2364934569 TMS_Work_mode 0 "停机模式" 1 "制冷模式" 2 "制热模式" 3 "自循环模式" ;
+VAL_ 2566000371 PDU_High_Relay_Status 0 "闭合" 1 "断开" ;
+VAL_ 2566000371 B2T_RQ_SetMode_A 0 "停机模式" 1 "制冷模式" 2 "制热模式" 3 "自循环模式" ;
+VAL_ 2564943859 B2V_SN_FrameNo 1 "第1帧" 2 "第2帧" 3 "第3帧" 4 "第4帧" ;
+VAL_ 2565009395 B2V_BI1_BattType 1 "铅酸电池" 2 "镍氢电池NI-MH" 3 "磷酸铁锂电池LEP" 4 "锰酸锂电池" 5 "钴酸锂电池" 6 "三元材料电池NCM" 7 "聚合物锂离子电池_" 8 "钛酸锂电池" 9 "超级电容" 14 "燃料电池" 15 "其他车载储能装置" ;
+VAL_ 2565009395 B2V_BI1_CoolType 0 "其他冷却方式" 1 "自然冷却" 2 "风冷" 3 "水冷" ;
+VAL_ 2565009395 B2V_BI1_BattManufacture 1 "CATL" 2 "Li_Shen" 3 "MGL" 4 "SAMSUN" 5 "LG" 6 "GUOXUAN_HIGH_TECH" 7 "SUNWODA" 8 "其他" ;
+VAL_ 2558652403 B2V_Fult1_DelTemp 0 "正常" 1 "一级故障" 2 "二级故障" 3 "三级故障" ;
+VAL_ 2558652403 B2V_Fult1_OverTemp 0 "正常" 1 "一级故障" 2 "二级故障" 3 "三级故障" ;
+VAL_ 2558652403 B2V_Fult1_PackOverHVolt 0 "正常" 1 "一级故障" 2 "二级故障" 3 "三级故障" ;
+VAL_ 2558652403 B2V_Fult1_PackLowHVolt 0 "正常" 1 "一级故障" 2 "二级故障" 3 "三级故障" ;
+VAL_ 2558652403 B2V_Fult1_LowSOC 0 "正常" 1 "一级故障" 2 "二级故障" 3 "三级故障" ;
+VAL_ 2558652403 B2V_Fult1_OverUcell 0 "正常" 1 "一级故障" 2 "二级故障" 3 "三级故障" ;
+VAL_ 2558652403 B2V_Fult1_LowUcell 0 "正常" 1 "一级故障" 2 "二级故障" 3 "三级故障" ;
+VAL_ 2558652403 B2V_Fult1_LowInsRes 0 "正常" 1 "一级故障" 2 "二级故障" 3 "三级故障" ;
+VAL_ 2558652403 B2V_Fult1_UcellUniformity 0 "正常" 1 "一级故障" 2 "二级故障" 3 "三级故障" ;
+VAL_ 2558652403 B2V_Fult1_OverChg 0 "正常" 1 "一级故障" 2 "二级故障" 3 "三级故障" ;
+VAL_ 2558652403 B2V_Fult1_OverSOC 0 "正常" 1 "一级故障" 2 "二级故障" 3 "三级故障" ;
+VAL_ 2558652403 B2V_Fult1_SOCChangeFast 0 "正常" 1 "故障" ;
+VAL_ 2558652403 B2V_Fult1_BatSysNotMatch 0 "正常" 1 "故障" ;
+VAL_ 2558652403 B2V_Fult1_HVILFault 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_CellOverDischrg 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_CellLowTemp 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_PackFireWarning 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_OverDischrgCurr 0 "正常" 1 "一级故障" 2 "二级故障" 3 "三级故障" ;
+VAL_ 2558717939 B2V_Fult2_OverChrgCurrInTheDrive 0 "正常" 1 "一级故障" 2 "二级故障" 3 "三级故障" ;
+VAL_ 2558717939 B2V_Fult2_CurrSensorErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_PowerSupplyErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_TMSErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_HeatungFilmErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_PackSelfProtect 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_MainLoopPrechrgErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_AuxLoopPrechrgErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_ChrgInsLowErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_ACANLost 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_InnerCommunicationErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_DCDCErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_BranchBreakErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_HeatRelayOpenErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_HeatRelayWeldErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_MainPosRelayOpenErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_MainPosRelayWeldErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_MainNegRelayOpenErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_MainNegRelayWeldErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_DCChrgPos1RelayOpenErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_DCChrgPos1RelayWeldErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_DCChrgNeg1RelayOpenErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_DCChrgNeg1RelayWeldErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_DCChrgPos2RelayOpenErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_DCChrgPos2RelayWeldErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_DCChrgNeg2RelayOpenErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_DCChrgNeg2RelayWeldErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_ACChrgPosRelayOpenErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_ACChrgPosRelayWeldErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_ACChrgNegRelayOpenErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_ACChrgNegRelayWeldErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_PantoChrgPosRelayOpenE 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_PantoChrgPosRelayWeldE 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_PantoChrgNegRelayOpenE 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_PantoChrgNegRelayWeldE 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_ChrgConnectErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_OverDischrgCurrWhenInC 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_OverChrgCurrInTheChrg 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_ChrgNTCErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_ChrgNTCTempOver 0 "正常" 1 "一级故障" 2 "二级故障" 3 "三级故障" ;
+VAL_ 2558717939 B2V_Fult2_ELockErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_FireDetectorErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_ContiDischrgCurrOverLo 0 "正常" 1 "一级故障" 2 "二级故障" 3 "三级故障" ;
+VAL_ 2558717939 B2V_Fult2_SOCDifferErr 0 "正常" 1 "故障" ;
+VAL_ 2558717939 B2V_Fult2_ContiChrgCurrOverLoad 0 "正常" 1 "一级故障" 2 "二级故障" 3 "三级故障" ;
+VAL_ 2558783475 B2V_ST1_0 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2558783475 B2V_ST1_MainNegRelaySt 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2558783475 B2V_ST1_4 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2558783475 B2V_ST1_DCChrgPos1RelaySt 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2558783475 B2V_ST1_DCChrgNeg1RelaySt 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2558783475 B2V_ST1_DCChrgPos2RelaySt 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2558783475 B2V_ST1_DCChrgNeg2RelaySt 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2558783475 B2V_ST1_HeatPosRelaySt 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2558783475 B2V_ST1_HeatNegRelaySt 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2558783475 B2V_ST1_18 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2558783475 B2V_ST1_20 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2558783475 B2V_ST1_22 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2558783475 B2V_ST1_24 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2558783475 B2V_ST1_26 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2558783475 B2V_ST1_28 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2558783475 B2V_ST1_30 0 "保留" 1 "断开" 2 "吸合" 3 "无效" ;
+VAL_ 2558783475 B2V_ST1_BMS_HVStatus 0 "高压上电状态" 1 "预充或自检状态" 2 "高压下电状态" 3 "高压上电异常" ;
+VAL_ 2558783475 B2V_ST1_BMS_BalanceStatus 0 "不均衡" 1 "均衡" ;
+VAL_ 2558783475 B2V_ST1_DCChrgConnectSt 0 "未连接" 1 "单枪连接" 2 "双枪连接" 3 "无效" ;
+VAL_ 2558783475 B2V_ST1_37 0 "未连接" 1 "连接" ;
+VAL_ 2558783475 B2V_ST1_38 0 "未连接" 1 "连接" ;
+VAL_ 2558783475 B2V_ST1_ChrgMode 0 "未充电" 1 "直流充电" 2 "交流充电" 3 "其他模式" ;
+VAL_ 2558783475 B2V_ST1_ChrgStatus 0 "未充电" 1 "正在充电" 2 "充电完成" 3 "充电故障" ;
+VAL_ 2558783475 B2V_ST1_HeatingStatus 0 "未加热" 1 "加热状态" ;
+VAL_ 2558783475 B2V_ST1_CoolingStatus 0 "未冷却" 1 "冷却状态" ;
+VAL_ 2558849011 B2V_ST2_FaultLevel 0 "正常" 1 "一级故障" 2 "二级故障" 3 "三级故障" ;
+VAL_ 2558849011 B2V_ST2_RqHVPoerOff 0 "信号无效" 1 "请求下电" 2 "无请求" 3 "信号无效" ;
+VAL_ 2558914547 B2V_ST3_InsDetectorSt 0 "停止绝缘检测" 1 "激活绝缘检测_" ;
+

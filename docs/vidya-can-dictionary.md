@@ -16,6 +16,12 @@ units decode as GB18030. The runtime contains only the selected factual mappings
 uses the Python standard library, and returns source filename, line, symbol,
 message and hash with each reading.
 
+With operator authorization on 30 September 2026, a byte-preserved copy is
+archived at [`dbc\vidya\wanghu-v1.0\Vidya_Bus_DBC.dbc`](../dbc/vidya/wanghu-v1.0/Vidya_Bus_DBC.dbc).
+The [source archive notes](../dbc/README.md) record provenance, encoding,
+hash verification and the distinction between archived source and runtime
+mappings. This archival step does not change the deployed decoder.
+
 | Exact CAN ID | DBC message / lines | Implemented measurements |
 |---|---|---|
 | `18FF41F0` | `MCU_STS1`, 57-59 | Motor speed, torque, controller bus current |
