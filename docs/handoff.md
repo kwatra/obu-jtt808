@@ -11,12 +11,15 @@ document sequence before changing or deploying anything.
 
 ### Active CAN release
 
-**Vidya DBC dashboard finalized on 30 September 2026 at 18:13:57 IST /
-12:43:57 UTC.** The exact four-file `vidya-dbc-v1` overlay is live over the
-source-scoped identity release. The
-[September 19 identity record](#source-scoped-identity-release-19-september-2026)
-is preserved verbatim below, alongside the
-[first DBC attempt and recovery](#vidya-dbc-rollout-and-recovery-30-september-2026).
+**The original Vidya DBC release remains active. The filename notice is
+published but NOT deployed.** A notice-only candidate exceeded its full
+activation-audit deadline and was rolled back; the installed recovery helper
+confirmed the previous release at **30 September 2026, 16:29:15 UTC /
+21:59:15 IST**. Do not use either unfinalized notice candidate as a live pin.
+The [initial DBC finalization record](#initial-vidya-finalization-30-september-2026)
+is preserved verbatim in the archive; the
+[notice attempt record](#dbc-source-notice-attempts-30-september-2026)
+distinguishes local validation, staging, activation and confirmed recovery.
 
 | Item | Verified current value |
 |---|---|
@@ -25,10 +28,10 @@ is preserved verbatim below, alongside the
 | Manifest SHA-256 | `7c983096ca857b68d6f4fb0168c235d09b936e5bc84cb4f0bc162036cb4f7d74` |
 | Previous release / rollback target | `/opt/obu-jtt808/releases/live-544361f27b83f65bb873729f8ca6266a7a921c54-20260919T123240Z` |
 | Backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-df3b8d281f16-20260930T123726Z` |
-| Application restart | `2026-09-30T12:38:34Z`; PID `278826`, zero automatic restarts observed |
+| Application restart after rollback | `2026-09-30T16:29:13Z`; PID `290107`, active, zero automatic restarts observed |
 | CAN page | <https://13.234.212.151/can>, existing authenticated Caddy |
-| Historical observed inventory | 28 cards: six ordinary IDs and 22 zero-ID/source groups |
-| Last accepted vehicle arrival | `2026-09-19T18:25:43.481Z` / 19 September, 23:55:43 IST |
+| Observed inventory at notice preflight | 32 cards; three approved terminals active |
+| Accepted traffic observation before attempt | `2026-09-30T16:23:24.083Z` in the verified backup; not a post-rollback continuity claim |
 
 | Changed runtime file | Verified SHA-256 |
 |---|---|
@@ -37,61 +40,30 @@ is preserved verbatim below, alongside the
 | `can.html` | `d868815170f74f5fe931c7f8c78b20fcc342cc867da9e4b1f6dca550108016ab` |
 | `can.js` | `8c092c5cf7106d680b81c730a2469fe0bee3ea65ca0fdc0e0509b8103d12ba10` |
 
-The supplied `Vidya_Bus_DBC.dbc` now drives the page's default dictionary:
-27 scalar measurements/limits and nine indexed field slots across ten exact
-CAN IDs. Coverage includes SOC/SOH, battery voltage/current/temperatures,
-motor speed/torque/controller readings, pedals/speed, mileage and indexed
-cells/sensors. ID `18FEF217` is odometer/trip, not the earlier generic fuel
-interpretation. Legacy J1939 remains an explicit diagnostic selection; API
-clients omitting `decoder` retain legacy behavior. See the
-[dictionary contract and source evidence](vidya-can-dictionary.md) and
-[`can_signals.py:139-229`](https://github.com/kwatra/obu-jtt808/blob/df3b8d281f161f56da217cb37fc68705fea45685/jtt808_server/can_signals.py#L139-L229).
-Reload `/can` and use **Search all recorded data** to inspect older uploads.
-Not all 402 DBC fields are dashboard measurements, and matching bytes does
-not establish physical-bus applicability or calibration.
+Decoding remains the reviewed static Vidya mappings: 27 scalar
+measurements/limits plus nine indexed field slots across ten exact CAN IDs.
+Legacy J1939 remains separately selectable. The original DBC is now archived
+byte-for-byte under [`dbc`](../dbc/README.md); storing it does not make the
+runtime load it dynamically. See the [mapping contract](vidya-can-dictionary.md).
+The proposed source-file notice is in committed `can.html`, but a browser
+reload cannot obtain it until a later deployment successfully finalizes.
 
-**No renewed vehicle traffic was observed.** Preflight had no active approved
-terminals, and raw/accepted counts did not grow during the rollout. The latest
-accepted arrival above predates this work by eleven days. The dashboard
-decodes retained data; it does not recover missing uploads or prove physical
-ingest continuity. No source-IP rotation, enrollment, physical OBU or
-regulatory-destination change was performed.
+The earlier September 19 traffic cutoff is no longer current: fresh guarded
+inspection at `16:01:12Z` and later staging observed accepted traffic and
+three active approved terminals after the separately authorized source-IP
+cycle. Notice deployment did not perform that cycle, enroll devices or
+change the registry. Neither complete post-restart traffic verification nor
+the full DBC/source-identity audit finished for the failed notice candidate;
+do not describe it as a successful rollout or verified physical continuity.
 
-Final on-VM audits decoded 10,300 numeric readings from 100 retained uploads
-for each of four known terminals; all four pages had more history. Independently
-re-reading retained body bytes matched **1,160 motor-speed, SOC and odometer
-points**. These are bounded historical samples, not a full capture scan.
-`vehicle_mapping_verified=false` remains explicit. All 22 zero-ID/source
-groups retained correct independent filtering: three authenticated/location
-groups, nineteen rejection-only groups, 643 accepted location arrivals,
-641 logical reports, and no retained CAN. Known-ID continuity and provisional
-zero-ID identity semantics remain unchanged.
-
-Full activation/finalization checks preserved all old rows, schema, registry,
-protected files, previous release and non-overlay runtime. Final counts were
-53,213 raw frames/messages, 27,078 locations and 40,028 accepted frames.
-Storage/ingest/ACK/configuration, inherited location/vendor assets and Caddy
-PID `44399` were unchanged. The final full audit took 61.391 seconds;
-the 480-second VM rollback was disarmed only after durable finalization.
-The encrypted verified backup remains root-only on the same VM, not off-host.
-
-Window `c5404b18a7084f89a57460211f1a95d3` completed with exit 0.
-The exact [twelve-source firewall](#aws-and-firewall-baseline) was independently
-restored; temporary controller SSH was closed, public 80/9108/9110 stayed
-closed, and HTTPS returned 401 with valid TLS. The independent 720-second
-watchdog `81e72d9980f2494aa8539ba67d06c411` retired and exited 0.
-Future rotation/deployment settings need freshly reviewed pins for this
-release; old `544361f` settings are no longer a valid expected-live baseline.
-
-`python -m unittest discover -s tests -v` ran **413 tests in 155.572 seconds:
-412 passed, one expected capture-data skip**. The scaled CAN inventory tests
-retain the two-second query deadline. Frozen preparation took 36.312 seconds;
-inherited-map and all eight CAN integration browser suites passed against
-frozen and downloaded served assets using synthetic fixtures. Real retained
-comparisons ran on the VM without exporting raw payloads. All 24 paths in the
-deployed-predecessor-to-source range were read back byte-for-byte from GitHub
-`main`; the documentation-only handoff publication does not change this
-runtime source.
+At recovery, previous runtime/protected-tree equality and readiness passed;
+the app was active with PID `290107`. The exact
+[four-source firewall](#aws-and-firewall-baseline) was restored independently,
+temporary SSH closed, public 80/9108/9110 stayed closed and HTTPS returned
+401 with valid TLS. All owned watchdogs retired and exited 0. No more cloud
+retries are planned in this task. Before retrying, investigate the bounded
+full-audit performance using the retained phase evidence; do not bypass
+checks, extend deadlines or blindly resume a stale staged backup.
 
 ### Source-IP rotation tooling
 
@@ -170,6 +142,17 @@ differences from Git's LF files; verify normalized equality and exact inherited
 served bytes rather than rewriting vendor files.
 
 ### AWS and firewall baseline
+
+**30 September notice-attempt closure (latest independent readback):**
+TCP6807 is exactly `106.194.104.5/32`, `106.210.37.52/32`,
+`223.237.25.159/32` and `223.237.9.178/32`. TCP22 remains
+`49.207.196.235/32` plus `lightsail-connect`; TCP443 remains `0.0.0.0/0`.
+No IPv6 rule was added. Temporary controller SSH `49.207.195.155/32` was
+removed after both staging and activation windows. The source-cycle owner
+reported eleven stale sources pruned and temporary enrollments revoked;
+this deployment independently verified the resulting firewall and preserved
+the registry rather than rerunning enrollment. All twelve-source and earlier
+lists below are historical evidence, never future restore payloads.
 
 **30 September DBC finalization:** the complete twelve-source September 19
 TCP6807 rule below, TCP22 baseline and TCP443 rule were re-read unchanged.
@@ -378,6 +361,155 @@ Statements such as "current", "latest" and "now" below apply only to the date
 and source recorded in that entry. For the current release and behavior use
 [Current state](#current-state) above. Original observations, hashes, failed
 attempts and limitations are retained rather than rewritten as later evidence.
+
+## DBC source notice attempts, 30 September 2026
+
+The operator authorized deploying the notice naming `Vidya_Bus_DBC.dbc`
+and `WangHu V1.0`. The intended runtime difference was exactly `can.html`;
+the decoder, API, JavaScript, storage, map assets and configuration were
+unchanged. Neither attempt finalized, so the original `df3b8d` release
+remains active.
+
+The first candidate, `0e8e96011612b29d7596a75aa25850d607c45990`, staged
+under window `6c6d9f64f1734ea7a8678a974641a18a`. Backup/staging took
+148.203 seconds. Together with setup it left less than the required
+540 seconds on the 720-second SSH guard. The controller stopped **before
+activation**; its immutable candidate and backup remain at
+`/var/backups/obu-jtt808/live-dashboard-0e8e96011612-20260930T160926Z`.
+Watchdog `c05a31a2f28f48bdb7282c5d482dfe25` retired and exited 0 after
+exact firewall restoration. Its staged manifest
+`9a5b84aeb03a2155a7f8aa51b3bea28b202932dc293cdf01b35340d1035c8fe6`
+is not an active runtime pin.
+
+Tracked tools then added explicit staging-only and same-source staged
+activation under separate, fully closed guarded windows. The shared
+candidate checks retain the 900-second backup freshness limit and exact
+previous/candidate/protected-tree equality; resume also checks the source
+spec, application PID and retired rotation units. No API/audit/rollback/SSH
+deadline was increased.
+
+Candidate `cbafe90f7b07d99f80bc433a2c28c035b76fbde4` staged successfully
+under window `e362e339d98d4d7a99b81074acb98029`, with backup verification
+at `16:24:57Z`, 60,542 raw frames/messages, 32,179 locations and 47,334
+accepted frames. The work directory is
+`/var/backups/obu-jtt808/live-dashboard-cbafe90f7b07-20260930T162310Z`.
+Its manifest is
+`b59f2f932bb25045737d55bef60a44d9452bb46a613122e19f5ac8838e755dde`.
+Staging guard `49ef1d6326da40249be1113d53aac364` retired and exited 0;
+the app had not been activated in that window.
+
+Fresh activation window `ec372bcf4faf4941881c569cfd5b2138` revalidated
+that staged work in 1.219 seconds, then attempted activation. The full audit
+exceeded the **unchanged 90-second activation-command deadline**.
+Emitted phases placed completion of the general dashboard API work at
+27.295 seconds and the start of profile-specific API work at 57.785 seconds,
+after database preservation. The profile work had not returned by timeout.
+This evidence identifies the unfinished phase, not a proven individual slow
+query or permission to omit a source group.
+
+Controller rollback and the installed recovery helper confirmed `rolled_back`
+at `2026-09-30T16:29:15Z`, with the exact original `df3b8d` release,
+preserved previous/protected bytes, readiness and app PID `290107`,
+start `16:29:13Z`, zero automatic restarts. The notice candidate must not
+be described as deployed; served-browser and finalization gates were not
+reached. Activation watchdog `b7eb5517fca244da806dcf64216eab46` retired
+and exited 0 after independently verified four-source firewall restoration.
+Public 22/80/9108/9110 were closed to the controller; 443 required
+authentication with valid TLS.
+
+Local `python -m unittest discover -s tests -v` ran **424 tests in
+155.465 seconds: 423 passed, one expected capture-data skip**. Frozen
+preparation took 36.844 seconds with inherited-map/eight CAN browser suites
+and the notice's served-page assertion. These are local synthetic checks,
+not successful deployed-candidate validation. An earlier 418-test run
+encountered the concurrently armed inspection watchdog in the existing
+firewall test; the unchanged test passed when rerun without an active guard.
+All 16 deployed-source-to-candidate paths were byte-read from GitHub `main`,
+including the non-UTF-8 DBC through its exact Git blob.
+
+## Initial Vidya finalization, 30 September 2026
+
+**Vidya DBC dashboard finalized on 30 September 2026 at 18:13:57 IST /
+12:43:57 UTC.** The exact four-file `vidya-dbc-v1` overlay is live over the
+source-scoped identity release. The
+[September 19 identity record](#source-scoped-identity-release-19-september-2026)
+is preserved verbatim below, alongside the
+[first DBC attempt and recovery](#vidya-dbc-rollout-and-recovery-30-september-2026).
+
+| Item | Verified current value |
+|---|---|
+| Runtime source | [`df3b8d281f161f56da217cb37fc68705fea45685`](https://github.com/kwatra/obu-jtt808/commit/df3b8d281f161f56da217cb37fc68705fea45685) |
+| Active release | `/opt/obu-jtt808/releases/live-df3b8d281f161f56da217cb37fc68705fea45685-20260930T123726Z` |
+| Manifest SHA-256 | `7c983096ca857b68d6f4fb0168c235d09b936e5bc84cb4f0bc162036cb4f7d74` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-544361f27b83f65bb873729f8ca6266a7a921c54-20260919T123240Z` |
+| Backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-df3b8d281f16-20260930T123726Z` |
+| Application restart | `2026-09-30T12:38:34Z`; PID `278826`, zero automatic restarts observed |
+| CAN page | <https://13.234.212.151/can>, existing authenticated Caddy |
+| Historical observed inventory | 28 cards: six ordinary IDs and 22 zero-ID/source groups |
+| Last accepted vehicle arrival | `2026-09-19T18:25:43.481Z` / 19 September, 23:55:43 IST |
+
+| Changed runtime file | Verified SHA-256 |
+|---|---|
+| `can_signals.py` | `75c3b584d132df76d28ac1acc072b0a058679133aaf28a590cb036749eb6f28e` |
+| `dashboard.py` | `a3f21a9cff5d47e8b1a9c388e355dd6cfb12f68ea418dc94a38cb8759e4e016e` |
+| `can.html` | `d868815170f74f5fe931c7f8c78b20fcc342cc867da9e4b1f6dca550108016ab` |
+| `can.js` | `8c092c5cf7106d680b81c730a2469fe0bee3ea65ca0fdc0e0509b8103d12ba10` |
+
+The supplied `Vidya_Bus_DBC.dbc` now drives the page's default dictionary:
+27 scalar measurements/limits and nine indexed field slots across ten exact
+CAN IDs. Coverage includes SOC/SOH, battery voltage/current/temperatures,
+motor speed/torque/controller readings, pedals/speed, mileage and indexed
+cells/sensors. ID `18FEF217` is odometer/trip, not the earlier generic fuel
+interpretation. Legacy J1939 remains an explicit diagnostic selection; API
+clients omitting `decoder` retain legacy behavior. See the
+[dictionary contract and source evidence](vidya-can-dictionary.md) and
+[`can_signals.py:139-229`](https://github.com/kwatra/obu-jtt808/blob/df3b8d281f161f56da217cb37fc68705fea45685/jtt808_server/can_signals.py#L139-L229).
+Reload `/can` and use **Search all recorded data** to inspect older uploads.
+Not all 402 DBC fields are dashboard measurements, and matching bytes does
+not establish physical-bus applicability or calibration.
+
+**No renewed vehicle traffic was observed.** Preflight had no active approved
+terminals, and raw/accepted counts did not grow during the rollout. The latest
+accepted arrival above predates this work by eleven days. The dashboard
+decodes retained data; it does not recover missing uploads or prove physical
+ingest continuity. No source-IP rotation, enrollment, physical OBU or
+regulatory-destination change was performed.
+
+Final on-VM audits decoded 10,300 numeric readings from 100 retained uploads
+for each of four known terminals; all four pages had more history. Independently
+re-reading retained body bytes matched **1,160 motor-speed, SOC and odometer
+points**. These are bounded historical samples, not a full capture scan.
+`vehicle_mapping_verified=false` remains explicit. All 22 zero-ID/source
+groups retained correct independent filtering: three authenticated/location
+groups, nineteen rejection-only groups, 643 accepted location arrivals,
+641 logical reports, and no retained CAN. Known-ID continuity and provisional
+zero-ID identity semantics remain unchanged.
+
+Full activation/finalization checks preserved all old rows, schema, registry,
+protected files, previous release and non-overlay runtime. Final counts were
+53,213 raw frames/messages, 27,078 locations and 40,028 accepted frames.
+Storage/ingest/ACK/configuration, inherited location/vendor assets and Caddy
+PID `44399` were unchanged. The final full audit took 61.391 seconds;
+the 480-second VM rollback was disarmed only after durable finalization.
+The encrypted verified backup remains root-only on the same VM, not off-host.
+
+Window `c5404b18a7084f89a57460211f1a95d3` completed with exit 0.
+The exact [twelve-source firewall](#aws-and-firewall-baseline) was independently
+restored; temporary controller SSH was closed, public 80/9108/9110 stayed
+closed, and HTTPS returned 401 with valid TLS. The independent 720-second
+watchdog `81e72d9980f2494aa8539ba67d06c411` retired and exited 0.
+Future rotation/deployment settings need freshly reviewed pins for this
+release; old `544361f` settings are no longer a valid expected-live baseline.
+
+`python -m unittest discover -s tests -v` ran **413 tests in 155.572 seconds:
+412 passed, one expected capture-data skip**. The scaled CAN inventory tests
+retain the two-second query deadline. Frozen preparation took 36.312 seconds;
+inherited-map and all eight CAN integration browser suites passed against
+frozen and downloaded served assets using synthetic fixtures. Real retained
+comparisons ran on the VM without exporting raw payloads. All 24 paths in the
+deployed-predecessor-to-source range were read back byte-for-byte from GitHub
+`main`; the documentation-only handoff publication does not change this
+runtime source.
 
 ## Vidya DBC rollout and recovery, 30 September 2026
 
