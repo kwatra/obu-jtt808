@@ -62,10 +62,11 @@
     <p id="can-last-received" class="can-muted">No receipt snapshot yet.</p>
     <p id="can-scope" class="can-muted">Displayed server receipt times use IST (UTC+05:30).</p>
     <section class="can-signal-panel" aria-labelledby="can-signals-title">
-      <div class="panel-heading"><div><p class="overline">PARSED READINGS / STANDARD J1939</p><h2 id="can-signals-title">Vehicle signals</h2></div>
+      <div class="panel-heading"><div><p class="overline">PARSED READINGS / EXPLICIT DICTIONARY</p><h2 id="can-signals-title">Vehicle signals</h2></div>
+        <label>CAN dictionary<select id="can-decoder"><option value="vidya-v1" selected>Vidya Bus / WangHu V1.0</option><option value="j1939">Legacy generic J1939 / unverified</option></select></label>
         <label>Reading selection<select id="can-reading-scope"><option value="history" selected>Latest recorded readings</option><option value="page">Latest per bus in raw page</option><option value="selected">Selected upload only</option></select></label>
       </div>
-      <p class="can-signal-caveat">These are standard signal interpretations, not vehicle/vendor-verified mappings. RPM does not establish which engine or electric motor is measured. Unmapped bytes are never guessed as SOC or temperature.</p>
+      <p class="can-signal-caveat">Vidya uses the supplied DBC's exact CAN identifiers for 27 scalar measurements/limits and indexed cell voltages/temperatures. Pack current: charging negative, discharging positive. Values are DBC-derived, not instrument-validated; confirm the dictionary applies to each selected bus. Status/command fields and ambiguous definitions remain raw. Unmatched identifiers are never guessed or replaced with generic fuel/RPM values. Legacy J1939 is a separate, unverified diagnostic view.</p>
       <p id="can-signals-scope" class="can-muted"></p>
       <div class="can-history-tools"><button id="can-history-all" class="outline" type="button">Search all recorded data</button>
         <button id="can-history-older" class="outline" type="button" disabled>Scan older records</button>
@@ -73,7 +74,7 @@
       <section class="can-plots-section" aria-labelledby="can-plots-title">
         <div class="panel-heading"><div><p class="overline">RECORDED RECEIPT TIME / IST</p><h2 id="can-plots-title">Signals over time</h2></div>
           <label>Plot signal<select id="can-plot-signal"><option value="">All decoded signals</option></select></label></div>
-        <p class="can-signal-caveat">Unverified J1939 interpretations, not calibrated vehicle measurements. One shared plot per metric; colors identify buses. Channel/source paths remain separate. Gaps mean unavailable values or more than five minutes between receipts; no values are interpolated across gaps. Dashed lines indicate originally rejected uploads.</p>
+        <p class="can-signal-caveat">Dictionary interpretations, not calibrated vehicle measurements. One shared plot per metric; colors identify buses. Channel/source paths and individual cell/sensor indices remain separate. Gaps mean unavailable values or more than five minutes between receipts; no values are interpolated across gaps. Dashed lines indicate originally rejected uploads. DBC bus-cycle settings do not establish OBU upload cadence.</p>
         <p id="can-plot-status" class="can-muted" role="status">Waiting for recorded samples...</p>
         <div id="can-plots" class="can-plots"><p class="can-empty">Loading plots...</p></div>
       </section>
@@ -96,7 +97,7 @@
         <p id="can-filter-error" class="can-warning" hidden>Use up to eight hexadecimal digits, optionally prefixed by 0x.</p>
         <div class="can-table-scroll" tabindex="0" role="region" aria-label="CAN records; scroll horizontally for all columns">
           <table class="can-table">
-            <thead><tr><th scope="col">#</th><th scope="col">CAN ID</th><th scope="col">Reported flags</th><th scope="col">8 data bytes</th><th scope="col">J1939 candidate</th></tr></thead>
+            <thead><tr><th scope="col">#</th><th scope="col">CAN ID</th><th scope="col">Reported flags</th><th scope="col">8 data bytes</th><th scope="col">Selected dictionary</th></tr></thead>
             <tbody id="can-records"></tbody>
           </table>
         </div>

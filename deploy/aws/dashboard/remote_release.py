@@ -309,8 +309,9 @@ def can_profile_module():
     return can_release
 
 
-def admitted_spec(spec, *, can_profile=False, source_identity=False):
+def admitted_spec(spec, *, can_profile=False, source_identity=False, vidya=False):
     assert not source_identity or can_profile, "Identity admission needs the explicit profile pipeline"
+    assert not vidya or (can_profile and not source_identity), "Vidya needs its separate explicit admission"
     fields = {"commit", "archive_sha256", "archive_bytes", "files", "baseline_commit",
               "runtime_changed_files", "baseline_backend_sha256_lf", "served_files",
               "expected_previous_release", "expected_previous_source", "expected_previous_manifest"}
@@ -331,6 +332,8 @@ def admitted_spec(spec, *, can_profile=False, source_identity=False):
     if can_profile:
         assert (spec["release_profile"] == can_profile_module().IDENTITY_PROFILE) == source_identity, (
             "Source identity requires its separate explicit admission")
+        assert (spec["release_profile"] == can_profile_module().VIDYA_PROFILE) == vidya, (
+            "Vidya requires its separate explicit admission")
         can_profile_module().validate_spec(spec)
     assert set(spec["files"]) == set(changed)
     assert type(spec["archive_bytes"]) is int and 0 < spec["archive_bytes"] <= 10 * 1024 * 1024
@@ -361,7 +364,7 @@ def previous_matches(previous, manifest_sha, manifest_source, spec):
 
 
 def preflight(work, allow_quiet_fleet=False, inspection_only=False, spec=None, *, can_profile=False,
-              historical_data=False, source_identity=False):
+              historical_data=False, source_identity=False, vidya=False):
     assert os.geteuid() == 0
     assert CURRENT.is_symlink(), "Current release is not a symlink"
     previous = CURRENT.resolve()
@@ -375,7 +378,7 @@ def preflight(work, allow_quiet_fleet=False, inspection_only=False, spec=None, *
     emit("observed_manifest", sha256=manifest_sha, source_commit=manifest_source)
     if not inspection_only:
         previous_matches(previous, manifest_sha, manifest_source, admitted_spec(
-            spec, can_profile=can_profile, source_identity=source_identity))
+            spec, can_profile=can_profile, source_identity=source_identity, vidya=vidya))
     revision = deployed_marker()
     emit("release_identity", previous_release=str(previous), deployed_marker=revision)
     registry = json.loads(Path("/etc/obu-jtt808/devices.json").read_bytes())
@@ -393,7 +396,7 @@ def preflight(work, allow_quiet_fleet=False, inspection_only=False, spec=None, *
         recent_raw = con.execute(
             "SELECT COUNT(*) FROM raw_frames WHERE julianday(received_at)>=julianday('now','-180 seconds')"
         ).fetchone()[0]
-        assert active_ids or historical_data or source_identity or (allow_quiet_fleet and recent_raw == 0), (
+        assert active_ids or historical_data or source_identity or vidya or (allow_quiet_fleet and recent_raw == 0), (
             "No currently active approved registry identity")
         current_activity = active_counts(con, active_ids)
         approved_ids = sorted(key for key, value in records.items() if registry_enabled(value.get("enabled")))
@@ -432,7 +435,7 @@ def preflight(work, allow_quiet_fleet=False, inspection_only=False, spec=None, *
         "currently_active_approved_ingest": current_activity,
         "approved_fleet_ingest": approved_activity,
         "preflight_ingest_state": ("active" if active_ids else "no_active_known_terminals"
-                                   if source_identity else "quiet_no_recent_traffic"),
+                                   if source_identity or vidya else "quiet_no_recent_traffic"),
         "offline_window_explicitly_authorized": allow_quiet_fleet and not inspection_only,
         "inspection_only": inspection_only,
         "bus_history_summary": bus_history,
@@ -541,11 +544,11 @@ def backup(work, before):
 
 
 def stage(commit, archive_path, spec_path, allow_quiet_fleet=False, *, can_profile=False, historical_data=False,
-          source_identity=False):
+          source_identity=False, vidya=False):
     assert re.fullmatch(r"[0-9a-f]{40}", commit)
     spec = admitted_spec(json.loads(Path(spec_path).read_text()), can_profile=can_profile,
-                         source_identity=source_identity)
-    assert not source_identity or not historical_data, "Identity retention is not the numeric quiet-fleet exception"
+                         source_identity=source_identity, vidya=vidya)
+    assert not (source_identity or vidya) or not historical_data, "Identity retention is not the numeric quiet-fleet exception"
     if historical_data:
         assert can_profile and can_profile_module().numeric_profile(spec), (
             "Historical verification is restricted to the read-only numerical profile")
@@ -557,7 +560,7 @@ def stage(commit, archive_path, spec_path, allow_quiet_fleet=False, *, can_profi
     work.mkdir(mode=0o700)
     os.chdir(work)
     before = preflight(work, allow_quiet_fleet, spec=spec, can_profile=can_profile,
-                       historical_data=historical_data, source_identity=source_identity)
+                       historical_data=historical_data, source_identity=source_identity, vidya=vidya)
     if can_profile:
         can_profile_module().before_stage(work, before, spec, historical_data=historical_data)
     previous = Path(before["previous_release"])
@@ -580,7 +583,7 @@ def stage(commit, archive_path, spec_path, allow_quiet_fleet=False, *, can_profi
     assert now["accepted"] >= before["database"]["accepted"]
     assert before["database"]["last_accepted_utc"] is not None
     last = calendar.timegm(time.strptime(before["database"]["last_accepted_utc"][:19], "%Y-%m-%dT%H:%M:%S"))
-    assert historical_data or source_identity or abs(time.time() - last) < 180 or (
+    assert historical_data or source_identity or vidya or abs(time.time() - last) < 180 or (
         allow_quiet_fleet and before["preflight_ingest_state"] == "quiet_no_recent_traffic"
     ), "No recent accepted ingestion; pause activation"
     assert protected_snapshot() == json.loads((work / "protected-before.json").read_text())
@@ -729,10 +732,11 @@ def finalize(work):
     assert not result.get("observation_only"), "Full preservation/API verification is required to finalize"
     state = json.loads((work / "state.json").read_text())
     if "can_spec" in state:
-        if state["can_spec"].get("release_profile") == can_profile_module().IDENTITY_PROFILE:
+        if can_profile_module().identity_checks(state["can_spec"]):
             can_profile_module().identity_module().require_evidence(result["can"]["source_identity"])
-        else:
-            can_profile_module().require_ingest(result)
+        if state["can_spec"]["release_profile"] == can_profile_module().VIDYA_PROFILE:
+            assert "vidya" in result["can"], "Finalization requires the full DBC audit"
+        can_profile_module().require_ingest(result)
     assert state["state"] == "activated"
     marker = work / "finalized"
     pending = work / "finalized.pending"
@@ -804,15 +808,15 @@ def verify(work, *, observation_only=False):
     state = json.loads((work / "state.json").read_text())
     can_profile = "can_spec" in state
     if can_profile:
-        admitted_spec(state["can_spec"], can_profile=True,
-                      source_identity=state["can_spec"]["release_profile"] == can_profile_module().IDENTITY_PROFILE)
+        admitted_spec(state["can_spec"], **can_profile_module().admission_flags(state["can_spec"]))
         assert state["can_spec"]["commit"] == state["commit"]
         assert state["manifest"]["files"] == state["can_spec"]["files"]
         assert state["manifest"]["release_type"] == can_profile_module().release_type(state["can_spec"])
     else:
         assert state["manifest"].get("release_type") not in {
-            "can_ingest_v1_overlay", "can_signals_v1_overlay", "can_plots_v1_overlay", "source_identity_v1_overlay"}
-    identity = can_profile and state["can_spec"]["release_profile"] == can_profile_module().IDENTITY_PROFILE
+            "can_ingest_v1_overlay", "can_signals_v1_overlay", "can_plots_v1_overlay", "source_identity_v1_overlay",
+            "vidya_dbc_v1_overlay"}
+    identity = can_profile and can_profile_module().identity_checks(state["can_spec"])
     if observation_only:
         assert identity and state["state"] == "activated", "Observations require an activated source-identity release"
 
@@ -931,6 +935,7 @@ def main():
     parser.add_argument("--can-profile", action="store_true", help="Explicit bounded initial CAN overlay")
     parser.add_argument("--source-identity-profile", action="store_true",
                         help="Exact storage/dashboard/CAN-JS overlay; revoked zero IDs use retained evidence")
+    parser.add_argument("--vidya-profile", action="store_true", help="Exact read-only Vidya decoder/API/CAN-HTML/JS overlay")
     parser.add_argument("--historical-data", action="store_true",
                         help="Authorized debug numeric dashboard: verify retained data without live-traffic dependency")
     parser.add_argument("--authorize-change", action="store_true")
@@ -940,7 +945,7 @@ def main():
     try:
         if not __debug__:
             raise RuntimeError("Optimized Python is forbidden")
-        assert not (args.can_profile and args.source_identity_profile), "Select one explicit profile"
+        assert sum((args.can_profile, args.source_identity_profile, args.vidya_profile)) <= 1, "Select one explicit profile"
         assert not args.observation_only or args.action == "verify", "Observation mode is only valid for verify"
         assert os.name == "posix" and os.geteuid() == 0, "Remote helper is Linux root-only"
         if args.action in {"stage", "activate", "finalize"}:
@@ -954,9 +959,9 @@ def main():
             directory.mkdir(mode=0o700)
             preflight(directory, allow_quiet_fleet=True, inspection_only=True)
         elif args.action == "stage": stage(args.commit, args.archive, args.spec, args.allow_quiet_fleet,
-                                          can_profile=args.can_profile or args.source_identity_profile,
+                                          can_profile=args.can_profile or args.source_identity_profile or args.vidya_profile,
                                           historical_data=args.historical_data,
-                                          source_identity=args.source_identity_profile)
+                                          source_identity=args.source_identity_profile, vidya=args.vidya_profile)
         elif args.action == "activate": activate(Path(args.work))
         elif args.action == "finalize": finalize(Path(args.work))
         elif args.action == "recovery-status": recovery_status(Path(args.work))

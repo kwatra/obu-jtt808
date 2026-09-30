@@ -78,7 +78,7 @@ def before_stage(work, before, spec):
     for path, value in manifest["files"].items():
         assert remote.digest(previous / path) == value["sha256"], "Predecessor manifest/runtime drift"
     for path, value in spec["served_files"].items():
-        if path not in can.IDENTITY_FILES:
+        if path not in can.admitted_files(spec):
             assert can.sha((previous / path).read_bytes().replace(b"\r\n", b"\n")) == value["sha256"], (
                 "Inherited served source differs: " + path)
     active = json.loads((work / "active-terminals.json").read_text())

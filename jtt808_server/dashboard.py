@@ -390,7 +390,7 @@ class DashboardQueries:
         self, query: dict[str, list[str]], *, now: datetime | None = None,
     ) -> dict[str, Any]:
         allowed = {"scope", "hours", "from", "to", "terminal_id", "outcome", "limit", "before_id", "signals",
-                   "history", "history_before_id", "series", "selection", "activity", "active_min", "fleet"}
+                   "history", "history_before_id", "series", "selection", "activity", "active_min", "fleet", "decoder"}
         if set(query) - allowed:
             raise DashboardQueryError("unknown CAN query parameter")
         signals = _one(query, "signals")
@@ -399,6 +399,10 @@ class DashboardQueries:
         history = _one(query, "history")
         if history not in {"", "0", "1"} or (history == "1" and signals != "1"):
             raise DashboardQueryError("history must be 0 or 1 and requires signals=1")
+        decoder = _one(query, "decoder") or "j1939"
+        if decoder not in {"j1939", "vidya-v1"}:
+            raise DashboardQueryError("decoder must be j1939 or vidya-v1")
+        history_limit = 100 if decoder == "vidya-v1" else 500
         series = _one(query, "series")
         if series not in {"", "0", "1"} or (series == "1" and history != "1"):
             raise DashboardQueryError("series must be 0 or 1 and requires history=1")
@@ -514,14 +518,14 @@ class DashboardQueries:
                     f"""SELECT id, received_at, terminal_id, serial, protocol_edition,
                                accepted, valid, error_code,
                                CASE WHEN length(raw) <= 2100 THEN raw END AS raw
-                        FROM dashboard_frames WHERE {where}{history_cursor} ORDER BY id DESC LIMIT 501""",
-                    [*parameters, *([history_before] if history_before is not None else [])],
+                        FROM dashboard_frames WHERE {where}{history_cursor} ORDER BY id DESC LIMIT ?""",
+                    [*parameters, *([history_before] if history_before is not None else []), history_limit + 1],
                 ).fetchall()
         uploads = []
         history_readings: dict[tuple, dict[str, Any]] = {}
         history_series: dict[tuple, dict[str, Any]] = {}
         historical_errors = 0
-        for position, row in enumerate([*rows[:limit], *history_rows[:500]]):
+        for position, row in enumerate([*rows[:limit], *history_rows[:history_limit]]):
             entry = {
                 "raw_frame_id": row["id"], "received_at": row["received_at"],
                 "terminal_id": row["terminal_id"], "serial": row["serial"],
@@ -543,14 +547,15 @@ class DashboardQueries:
             except ProtocolError as exc:
                 entry["decode_error"] = exc.kind
             if signals == "1":
-                entry["readings"] = can_readings(entry)
+                entry["readings"] = can_readings(entry, decoder)
             if position < min(limit, len(rows)):
                 uploads.append(entry)
             else:
                 historical_errors += entry["decode_error"] is not None
                 for reading in reversed(entry["readings"]):
                     identity = (entry["terminal_id"], reading["channel"], reading["source_address"],
-                                reading["destination_address"], reading["pgn"], reading["spn"])
+                                reading["destination_address"], reading["pgn"],
+                                reading.get("signal_id", reading["spn"]))
                     if series == "1":
                         group = history_series.setdefault(identity, {
                             "terminal_id": entry["terminal_id"], "reading": reading, "points": [],
@@ -589,10 +594,10 @@ class DashboardQueries:
         if history == "1":
             result["history"] = {
                 "readings": list(history_readings.values()),
-                "scanned_uploads": min(len(history_rows), 500),
+                "scanned_uploads": min(len(history_rows), history_limit),
                 "decode_errors": historical_errors,
-                "has_more": len(history_rows) > 500,
-                "next_before_id": history_rows[499]["id"] if len(history_rows) > 500 else None,
+                "has_more": len(history_rows) > history_limit,
+                "next_before_id": history_rows[history_limit - 1]["id"] if len(history_rows) > history_limit else None,
             }
             if series == "1":
                 result["history"]["series"] = list(history_series.values())
@@ -602,6 +607,8 @@ class DashboardQueries:
             result["activity"] = activity
         if selection:
             result["filters"]["selection"] = "none"
+        if decoder == "vidya-v1":
+            result["filters"]["decoder"] = decoder
         return _identity_metadata(result)
 
     def event_log(self, query: dict[str, list[str]]) -> dict[str, Any]:

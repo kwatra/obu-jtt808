@@ -17,7 +17,7 @@ async function main() {
     await browser.until("!operatorConsole.busy && !operatorConsole.pending");
     assert.equal(await browser.evaluate("operatorConsole.selectedBuses().length"), 2);
     assert.equal(await browser.evaluate(`operatorConsole.scene.markers.has(${JSON.stringify(keys[0])})`), false);
-    await browser.send("Page.navigate", {url: base + "/can"});
+    await browser.send("Page.navigate", {url: base + "/can?decoder=j1939"});
     await browser.until("typeof canConsole!=='undefined' && canConsole.snapshot && !canConsole.busy");
     assert.equal(await browser.evaluate("canConsole.failed"), false);
     assert.deepEqual(await browser.evaluate("canConsole.terminals.map(bus=>bus.terminal_id).sort()"), keys);

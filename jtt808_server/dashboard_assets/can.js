@@ -11,8 +11,11 @@ const canTime = value => value ? new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric",
   hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
 }).format(new Date(value)) + " IST" : "none";
+const canSignalKey = reading => reading.signal_id || String(reading.spn);
+const canSignalLabel = reading => reading.decoder === "vidya-v1"
+  ? `DBC ${reading.dbc_message}.${reading.dbc_signal}` : `SPN ${reading.spn}`;
 const canSeriesKey = (terminal, reading) => [terminal, reading.channel, reading.source_address,
-  reading.destination_address, reading.pgn, reading.spn].join(":");
+  reading.destination_address, reading.pgn, canSignalKey(reading)].join(":");
 const canSVG = (tag, attributes, text) => {
   const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
   for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, String(value));
@@ -54,6 +57,8 @@ class CANConsole {
     this.window = canElement("can-window").value;
     this.customBounds = null;
     this.activity = null;
+    if (new URLSearchParams(location.search).get("decoder") === "j1939") canElement("can-decoder").value = "j1939";
+    canElement("can-decoder").addEventListener("change", () => { this.clearView(); this.latest(); });
     canElement("can-outcome").addEventListener("change", () => { this.clearView(); this.latest(); });
     canElement("can-window").addEventListener("change", () => {
       const custom = canElement("can-window").value === "custom";
@@ -283,6 +288,7 @@ class CANConsole {
   parameters() {
     const query = new URLSearchParams();
     query.set("signals", "1");
+    query.set("decoder", canElement("can-decoder").value);
     query.set("history", "1");
     query.set("series", "1");
     query.set("fleet", "all");
@@ -352,7 +358,11 @@ class CANConsole {
   validReading(reading) {
     return reading && typeof reading.name === "string" && typeof reading.unit === "string"
           && typeof reading.category === "string" && typeof reading.reference === "string"
-          && Number.isSafeInteger(reading.spn) && Number.isSafeInteger(reading.pgn)
+          && (Number.isSafeInteger(reading.spn) || (reading.spn === null && reading.decoder === "vidya-v1"
+            && /^vidya-v1:[A-Za-z0-9_.:-]+$/.test(reading.signal_id)
+            && typeof reading.dbc_message === "string" && typeof reading.dbc_signal === "string"
+            && /^[0-9a-f]{64}$/.test(reading.dbc_sha256)))
+          && Number.isSafeInteger(reading.pgn)
           && Number.isSafeInteger(reading.source_address) && reading.source_address >= 0 && reading.source_address <= 255
           && (reading.destination_address === null || (Number.isSafeInteger(reading.destination_address)
             && reading.destination_address >= 0 && reading.destination_address <= 255))
@@ -404,8 +414,7 @@ class CANConsole {
       }
       for (const item of payload.history.readings) {
         const reading = item.reading;
-        const key = [item.upload.terminal_id, reading.channel, reading.source_address,
-          reading.destination_address, reading.pgn, reading.spn].join(":");
+        const key = canSeriesKey(item.upload.terminal_id, reading);
         if (!this.historyReadings.has(key)) this.historyReadings.set(key, item);
       }
       if (!this.historyPages.has(this.historyBefore)) {
@@ -513,9 +522,9 @@ class CANConsole {
     const container = canElement("can-plots");
     container.replaceChildren();
     const filter = canElement("can-plot-signal"), chosen = filter.value;
-    const names = new Map([...this.plotSeries.values()].map(group => [String(group.reading.spn), group.reading.name]));
+    const names = new Map([...this.plotSeries.values()].map(group => [canSignalKey(group.reading), group.reading.name]));
     filter.replaceChildren(new Option("All decoded signals", ""));
-    for (const [spn, name] of [...names].sort((a, b) => Number(a[0]) - Number(b[0]))) filter.add(new Option(name, spn));
+    for (const [key, name] of [...names].sort((a, b) => a[1].localeCompare(b[1]))) filter.add(new Option(name, key));
     filter.value = names.has(chosen) ? chosen : "";
     canElement("can-plot-status").textContent = (this.failed ? "STALE / update failed. Previous plot retained. " : "")
       + `${this.plotPoints.toLocaleString("en-GB")} recorded signal samples / ${this.historyScanned.toLocaleString("en-GB")} uploads scanned. `
@@ -523,16 +532,16 @@ class CANConsole {
         : this.snapshot?.history.has_more ? "Partial history; more records remain to scan. " : "End of this receipt-window selection. ")
       + "Plots use scanned history, independently of the raw-page/selected-upload cards.";
     const groups = [...this.plotSeries.values()].filter(group => this.isSelected(group.terminal_id)
-      && (!filter.value || String(group.reading.spn) === filter.value))
-      .sort((a, b) => a.terminal_id.localeCompare(b.terminal_id) || a.reading.spn - b.reading.spn
+      && (!filter.value || canSignalKey(group.reading) === filter.value))
+      .sort((a, b) => a.terminal_id.localeCompare(b.terminal_id) || canSignalKey(a.reading).localeCompare(canSignalKey(b.reading))
         || a.reading.channel - b.reading.channel || a.reading.source_address - b.reading.source_address);
     const metrics = new Map();
     for (const group of groups) {
-      const key = JSON.stringify([group.reading.spn, group.reading.unit]);
+      const key = JSON.stringify([canSignalKey(group.reading), group.reading.unit]);
       if (!metrics.has(key)) metrics.set(key, []);
       metrics.get(key).push(group);
     }
-    for (const metric of [...metrics.values()].sort((a, b) => a[0].reading.spn - b[0].reading.spn)) container.append(this.plot(metric));
+    for (const metric of [...metrics.values()].sort((a, b) => a[0].reading.name.localeCompare(b[0].reading.name))) container.append(this.plot(metric));
     if (!groups.length) container.append(canNode("p",
       "No decoded signal samples in this selection. Search all recorded data or scan older records. Unmapped fields cannot be plotted as measurements.", "can-empty"));
   }
@@ -547,9 +556,10 @@ class CANConsole {
       + ` / PGN ${group.reading.pgn}`;
     const card = canNode("article", "", "can-plot");
     card.dataset.spn = String(reading.spn);
+    card.dataset.signal = canSignalKey(reading);
     card.dataset.points = String(points.length);
     card.append(canNode("h3", reading.name), canNode("span",
-      `${new Set(groups.map(group => group.terminal_id)).size} buses / ${groups.length} independent CAN sources / SPN ${reading.spn}`, "micro"));
+      `${new Set(groups.map(group => group.terminal_id)).size} buses / ${groups.length} independent CAN sources / ${canSignalLabel(reading)}`, "micro"));
     const legend = canNode("div", "", "can-plot-legend");
     legend.setAttribute("aria-label", "Bus colors and independent CAN sources");
     for (const group of groups) {
@@ -685,7 +695,7 @@ class CANConsole {
     canElement("can-signals-scope").textContent = selected
       ? "Selected upload only. Receipt times are not individual CAN sample times."
       : `${this.before === null ? "Latest loaded page" : "Older page / not live"}: ${uploads.length} uploads. `
-        + "Last wire occurrence in the newest loaded upload for each bus, channel, source and SPN. Older readings are not carried forward across pages.";
+        + "Last wire occurrence in the newest loaded upload for each bus, channel, source and signal. Older readings are not carried forward across pages.";
     const buses = new Map();
     canElement("can-history-status").textContent = `${this.historyScanned} recorded uploads scanned`
       + (this.snapshot.history.has_more ? " / more history available" : " / reached end of this selection");
@@ -703,7 +713,7 @@ class CANConsole {
       if (!upload.decoded || !upload.decoded.item_count) continue;
       const bus = buses.get(upload.terminal_id);
       for (const reading of [...upload.readings].reverse()) {
-        const key = [reading.channel, reading.source_address, reading.destination_address, reading.pgn, reading.spn].join(":");
+        const key = canSeriesKey(upload.terminal_id, reading);
         if (!bus.has(key)) bus.set(key, {reading, upload});
       }
     }
@@ -714,12 +724,13 @@ class CANConsole {
       const grid = canNode("div", "", "can-signal-grid");
       const categories = new Set();
       const observations = [...readings.values()].sort((a, b) => a.reading.category.localeCompare(b.reading.category)
-        || a.reading.spn - b.reading.spn || a.reading.channel - b.reading.channel
+        || canSignalKey(a.reading).localeCompare(canSignalKey(b.reading)) || a.reading.channel - b.reading.channel
         || a.reading.source_address - b.reading.source_address);
       for (const {reading, upload} of observations) {
         categories.add(reading.category);
         const card = canNode("article", "", "can-signal-card");
         card.dataset.spn = String(reading.spn);
+        card.dataset.signal = canSignalKey(reading);
         card.dataset.canId = reading.can_id_hex;
         card.dataset.channel = String(reading.channel);
         card.dataset.rawId = String(upload.raw_frame_id);
@@ -740,7 +751,7 @@ class CANConsole {
         if (!upload.accepted) card.append(canNode("span", "RETAINED / REJECTED ON RECEIPT", "can-signal-status"));
         card.append(canNode("span", "Received " + canTime(upload.received_at), "micro"),
           canNode("span", `CAN${reading.channel + 1} / source 0x${reading.source_address.toString(16).toUpperCase().padStart(2, "0")}`
-            + ` / SPN ${reading.spn} / 0x${reading.can_id_hex}`, "micro"),
+            + ` / ${canSignalLabel(reading)} / 0x${reading.can_id_hex}`, "micro"),
           canNode("span", `Arrival #${upload.raw_frame_id} / record ${reading.record_index + 1}`, "micro"));
         card.title = reading.reference + " / vehicle mapping not verified";
         grid.append(card);
@@ -751,7 +762,9 @@ class CANConsole {
         card.dataset.category = category;
         card.append(canNode("span", name, "can-signal-name"),
           canNode("span", "Not decoded", "can-signal-value"),
-          canNode("span", "No supported standard signal in these uploads. A vehicle-specific CAN dictionary is needed for unmapped messages.", "micro"));
+          canNode("span", canElement("can-decoder").value === "vidya-v1"
+            ? "No exact supported Vidya identifier in these uploads. No generic fallback or older value is substituted."
+            : "No supported standard signal in these uploads. A vehicle-specific CAN dictionary is needed for unmapped messages.", "micro"));
         grid.append(card);
       }
       section.append(grid);
@@ -798,7 +811,11 @@ class CANConsole {
       const flags = canNode("td", `CAN${item.channel + 1} (channel bit ${item.channel}) / ${item.frame_format} / ${item.collection_method}`);
       if (item.warnings.length) flags.append(canNode("small", "Flag conflict: standard declared with >11-bit ID", "can-conflict"));
       const interpretation = canNode("td", "Unmapped / raw only");
-      if (item.j1939) {
+      const mapped = upload.readings.filter(reading => reading.record_index === item.index && reading.decoder === "vidya-v1");
+      if (canElement("can-decoder").value === "vidya-v1") {
+        interpretation.textContent = mapped.length ? `Vidya DBC / ${mapped[0].dbc_message}` : "No supported Vidya measurement / raw only";
+        if (mapped.length) interpretation.append(canNode("small", `${mapped.length} fields / exact identifier / vehicle applicability unverified`));
+      } else if (item.j1939) {
         interpretation.textContent = `PGN ${item.j1939.pgn} (0x${item.j1939.pgn_hex}) / candidate`;
         interpretation.append(canNode("small", item.j1939.name || "No verified signal mapping"));
         interpretation.append(canNode("small", `Source 0x${item.j1939.source_address.toString(16).toUpperCase().padStart(2, "0")}`

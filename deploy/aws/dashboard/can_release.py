@@ -25,6 +25,9 @@ PLOTS_PROFILE = "can-plots-v1"
 PLOT_FILES = sorted(NEW_FILES | {"jtt808_server/dashboard.py"})
 IDENTITY_PROFILE = "source-identity-v1"
 IDENTITY_FILES = sorted({"jtt808_server/storage.py", "jtt808_server/dashboard.py", PREFIX + "can.js"})
+VIDYA_PROFILE = "vidya-dbc-v1"
+VIDYA_FILES = sorted({"jtt808_server/can_signals.py", "jtt808_server/dashboard.py",
+                      PREFIX + "can.html", PREFIX + "can.js"})
 MAX_SPEC_CHAIN = 16
 
 
@@ -33,22 +36,31 @@ def numeric_profile(spec):
 
 
 def admitted_files(spec):
-    assert spec["release_profile"] in {PROFILE, SIGNALS_PROFILE, PLOTS_PROFILE, IDENTITY_PROFILE}
+    assert spec["release_profile"] in {PROFILE, SIGNALS_PROFILE, PLOTS_PROFILE, IDENTITY_PROFILE, VIDYA_PROFILE}
     return {PROFILE: FILES, SIGNALS_PROFILE: SIGNAL_FILES, PLOTS_PROFILE: PLOT_FILES,
-            IDENTITY_PROFILE: IDENTITY_FILES}[spec["release_profile"]]
+            IDENTITY_PROFILE: IDENTITY_FILES, VIDYA_PROFILE: VIDYA_FILES}[spec["release_profile"]]
 
 
 def additions(spec):
     admitted_files(spec)
     return {PROFILE: NEW_FILES, SIGNALS_PROFILE: SIGNAL_ADDITIONS, PLOTS_PROFILE: set(),
-            IDENTITY_PROFILE: set()}[spec["release_profile"]]
+            IDENTITY_PROFILE: set(), VIDYA_PROFILE: set()}[spec["release_profile"]]
 
 
 def release_type(spec):
     admitted_files(spec)
     return {PROFILE: "can_ingest_v1_overlay", SIGNALS_PROFILE: "can_signals_v1_overlay",
             PLOTS_PROFILE: "can_plots_v1_overlay",
-            IDENTITY_PROFILE: "source_identity_v1_overlay"}[spec["release_profile"]]
+            IDENTITY_PROFILE: "source_identity_v1_overlay", VIDYA_PROFILE: "vidya_dbc_v1_overlay"}[spec["release_profile"]]
+
+
+def identity_checks(spec):
+    return spec["release_profile"] in {IDENTITY_PROFILE, VIDYA_PROFILE}
+
+
+def admission_flags(spec):
+    return {"can_profile": True, "source_identity": spec["release_profile"] == IDENTITY_PROFILE,
+            "vidya": spec["release_profile"] == VIDYA_PROFILE}
 
 
 def identity_module():
@@ -106,7 +118,7 @@ def validate_spec(spec):
     for value in spec["derivations"].values():
         assert set(value) == {"operation", "baseline_sha256", "feature_base_sha256", "source_sha256"}
         assert value["operation"] == ("preserve-existing-can-navigation"
-                                      if numeric_profile(spec) or spec["release_profile"] == IDENTITY_PROFILE
+                                      if numeric_profile(spec) or identity_checks(spec)
                                       else "add-can-navigation-only")
         assert all(re.fullmatch(r"[0-9a-f]{64}", value[key])
                    for key in ("baseline_sha256", "feature_base_sha256", "source_sha256"))
@@ -121,8 +133,16 @@ def runtime():
 
 
 def before_stage(work, before, spec, *, historical_data=False):
-    if spec["release_profile"] == IDENTITY_PROFILE:
+    if identity_checks(spec):
         assert not historical_data
+        if spec["release_profile"] == VIDYA_PROFILE:
+            remote = runtime()
+            units = json.loads(remote.run("systemctl", "list-units", "--all", "--type=service,timer",
+                                          "--no-pager", "--output=json", "obu-source-rotation-*", "*aftersales*"))
+            evidence = [{key: unit[key] for key in ("unit", "load", "active", "sub")} for unit in units]
+            assert all(unit["active"] == "inactive" for unit in evidence
+                       if unit["unit"].startswith("obu-source-rotation-")), "Source rotation is not fully retired"
+            remote.save(work / "vidya-service-baseline.json", evidence)
         return identity_module().before_stage(work, before, spec)
     remote = runtime()
     active = json.loads((work / "active-terminals.json").read_text())
@@ -152,7 +172,7 @@ def candidate(new, previous, spec):
     for path, proof in spec["derivations"].items():
         prior = (previous / path).read_bytes().replace(b"\r\n", b"\n")
         assert sha(prior) == proof["baseline_sha256"]
-        if numeric_profile(spec) or spec["release_profile"] == IDENTITY_PROFILE:
+        if numeric_profile(spec) or identity_checks(spec):
             assert (new / path).read_bytes() == (previous / path).read_bytes(), "Existing map navigation changed"
         else:
             assert strip_navigation(path, (new / path).read_bytes()) == prior
@@ -172,8 +192,11 @@ def candidate(new, previous, spec):
 
 
 def summary(work, state):
-    if state["can_spec"]["release_profile"] == IDENTITY_PROFILE:
-        return identity_module().summary(work, state)
+    if identity_checks(state["can_spec"]):
+        result = identity_module().summary(work, state)
+        if state["can_spec"]["release_profile"] == VIDYA_PROFILE:
+            result["vidya"] = vidya_summary()
+        return result
     remote = runtime()
     targets = json.loads((work / "can-terminals.json").read_text())
     fence = state.get("post_restart_baseline", {}).get("database", state["backup"]["database"])["raw_max"]
@@ -345,7 +368,11 @@ def require_ingest(result):
     if "source_identity" in result["can"]:
         value = result["can"]["source_identity"]
         verifier = identity_module().require_observation if value.get("observation_only") else identity_module().require_evidence
-        return verifier(value)
+        verifier(value)
+        if "vidya" in result["can"]:
+            assert result["can"]["vidya"]["numeric_readings"] > 0, "No retained DBC numeric measurement verified"
+            assert result["can"]["vidya"]["independent_comparison"] is True
+        return
     if "historical_verification" in result["can"]:
         assert result["can"]["numeric_interpretation_checked"] is True
         assert result["can"]["physical_ingest_continuity_verified"] is False
@@ -367,6 +394,64 @@ def require_ingest(result):
             "No post-restart numeric CAN reading observed; do not claim parsed-value deployment")
 
 
+def vidya_summary():
+    """Compare key historical scalars directly with retained body bytes, without export."""
+    remote = runtime()
+    # Independently expressed little-endian byte fields from DBC lines 57, 470, 244.
+    fields = {"MotorSpeed": (0x18FF41F0, 0, 2, 1, -6000, -6000, 12000, 0),
+              "B2V_ST2_SOC": (0x1884EFF3, 0, 1, .4, 0, 0, 100, 1),
+              "ODO": (0x18FEF217, 0, 4, .1, 0, 0, 999999.9, 1)}
+    reports, compared, numeric = [], 0, 0
+    with remote.connection() as con:
+        terminals = sorted({identity_module().source_key(row[0], row[1]) for row in con.execute(
+            "SELECT DISTINCT terminal_id,peer_ip FROM raw_frames WHERE message_id=1797 AND terminal_id IS NOT NULL")})
+        assert len(terminals) <= 50
+        for terminal in terminals:
+            query = urlencode({"scope": "all", "terminal_id": terminal, "limit": "1",
+                               "signals": "1", "history": "1", "series": "1", "decoder": "vidya-v1"})
+            data = json.loads(remote.http_bytes("/api/can?" + query))
+            assert data["filters"]["decoder"] == "vidya-v1"
+            assert data.get("preview") is not True
+            history = data["history"]
+            assert 0 <= history["scanned_uploads"] <= 100
+            values, checked, body_cache = [], 0, {}
+            for group in history["series"]:
+                reading = group["reading"]
+                assert group["terminal_id"] == terminal and reading["decoder"] == "vidya-v1"
+                assert reading["spn"] is None and reading["vehicle_mapping_verified"] is False
+                assert reading["category"] != "fuel"
+                numeric += sum(point[4] == "valid" for point in group["points"])
+                values.append({"signal": reading["dbc_signal"], "value": group["points"][0][3],
+                               "status": group["points"][0][4], "unit": reading["unit"]})
+                if reading["dbc_signal"] not in fields:
+                    continue
+                identifier, start, length, scale, offset, low, high, precision = fields[reading["dbc_signal"]]
+                for arrival, index, received, value, status, accepted in group["points"]:
+                    if arrival not in body_cache:
+                        body_cache[arrival] = con.execute(
+                            "SELECT terminal_id,peer_ip,body,received_at,accepted,valid FROM raw_frames WHERE id=?",
+                            (arrival,)).fetchone()
+                    row = body_cache[arrival]
+                    assert row and row[5] and identity_module().source_key(row[0], row[1]) == terminal
+                    assert row[3] == received and bool(row[4]) == accepted
+                    body = row[2]
+                    assert 0 <= index < int.from_bytes(body[:2], "big") <= 84
+                    position = 7 + index * 12
+                    word = int.from_bytes(body[position:position + 4], "big")
+                    assert word & 0x1fffffff == identifier and not word & 0x20000000
+                    raw = int.from_bytes(body[position + 4 + start:position + 4 + start + length], "little")
+                    expected = round(raw * scale + offset, precision)
+                    normal = low <= expected <= high
+                    assert (value, status) == (expected if normal else None, "valid" if normal else "reserved")
+                    checked += 1
+            compared += checked
+            reports.append({"terminal_id": terminal, "scanned_uploads": history["scanned_uploads"],
+                            "has_more": history["has_more"], "signals": values, "compared_points": checked})
+    assert compared > 0, "No retained core Vidya fields independently compared"
+    return {"numeric_readings": numeric, "independent_comparison": True, "compared_points": compared,
+            "terminals": reports, "live_payload_exported": False, "vehicle_mapping_verified": False}
+
+
 def spec_chain(previous_spec, ancestor_spec=None, ancestry_specs=()):
     """Explicit newest-to-oldest chain; no discovery from local deployment state."""
     chain = [previous_spec, *ancestry_specs]
@@ -374,13 +459,15 @@ def spec_chain(previous_spec, ancestor_spec=None, ancestry_specs=()):
         chain.append(ancestor_spec)
     assert len(chain) <= MAX_SPEC_CHAIN, "CAN ancestry exceeds the bounded spec chain"
     for spec in chain:
-        runtime().admitted_spec(spec, can_profile=True)
+        runtime().admitted_spec(spec, **admission_flags(spec))
     assert len({spec["commit"] for spec in chain}) == len(chain), "Repeated CAN ancestry commit"
     assert chain[-1]["release_profile"] == PROFILE, "CAN ancestry must end at the initial CAN spec"
     for child, parent in zip(chain, chain[1:]):
         assert child["baseline_commit"] == parent["commit"], "CAN ancestry link differs"
-        expected = SIGNALS_PROFILE if parent["release_profile"] == PROFILE else PLOTS_PROFILE
-        assert child["release_profile"] == expected, "Unsupported CAN ancestry transition"
+        expected = ({SIGNALS_PROFILE} if parent["release_profile"] == PROFILE else
+                    {PLOTS_PROFILE, IDENTITY_PROFILE} if parent["release_profile"] == PLOTS_PROFILE else
+                    {VIDYA_PROFILE} if parent["release_profile"] == IDENTITY_PROFILE else {PLOTS_PROFILE})
+        assert child["release_profile"] in expected, "Unsupported CAN ancestry transition"
     return chain
 
 
@@ -390,8 +477,8 @@ def inherited_asset(previous_spec, path, ancestor_spec=None, ancestry_specs=()):
         from . import package_release as package
     except ImportError:
         import package_release as package
-    runtime().admitted_spec(previous_spec, can_profile=True)
-    if numeric_profile(previous_spec):
+    runtime().admitted_spec(previous_spec, **admission_flags(previous_spec))
+    if numeric_profile(previous_spec) or identity_checks(previous_spec):
         chain = spec_chain(previous_spec, ancestor_spec, ancestry_specs)
         data = inherited_asset(chain[-1], path)
         for spec in chain[:-1]:
@@ -411,6 +498,10 @@ def inherited_asset(previous_spec, path, ancestor_spec=None, ancestry_specs=()):
 
 def validate_ancestry(previous_spec, ancestor_spec=None, ancestry_specs=()):
     """Rebuild every admitted link, including payload/archive and backend hashes."""
+    try:
+        from . import package_release as package
+    except ImportError:
+        import package_release as package
     chain = spec_chain(previous_spec, ancestor_spec, ancestry_specs)
     inherited = None
     parent = None
@@ -428,7 +519,14 @@ def validate_ancestry(previous_spec, ancestor_spec=None, ancestry_specs=()):
                 for path in spec["served_files"] if path not in NEW_FILES
             }
         else:
-            rebuilt, _, _ = _build_signals(*args, parent, inherited, require_readback=False)
+            complete = inherited.copy()
+            for path in NEW_FILES:
+                blob = package.git("show", parent["commit"] + ":" + path)
+                assert parent["served_files"][path] == {"sha256": sha(blob), "bytes": len(blob)}
+                complete[path] = blob
+            rebuilt, _, _ = _build_signals(*args, parent, complete, require_readback=False,
+                                          source_identity=spec["release_profile"] == IDENTITY_PROFILE,
+                                          vidya=spec["release_profile"] == VIDYA_PROFILE)
         assert rebuilt == spec, "CAN ancestry spec differs from committed derivation: " + spec["commit"]
         parent = spec
     return inherited
@@ -436,6 +534,7 @@ def validate_ancestry(previous_spec, ancestor_spec=None, ancestry_specs=()):
 
 def build_signals(commit, base, feature_base, config, previous_spec, *, require_readback=True,
                   ancestor_spec=None, ancestry_specs=()):
+    assert previous_spec["release_profile"] in {PROFILE, SIGNALS_PROFILE, PLOTS_PROFILE}
     inherited = validate_ancestry(previous_spec, ancestor_spec, ancestry_specs)
     return _build_signals(commit, base, feature_base, config, previous_spec, inherited,
                           require_readback=require_readback)
@@ -457,20 +556,37 @@ def build_source_identity(commit, base, feature_base, config, previous_spec, *, 
                           require_readback=require_readback, source_identity=True)
 
 
+def build_vidya(commit, base, feature_base, config, previous_spec, *, require_readback=True,
+                ancestor_spec=None, ancestry_specs=()):
+    assert previous_spec["release_profile"] == IDENTITY_PROFILE, "DBC overlay needs reviewed identity predecessor"
+    inherited = validate_ancestry(previous_spec, ancestor_spec, ancestry_specs)
+    try:
+        from . import package_release as package
+    except ImportError:
+        import package_release as package
+    for path in NEW_FILES:
+        blob = package.git("show", base + ":" + path)
+        assert previous_spec["served_files"][path] == {"sha256": sha(blob), "bytes": len(blob)}
+        inherited[path] = blob
+    return _build_signals(commit, base, feature_base, config, previous_spec, inherited,
+                          require_readback=require_readback, vidya=True)
+
+
 def _build_signals(commit, base, feature_base, config, previous_spec, inherited, *, require_readback,
-                   source_identity=False):
+                   source_identity=False, vidya=False):
     try:
         from . import package_release as package, settings
     except ImportError:
         import package_release as package
         import settings
     git = package.git
-    runtime().admitted_spec(previous_spec, can_profile=True)
+    runtime().admitted_spec(previous_spec, **admission_flags(previous_spec))
     assert previous_spec["commit"] == base
     plots = numeric_profile(previous_spec)
     assert not source_identity or previous_spec["release_profile"] == PLOTS_PROFILE
-    changed_files = IDENTITY_FILES if source_identity else PLOT_FILES if plots else SIGNAL_FILES
-    new_files = set() if plots else SIGNAL_ADDITIONS
+    assert not vidya or (not source_identity and previous_spec["release_profile"] == IDENTITY_PROFILE)
+    changed_files = VIDYA_FILES if vidya else IDENTITY_FILES if source_identity else PLOT_FILES if plots else SIGNAL_FILES
+    new_files = set() if plots or source_identity or vidya else SIGNAL_ADDITIONS
     assert base == config["expectedPrevious"]["sourceCommit"]
     for pin in (commit, base, feature_base):
         assert re.fullmatch(r"[0-9a-f]{40}", pin)
@@ -522,12 +638,12 @@ def _build_signals(commit, base, feature_base, config, previous_spec, inherited,
                                  "baseline_sha256": sha(blob), "feature_base_sha256": sha(parent),
                                  "source_sha256": sha(source)}
     spec = {"commit": commit, "baseline_commit": base, "feature_base": feature_base,
-            "release_profile": IDENTITY_PROFILE if source_identity else PLOTS_PROFILE if plots else SIGNALS_PROFILE,
+            "release_profile": VIDYA_PROFILE if vidya else IDENTITY_PROFILE if source_identity else PLOTS_PROFILE if plots else SIGNALS_PROFILE,
             "derivations": derivations,
             "files": files, "runtime_changed_files": changed_files,
             "baseline_backend_sha256_lf": backend, "served_files": served,
             "archive_bytes": len(data), "archive_sha256": sha(data), **settings.admission(config)}
-    runtime().admitted_spec(spec, can_profile=True, **({"source_identity": True} if source_identity else {}))
+    runtime().admitted_spec(spec, **admission_flags(spec))
     return spec, data, payloads
 
 

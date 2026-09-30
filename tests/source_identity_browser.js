@@ -13,7 +13,7 @@ async function settled() {
 
 async function main() {
   try {
-    await browser.launch(base + "/can");
+    await browser.launch(base + "/can?decoder=j1939");
     await settled();
     await browser.evaluate("canElement('can-auto').checked=false");
     assert.deepEqual(await browser.evaluate(

@@ -21,7 +21,7 @@ async function settled(failed = false) {
 }
 async function main() {
   try {
-    await browser.launch(base + "/can", {preload});
+    await browser.launch(base + "/can?decoder=j1939", {preload});
     await settled();
     await browser.evaluate("canElement('can-window').value='24';canElement('can-window').dispatchEvent(new Event('change'))");
     await settled();

@@ -53,7 +53,7 @@ async function click(id) {
 }
 async function main() {
   try {
-    await browser.launch(base + "/can", {timezone: "America/Los_Angeles", preload});
+    await browser.launch(base + "/can?decoder=j1939", {timezone: "America/Los_Angeles", preload});
     await settled();
     await change("can-window", "24");
     assert.equal(await evaluate("canElement('can-preview').hidden"), false);

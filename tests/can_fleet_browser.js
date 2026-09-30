@@ -30,7 +30,7 @@ async function checkbox(id) {
 }
 async function main() {
   try {
-    await browser.launch(base + "/can", {timezone:"America/Los_Angeles", preload});
+    await browser.launch(base + "/can?decoder=j1939", {timezone:"America/Los_Angeles", preload});
     await settled();
     await browser.evaluate("canElement('can-auto').checked=false");
     assert.equal(await browser.evaluate("canElement('can-window').value"), "active3");

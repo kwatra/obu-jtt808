@@ -5,7 +5,7 @@ const browser = new ChromiumSession(process.argv[2], ".can-history-browser-");
 const base = process.argv[3];
 async function main() {
   try {
-    await browser.launch(base + "/can");
+    await browser.launch(base + "/can?decoder=j1939");
     await browser.until("typeof canConsole!=='undefined' && !canConsole.busy && !canConsole.pending && canConsole.snapshot");
     await browser.evaluate("canElement('can-window').value='24';canElement('can-window').dispatchEvent(new Event('change'))");
     await browser.until("!canConsole.busy && !canConsole.pending && canConsole.snapshot");

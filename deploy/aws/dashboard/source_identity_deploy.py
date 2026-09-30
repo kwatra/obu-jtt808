@@ -80,7 +80,7 @@ def run_identity_tests(commit):
     return result
 
 
-def main():
+def main(*, vidya=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("commit", help="Full frozen source SHA, not a branch")
     parser.add_argument("--base", required=True, help="Freshly inspected composite chart source")
@@ -107,6 +107,8 @@ def main():
                          if args.initial_can_spec else None,
         "ancestry_specs": [json.loads(path.read_text(encoding="utf-8")) for path in args.ancestor_can_spec],
     }
+    if vidya:
+        inputs["vidya"] = True
     if args.prepare:
         can_deploy.prepare(args.commit, args.base, args.feature_base,
                            published=not args.local_only_prepare, **inputs)

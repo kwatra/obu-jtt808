@@ -1,5 +1,15 @@
 # Parsed CAN readings
 
+## Vidya dictionary update
+
+The CAN page now defaults to the operator-supplied **Vidya Bus / WangHu V1.0**
+dictionary. See [the mapping, validity and coverage contract](vidya-can-dictionary.md).
+It decodes SOC and electric-motor measurements using exact identifiers and
+corrects `18FEF217` to mileage rather than fuel. Legacy generic J1939 remains
+selectable; the descriptions and dated audits below document that earlier
+interpretation, not a vehicle-specific validation. DBC metrics use stable
+signal identities rather than fabricated SPNs. Historical rows are not rewritten.
+
 ## Recorded time-series plots
 
 The CAN page includes **Signals over time**, alongside the existing latest
