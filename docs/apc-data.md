@@ -1,0 +1,161 @@
+# PM-eBus APC requirements and local snapshot support
+
+APC means automatic passenger counting: door sensors count people boarding and
+alighting. It is distinct from an OBU's location report and from ticket sales.
+This implementation parses the tender's proposed JSON and shows **cumulative
+counter snapshots**. It is not a live MQTT integration or a complete authority
+reporting system.
+
+## Government source and evidence
+
+The primary source is CESL's **Amendment 5, 17 January 2024**, tender
+CESL/06/2023-24/PM-eBusSewa/23241106, e-tender 1919, hosted on the
+[official MoHUA PM-eBus portal](https://pm-ebus-sewa.mohua.gov.in/wp-content/uploads/2025/10/AmendNo_5_tenderNo1919.pdf).
+The cover confirms the amendment/date. Source checking downloaded this public
+PDF and used `pypdf.PdfReader(...).pages[index].extract_text()`, with zero-based
+indices 308-310, 313 and 328-330. This identifies the specific tender, not a
+universal mandatory APC wire protocol for every Indian vehicle.
+
+| Requirement / observed document evidence | Printed page / PDF page |
+|---|---|
+| Camera APC at each door; 2/2/1 for 12 m/9 m/7 m buses; integration with ITS/ITMS | 253 / 257 |
+| Bidirectional counting, door-contact control, no double counting, minimum 95% accuracy | 305 / 309, note XIV |
+| Single-vehicle day/week/month/year reports, date range, default daily; table/chart/both and tabular CSV export | 305 / 309, note XV |
+| At least 30-day count retention, no count loss on power interruption, synchronized RTC timestamps, daily/weekly/monthly vehicle/route/fleet CSV reports and control-video access | 306 / 310, Annexure 1 A |
+| Counting-system health monitoring and real-time replication of the onboard count database | 307 / 311, Annexure 1 B |
+| Proposed MQTT transport and JSON message format | 310 / 314, Annexure 2 introduction |
+| Passenger topic `its/vehicle/psgcount`, PUBLISH QoS 1, publish acknowledgement | 325-327 / 329-331, section 3.3.3 |
+| Broader raw operational-data backup of at least 90 days | 134 / 138, clause 20.8.2 |
+
+The phrase "maximum 90day resolution allowed" in note XV is ambiguous; it is
+not interpreted as a verified report-window or retention limit here.
+Schedule S specifies vehicle-health/operational infractions, not an additional
+APC wire schema. Its fleet data-availability requirement is not implemented as
+an APC-specific SLA or automated contractual deduction.
+
+## Proposed incoming fields
+
+The passenger payload has these exact keys:
+
+| Keys | Interpretation |
+|---|---|
+| `Vendor ID`, `15 Digit IMEI number`, `Vehicle number` | Vendor/device/vehicle identity; IMEI is not a JT/T 808 terminal ID |
+| `GPS Fix` | 1 valid fix; 0 invalid fix |
+| `Date value`, `Time in UTC format` | `DDMMYY`, `HHmmss`; UTC according to the tender |
+| `Latitude value`, `Latitude Direction` | Decimal-degree magnitude with N/S |
+| `Longitude value`, `Longitude Direction` | Decimal-degree magnitude with E/W |
+| `Front Door People IN`, `Front Door People OUT` | Front-door boarding/alighting counters |
+| `Back Door People IN`, `Back Door People OUT` | Back-door boarding/alighting counters |
+| `Route No`, `Stop Name`, `Source Name`, `Destination Name` | Reported service context; no inferred route |
+
+The tender illustrates a one-element array containing `Fixed Header`,
+`Variable Header` and `Payload`. Actual MQTT control headers are binary framing
+outside the application JSON. **Unverified:** whether deployed equipment sends
+this envelope, payload-only JSON, JT/T 808 extensions, or another vendor format.
+The existing server preserves Chemito `0x0B12` text
+([protocol.py](../jtt808_server/protocol.py#L361-L362)); this change does not
+reinterpret it as APC or authorize a device/broker configuration change.
+
+Known source defects: the passenger example uses longitude direction **N**
+although the field defines **E/W**; it has surrounding topic/vehicle whitespace,
+mixed numeric/string representations and inconsistent illustrative header
+lengths. The illustrated six-digit message sequence is not the MQTT packet
+identifier range. The parser trims key/text whitespace, rejects duplicate keys
+after trimming, accepts bounded integer strings, and rejects the longitude
+typo rather than silently treating it as east. It does not validate illustrative
+length/sequence metadata as MQTT framing.
+
+**Operator-supplied semantics:** counters are cumulative. The source section
+does not define reset epochs, interval semantics, occupancy, trip identity or
+APC publishing cadence. Repeated cumulative snapshots are never summed.
+Counter decreases could be resets, reordered reports or faults; no cause is
+invented. Occupancy needs an independently verified baseline and reset policy.
+No passenger-total aggregation is implemented until those rules are established.
+
+## Explicit local import and dashboard
+
+Use an existing **local/test** server database, initialized through the normal
+server setup in [the simulator guide](simulator.md#fastest-local-bring-up-powershell).
+Do not run this against the live pilot database without separate approval.
+The importer creates only `apc_imports` and its index; ordinary server startup
+does not create or migrate APC storage.
+
+```powershell
+python -m jtt808_server.apc --database data\simulator-smoke.sqlite3 --input C:\approved-local\apc-packet.json
+```
+
+One UTF-8 file is one payload object, envelope object, or one-envelope array.
+Multi-packet batches, missing required fields, invalid dates/directions/counts,
+non-finite numbers and duplicate JSON keys are rejected explicitly. Years are
+interpreted as 2000-2099. Counts are nonnegative integers no larger than
+2^53-1 to preserve browser integer precision. Coordinates must be unsigned
+magnitudes with the specified hemisphere; no precision is silently rounded.
+Invalid GPS fix can accompany valid counts but never establishes positioning.
+
+Every invocation archives the exact input bytes, including rejected and repeated
+packets. Input is bounded to 64 KiB; oversized files retain only that prefix
+with `raw_truncated=true` and `input_too_large`. There is no deduplication or
+conversion into location rows. Successful imports exit 0; persisted validation
+failures exit 1; file/database failures exit 2. Import summaries omit raw data.
+The database contains sensitive identity/location evidence and needs the same
+access, backup and retention controls as existing server data. Automated
+retention, sensor accuracy and power-loss durability are not certified here.
+
+Enable the existing local dashboard and browse `/apc`. The page shows each
+reported counter, identity, time, route context, GPS evidence and import outcome.
+IMEI filtering is independent of the Locations/CAN terminal selection.
+Times display IST; IST inputs are converted to UTC. Pagination follows import
+ID, not counter value or device time. CSV exports **only the displayed page of
+snapshots**, with explicit cumulative provenance and spreadsheet-formula
+escaping, not authority-ready aggregated passenger reports.
+
+`GET /api/apc` accepts `imei`, `outcome=all|valid|rejected`, `limit` (1-500),
+`before_id`, and timezone-qualified reported-time `from`/`to`. Time bounds are
+inclusive; rejected packets without a valid timestamp/IMEI are excluded by those
+filters. It returns `available=false` explicitly if APC has never been imported.
+Read-only queries have a two-second execution deadline. Raw JSON, unknown
+fields and credentials never enter this API. The dashboard still rejects POST
+and non-loopback Host headers; no import HTTP endpoint is added.
+
+Implementation: [parser/importer](../jtt808_server/apc.py),
+[read-only dashboard](../jtt808_server/dashboard.py),
+[APC page](../jtt808_server/dashboard_assets/apc.html).
+Focused verification:
+
+```powershell
+python -m unittest tests.test_apc -v
+node tools\check_doc_links.js
+```
+
+Tests use fabricated data, including the longitude defect, exact rejected/raw
+retention, cumulative duplicates without summation, bounded queries, HTTP
+guards and a real Chromium page over a temporary database when installed.
+No live capture, physical firmware, MQTT broker, AWS deployment or regulatory
+destination is verified or changed.
+
+### Local validation outcome
+
+`python -m unittest tests.test_can_deployment tests.test_apc -v` passed
+17 tests, including the real Chromium APC page and unchanged CAN deployment
+guards. `node tools\check_doc_links.js` checked 271 local links across 18
+Markdown files with no errors; JavaScript syntax and `git diff --check` passed.
+
+The final `python -m unittest discover -s tests -v` ran 435 tests in
+182.780 seconds: 433 passed, one expected optional-capture skip, and one error.
+`test_28_buses_and_54000_arrivals_fit_unchanged_two_second_can_deadline`
+expected the scaled CAN query to finish within its existing two-second
+deadline; SQLite returned `OperationalError: interrupted` during activity
+aggregation. The focused scale suite reproduced this, and running those same
+tests with the unmodified `HEAD` dashboard from source commit
+`00fed4f54cdd432018d653c549050ebf28626af8` also reproduced it.
+This establishes a baseline failure in this environment, not its underlying
+performance cause. No deadline or assertion was relaxed; the full suite is
+not claimed green.
+
+Initial new-test failures identified an importer connection-handle leak
+(SQLite transaction context alone does not close the connection) and a
+12-hour/24-hour display mismatch; both were corrected. The first integrated
+run also rejected an added Locations navigation line under the historical CAN
+overlay guard. That addition was removed; Locations remains unchanged.
+APC is linked from CAN and available directly at `/apc`. Deployment tooling
+and historical test assertions remain unchanged.

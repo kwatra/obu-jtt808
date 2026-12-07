@@ -14,6 +14,11 @@ Never modify or intercept the regulatory AIS 140 destination for this service.
 
 ## Supported scope
 
+For proposed PM-eBus passenger-count JSON, see
+[APC requirements and local imports](docs/apc-data.md). The read-only `/apc`
+page displays operator-declared cumulative snapshots; live MQTT ingestion,
+device mapping, reset rules and aggregated authority reports are not implemented.
+
 - Observed legacy JT/T 808-2011/2013-compatible Chemito header family.
 - JT/T 808-2019 versioned headers and 20-digit terminal identities for the same
   implemented pilot message set.

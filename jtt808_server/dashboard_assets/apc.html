@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fieldnotes | Passenger counters</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/dashboard.css">
+  <link rel="stylesheet" href="/assets/apc.css">
+  <script defer src="/assets/apc.js"></script>
+</head>
+<body>
+  <a class="skip" href="#apc-workspace">Skip to passenger counters</a>
+  <header class="masthead"><a class="wordmark" href="/">fieldnotes</a><span class="read-only">READ ONLY</span></header>
+  <nav class="page-links" aria-label="Dashboard pages"><a href="/">Locations</a><a href="/can">CAN data</a><a href="/apc" aria-current="page">APC data</a></nav>
+  <main id="apc-workspace" tabindex="-1">
+    <h1>Automatic passenger counters</h1>
+    <p class="notice">LOCAL IMPORT ONLY / No live MQTT integration. Counts are operator-declared cumulative snapshots, not interval passenger totals. Reset rules and IMEI-to-OBU mapping are unverified. Occupancy is not calculated.</p>
+    <form id="apc-filters" class="history-toolbar">
+      <label>IMEI / independent of JT/T terminal<input id="apc-imei" type="text" inputmode="numeric" pattern="[0-9]{15}" maxlength="15"></label>
+      <label>Outcome<select id="apc-outcome"><option value="all">All imports</option><option value="valid">Valid packets</option><option value="rejected">Rejected imports</option></select></label>
+      <label>Reported from / IST<input id="apc-from" type="datetime-local" step="1"></label>
+      <label>Reported to / IST<input id="apc-to" type="datetime-local" step="1"></label>
+      <button type="submit">Apply / refresh</button>
+      <button id="apc-csv" type="button" disabled>Export this page / CSV snapshots</button>
+    </form>
+    <p id="apc-status" role="status">Loading local imports...</p>
+    <p id="apc-error" class="notice error" role="alert" hidden></p>
+    <div class="table-scroll">
+      <table><caption>Cumulative counter snapshots / no summation; duplicate imports remain separate</caption>
+        <thead><tr><th>Import / outcome</th><th>Reported / IST</th><th>Vehicle / IMEI / vendor</th><th>Front IN</th><th>Front OUT</th><th>Back IN</th><th>Back OUT</th><th>Route / stop / source / destination</th><th>GPS evidence</th></tr></thead>
+        <tbody id="apc-rows"></tbody>
+      </table>
+    </div>
+    <button id="apc-older" type="button" disabled>Older imports</button>
+    <p>CSV contains only the displayed page, not complete daily/weekly/monthly vehicle, route or fleet reports. Time filters use reported UTC instants; rejected packets without a valid timestamp are excluded when time bounds are applied.</p>
+  </main>
+</body>
+</html>

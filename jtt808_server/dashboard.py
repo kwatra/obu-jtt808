@@ -16,6 +16,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, quote, urlparse, urlsplit
 
 from .can_signals import readings as can_readings
+from .apc import APCError, snapshot as apc_snapshot
 from .config import DashboardConfig
 from .observability import Metrics
 from .protocol import ProtocolError, location_event_identity, parse_can_upload, parse_frame, parse_location
@@ -28,6 +29,8 @@ ASSET_TYPES = {
     "dashboard.js": "text/javascript; charset=utf-8",
     "can.css": "text/css; charset=utf-8",
     "can.js": "text/javascript; charset=utf-8",
+    "apc.js": "text/javascript; charset=utf-8",
+    "apc.css": "text/css; charset=utf-8",
     "leaflet.css": "text/css; charset=utf-8",
     "leaflet.js": "text/javascript; charset=utf-8",
 }
@@ -45,6 +48,15 @@ class DashboardQueries:
     def __init__(self, database_path: str, config: DashboardConfig):
         self.database_path = database_path
         self.config = config
+
+    def apc_snapshot(self, query: dict[str, list[str]]) -> dict[str, Any]:
+        try:
+            with closing(self._connect()) as connection:
+                deadline = time.monotonic() + 2
+                connection.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
+                return apc_snapshot(connection, query)
+        except APCError as exc:
+            raise DashboardQueryError(str(exc)) from None
 
     def snapshot(
         self,
@@ -1393,9 +1405,13 @@ class DashboardServer:
                             send_body=send_body,
                         )
                     return
-                if parsed_url.path in {"/api/logs", "/api/can"}:
+                if parsed_url.path in {"/api/logs", "/api/can", "/api/apc"}:
                     try:
-                        query = queries.can_snapshot if parsed_url.path == "/api/can" else queries.event_log
+                        query = {
+                            "/api/can": queries.can_snapshot,
+                            "/api/logs": queries.event_log,
+                            "/api/apc": queries.apc_snapshot,
+                        }[parsed_url.path]
                         payload = query(
                             parse_qs(parsed_url.query, keep_blank_values=True)
                         )
@@ -1422,6 +1438,7 @@ class DashboardServer:
                         self._send(
                             503,
                             b'{"error":"CAN data unavailable"}\n' if parsed_url.path == "/api/can"
+                            else b'{"error":"APC data unavailable"}\n' if parsed_url.path == "/api/apc"
                             else b'{"error":"log data unavailable"}\n',
                             "application/json; charset=utf-8",
                             send_body=send_body,
@@ -1429,6 +1446,9 @@ class DashboardServer:
                     return
                 if parsed_url.path in {"/can", "/can.html"}:
                     self._asset("can.html", "text/html; charset=utf-8", send_body)
+                    return
+                if parsed_url.path in {"/apc", "/apc.html"}:
+                    self._asset("apc.html", "text/html; charset=utf-8", send_body)
                     return
                 if parsed_url.path in {"/", "/index.html"}:
                     self._asset("index.html", "text/html; charset=utf-8", send_body)

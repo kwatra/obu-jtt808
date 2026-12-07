@@ -1,0 +1,9 @@
+#apc-workspace { padding-bottom: 28px; }
+#apc-filters { padding: 16px 0; }
+#apc-filters label { display: grid; gap: 6px; max-width: 100%; }
+.table-scroll { overflow: auto; max-height: 65vh; }
+.table-scroll table { border-collapse: collapse; min-width: 1050px; width: 100%; background: white; }
+.table-scroll th, .table-scroll td { text-align: left; padding: 10px; border-bottom: 1px solid var(--line); font-size: 12px; max-width: 240px; overflow-wrap: anywhere; }
+.table-scroll th { position: sticky; top: 0; background: var(--paper, white); }
+.table-scroll caption { text-align: left; padding: 10px 0; }
+#apc-older { margin-top: 14px; }
