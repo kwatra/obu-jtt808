@@ -159,3 +159,40 @@ run also rejected an added Locations navigation line under the historical CAN
 overlay guard. That addition was removed; Locations remains unchanged.
 APC is linked from CAN and available directly at `/apc`. Deployment tooling
 and historical test assertions remain unchanged.
+
+## Chemito binary APC sample and decoder contract test
+
+The operator-supplied `sample summary of Chemito Backend protocol (1).docx`,
+section 26, pages 26-27, specifies APC upload message **`0x0B19`**. Its basic
+body occupies 47 bytes, followed by an optional additional-information list.
+This is a vendor binary format, distinct from the tender JSON above. The
+document supplies a layout but no complete APC hex frame; the
+[sample frame](../tests/data/chemito-apc-0b19-synthetic.hex) is synthetic, not
+a physical-device capture. It is the same frame created for the operator's
+sample request, with no trailing extensions.
+
+The [expected decoded output](../tests/data/chemito-apc-0b19-synthetic.expected.json)
+records route 885, station 3, door 1, 25 reported onboard, 8 boarding and
+3 alighting. Door 1 is not assumed to be the front door. Current passengers
+is a vehicle-wide reported value, not boarding minus alighting. This vendor
+excerpt does not establish cumulative/interval count semantics, resets,
+timezones or southern/western hemisphere encoding. The fixture therefore
+retains positive coordinate magnitudes, timezone-less calendar text and
+explicitly unspecified count semantics. Year 26 is interpreted as 2026 for
+this synthetic sample; business type 1 uses section 27's UP reference.
+
+Run the [fixture-based contract tests](../tests/test_chemito_apc_protocol.py):
+
+```powershell
+python -m unittest tests.test_chemito_apc_protocol -v
+```
+
+Both tests read the hex file and call the checked-in `parse_frame`. The body
+test then calls the checked-in `parse_message_body` and compares its complete
+output with the independent expected JSON. It contains no test-only APC
+decoder, runtime-generated packet, skip or expected-failure marker.
+**The body contract is currently failing:** `parse_message_body` has no
+`0x0B19` dispatch and returns only `raw_hex`. Generic frame/checksum parsing
+does not establish application-body support. These additive tests do not
+implement or enable binary APC ingestion, dashboard display, device access
+or deployment.
