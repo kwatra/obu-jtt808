@@ -437,6 +437,18 @@ automatic deployment retry**. A new source, backup, guarded windows and explicit
 activation decision are required. No claim is made that the earlier full-audit
 performance issue or physical-bus continuity is resolved.
 
+The corrected helper was published as
+`7b41f1fd75d59196244f94c648df3663deedd7e1`; all 34 changed paths were again
+read back byte-for-byte from `main`. Its first local frozen preparation
+returned `RuntimeError` before writing a preparation receipt. The failing
+subcommand/diagnostic was not retained by that invocation; its cause is unknown.
+The incomplete immutable artifact directory was preserved, not overwritten.
+Separate phase diagnosis using its frozen assets then passed 12 identity tests,
+27 protocol/decoder/service tests, inherited Locations browsers and every
+CAN/identity/Vidya/APC browser. These diagnostic reruns are not substituted for
+a successful complete preparation receipt. A subsequent candidate must use
+a new source/artifact directory and pass the entire preparation command.
+
 ## DBC source notice attempts, 30 September 2026
 
 The operator authorized deploying the notice naming `Vidya_Bus_DBC.dbc`
