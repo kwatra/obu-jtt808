@@ -14,6 +14,10 @@ Never modify or intercept the regulatory AIS 140 destination for this service.
 
 ## Supported scope
 
+For a complete source-pinned inventory, see
+[Server functionality](docs/server-functionality.md), including protocol,
+storage, dashboards, CAN dictionaries, local APC imports and explicit limitations.
+
 For proposed PM-eBus passenger-count JSON, see
 [APC requirements and local imports](docs/apc-data.md). The read-only `/apc`
 page displays operator-declared cumulative snapshots; live MQTT ingestion,
