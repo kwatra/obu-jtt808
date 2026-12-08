@@ -191,8 +191,45 @@ Both tests read the hex file and call the checked-in `parse_frame`. The body
 test then calls the checked-in `parse_message_body` and compares its complete
 output with the independent expected JSON. It contains no test-only APC
 decoder, runtime-generated packet, skip or expected-failure marker.
-**The body contract is currently failing:** `parse_message_body` has no
-`0x0B19` dispatch and returns only `raw_hex`. Generic frame/checksum parsing
-does not establish application-body support. These additive tests do not
-implement or enable binary APC ingestion, dashboard display, device access
-or deployment.
+The body contract initially failed because `parse_message_body` had no
+`0x0B19` dispatch and returned only `raw_hex`. It now dispatches to
+`parse_chemito_apc`, matching the original expected output without changing
+the sample assertions. Generic frame/checksum parsing alone still does not
+establish application-body support.
+
+The decoder requires a 47-1023-byte body, validates documented upload types,
+coordinate magnitudes, direction, door range and both BCD calendar values,
+and handles signed altitude and the documented scaling. Calendar years use
+2000-2099, with no timezone conversion or inferred timestamp ordering.
+Reserved flag bits and station-type value 3 remain explicit. Unspecified
+business types retain the numeric value with a null label; known labels cite
+the section 27 reference. Additional-information TLVs, when present, appear
+under `extensions` as ordered `id`, `length`, `raw_hex` objects, preserving
+unknown IDs, duplicates and zero-length values. That optional key is omitted
+when no extensions are present, preserving the original sample contract.
+Truncated fields/TLVs, oversized bodies, encryption and subpackaging raise
+`ProtocolError`; no unsupported data is silently treated as a decoded report.
+The containing `Message` retains the raw frame and complete body.
+
+This is **decoder-only support** for legacy and versioned headers. The
+server's `SUPPORTED_UPLINKS` is unchanged: a valid APC body can be retained as
+decoded evidence in a rejected raw-frame row, but receives an unsupported
+response, not success. There is no binary APC acceptance, dedicated APC
+storage/import, dashboard integration, deployment or device operation.
+Tender JSON import/dashboard behavior is unchanged.
+
+Additional [decoder edge-case tests](../tests/test_chemito_apc_decoder.py):
+
+```powershell
+python -m unittest tests.test_protocol tests.test_chemito_apc_protocol tests.test_chemito_apc_decoder -v
+```
+
+Decoder validation: `python -m unittest tests.test_protocol tests.test_can_protocol
+tests.test_chemito_apc_protocol tests.test_chemito_apc_decoder -v` passed all
+24 tests, including the unchanged sample contract. `node tools\check_doc_links.js`
+and `git diff --check` passed. `python -m unittest discover -s tests -v` ran
+445 tests in 138.501 seconds: 443 passed, one optional-capture skip and the
+same previously documented scaled-CAN two-second deadline error,
+`sqlite3.OperationalError: interrupted` in `_activity_counts`. The full suite
+is not green; no existing test or deadline was changed. This is local
+validation, not firmware or AWS verification.

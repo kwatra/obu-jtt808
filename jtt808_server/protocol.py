@@ -39,6 +39,7 @@ MESSAGE_NAMES = {
     0x0200: "location_report",
     0x0705: "can_bus_upload",
     0x0B12: "chemito_json_status",
+    0x0B19: "chemito_apc_upload",
     0x0FF0: "chemito_time_window",
     0x8001: "platform_common_response",
     0x8100: "registration_response",
@@ -360,6 +361,8 @@ def parse_message_body(message: Message) -> dict[str, Any]:
         return parse_chemito_properties(message.body, message.header)
     if message_id == 0x0B12:
         return {"text": message.body.decode("latin-1"), "raw_hex": message.body.hex().upper()}
+    if message_id == 0x0B19:
+        return parse_chemito_apc(message.body, message.header)
     if message_id == 0x0FF0:
         return parse_chemito_time_window(message.body, message.header)
     return {"raw_hex": message.body.hex().upper()}
@@ -444,13 +447,135 @@ def parse_registration(body: bytes, versioned: bool) -> dict[str, Any]:
     }
 
 
-def _decode_bcd_time(data: bytes, header: Header | None = None) -> tuple[str, str]:
+def _decode_bcd_time(
+    data: bytes, header: Header | None = None, *, assume_utc: bool = True
+) -> tuple[str, str]:
     try:
         digits = decode_bcd(data)
         value = datetime.strptime("20" + digits, "%Y%m%d%H%M%S")
     except (ProtocolError, ValueError) as exc:
         raise ProtocolError("bcd_time", f"invalid BCD timestamp {data.hex().upper()}", header) from exc
-    return digits, value.isoformat(timespec="seconds") + "Z"
+    return digits, value.isoformat(timespec="seconds") + ("Z" if assume_utc else "")
+
+
+def parse_chemito_apc(body: bytes, header: Header | None = None) -> dict[str, Any]:
+    """Decode the vendor summary's section 26; clock/count semantics are unknown."""
+    if header is not None and header.encryption:
+        raise ProtocolError(
+            "application_encryption_unsupported",
+            "Chemito APC application-layer encryption is unsupported",
+            header,
+        )
+    if header is not None and header.subpackaged:
+        raise ProtocolError(
+            "subpackaging_unsupported", "Chemito APC subpackaging is unsupported", header
+        )
+    if not 47 <= len(body) <= MAX_BODY_LENGTH:
+        raise ProtocolError(
+            "message_body", "Chemito APC upload requires 47-1023 body bytes", header
+        )
+
+    upload_types = {
+        0: "APC count",
+        1: "closing timeout",
+        2: "power down reboot",
+        3: "abnormal dropout",
+    }
+    if body[4] not in upload_types:
+        raise ProtocolError("message_body", "Chemito APC upload type must be 0-3", header)
+    latitude = _u32(body, 12)
+    longitude = _u32(body, 16)
+    if latitude > 90_000_000 or longitude > 180_000_000:
+        raise ProtocolError("message_body", "Chemito APC coordinate magnitude is out of range", header)
+    if _u16(body, 24) > 359:
+        raise ProtocolError("message_body", "Chemito APC direction must be 0-359", header)
+    if not 1 <= body[40] <= 8:
+        raise ProtocolError("message_body", "Chemito APC door location must be 1-8", header)
+
+    _, start = _decode_bcd_time(body[28:34], header, assume_utc=False)
+    _, end = _decode_bcd_time(body[34:40], header, assume_utc=False)
+    extensions: list[dict[str, Any]] = []
+    offset = 47
+    while offset < len(body):
+        if offset + 2 > len(body):
+            raise ProtocolError("message_body", "Chemito APC extension header is truncated", header)
+        extension_id, length = body[offset], body[offset + 1]
+        end_offset = offset + 2 + length
+        if end_offset > len(body):
+            raise ProtocolError(
+                "message_body", f"Chemito APC extension 0x{extension_id:02X} is truncated", header
+            )
+        extensions.append({
+            "id": extension_id,
+            "length": length,
+            "raw_hex": body[offset + 2:end_offset].hex().upper(),
+        })
+        offset = end_offset
+
+    business_types = {
+        0x01: "UP",
+        0x02: "DOWN",
+        0x03: "Circular",
+        0x05: "Stop at sub station",
+        0x80: "Leave the station",
+        0x81: "Enter the station",
+        0x82: "Add gasoline",
+        0x83: "Add gas",
+        0x84: "Charging",
+        0x85: "Light maintenance",
+        0x86: "Heavy maintenance",
+        0x87: "Insure level 1",
+        0x88: "Insure level 2",
+        0x89: "Insure level 3",
+        0x8A: "Place",
+        0x8B: "Stop",
+        0x8C: "Cancel schedule",
+    }
+    business_label = business_types.get(body[5])
+    flags = body[11]
+    parsed: dict[str, Any] = {
+        "line_number": _u32(body, 0),
+        "apc_upload_type": body[4],
+        "apc_upload_type_label": upload_types[body[4]],
+        "business_type": body[5],
+        "business_type_label": (
+            f"{business_label}, using the document's business-type reference in section 27"
+            if business_label is not None else None
+        ),
+        "station_number": _u32(body, 6),
+        "station_serial_number": body[10],
+        "flags_hex": f"{flags:02X}",
+        "flags": {
+            "manual_trigger": bool(flags & 0x01),
+            "reissued": bool(flags & 0x02),
+            "located": bool(flags & 0x04),
+            "station_type": ("ordinary", "start", "end", "reserved")[(flags >> 3) & 3],
+            "reserved_bits": flags >> 5,
+        },
+        "latitude_raw": latitude,
+        "longitude_raw": longitude,
+        "latitude_magnitude_degrees": latitude / 1_000_000,
+        "longitude_magnitude_degrees": longitude / 1_000_000,
+        "altitude_metres": int.from_bytes(body[20:22], "big", signed=True),
+        "speed_raw": _u16(body, 22),
+        "speed_kmh": _u16(body, 22) / 10,
+        "direction_degrees": _u16(body, 24),
+        "mileage_raw": _u16(body, 26),
+        "mileage_km": _u16(body, 26) / 10,
+        "start_time_bcd_hex": body[28:34].hex().upper(),
+        "end_time_bcd_hex": body[34:40].hex().upper(),
+        "start_time_text": start,
+        "end_time_text": end,
+        "timezone": None,
+        "door_location": body[40],
+        "current_passengers": _u16(body, 41),
+        "passengers_get_on": _u16(body, 43),
+        "passengers_get_off": _u16(body, 45),
+        "count_semantics": "unspecified_by_vendor_document",
+    }
+    if extensions:
+        parsed["extensions"] = extensions
+    return parsed
 
 
 def parse_location(body: bytes, header: Header | None = None) -> dict[str, Any]:
