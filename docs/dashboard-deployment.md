@@ -559,3 +559,30 @@ not live-bus continuity evidence. One post-activation observation replaces the
 four live-traffic intervals. Backup, rollback timer, actual service-user config
 validation, old-row/schema/protected-file preservation, served browsers,
 source pins and complete SSH firewall restoration remain mandatory.
+
+## Initial APC snapshot overlay
+
+`apc_deploy.py` explicitly selects `apc-snapshots-v1` over a reviewed
+`vidya-dbc-v1` predecessor. It admits exactly six runtime paths:
+`apc.py`, `dashboard.py`, `can.html`, and the three `apc.html`/`apc.js`/`apc.css`
+assets. Only the APC module and APC assets may be added. Inherited Locations,
+CAN JavaScript/CSS, decoder, ingest, configuration and vendor bytes stay unchanged.
+This is not a full-tree checkout and does not activate unrelated older
+Locations features that remain absent from the inherited runtime.
+
+Use the same explicit base, feature-base, predecessor/ancestor specifications,
+private settings, preparation, guarded staging/activation and retirement
+arguments as `source_identity_deploy.py`, but invoke
+`python "$Tool\apc_deploy.py"` instead. Preparation and served-asset checks
+require all inherited synthetic browser suites plus the real APC browser.
+The complete source-identity and Vidya audits remain mandatory; no audit,
+query, activation, rollback or SSH deadline is extended.
+
+Initial APC deployment requires that `apc_imports` does not already exist.
+On-VM verification checks the read-only `/api/apc?limit=1` response, its explicit
+unavailable-storage/cumulative/unverified semantics, and continued absence of
+that table. No importer, MQTT client, data upload or APC migration is executed.
+Physical-ingest continuity retains the existing per-active-terminal gates;
+empty APC output is not evidence that a passenger sensor is connected.
+Existing imported APC data or a different predecessor needs separate review.
+Publishing this profile or passing local/mock checks does not prove deployment.

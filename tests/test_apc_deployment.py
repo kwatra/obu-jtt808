@@ -1,0 +1,225 @@
+from contextlib import ExitStack, closing, nullcontext, redirect_stdout
+from copy import deepcopy
+import io
+import json
+from pathlib import Path
+import sqlite3
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+from deploy.aws.dashboard import can_deploy, can_release as can, package_release, remote_release as remote, settings
+from jtt808_server.config import DashboardConfig
+from jtt808_server.dashboard import DashboardQueries
+from jtt808_server.storage import SQLiteStore
+from tests.test_source_identity_deployment import IdentityHistory
+
+
+class APCAdmissionTests(unittest.TestCase):
+    def setUp(self):
+        self.h = h = IdentityHistory()
+        self.addCleanup(patch.stopall)
+        patch.object(package_release, "git", side_effect=h.git).start()
+        plots, numeric, initial = h.specs()
+        latest = can.build_signals(h.next, h.plots, h.docs, h.config(h.plots), plots,
+                                  ancestry_specs=[numeric, initial], require_readback=False)[0]
+        identity = can.build_source_identity(
+            h.identity, h.next, h.feature_identity, h.config(h.next), latest,
+            ancestry_specs=[plots, numeric, initial], require_readback=False)[0]
+        self.vidya, self.commit = "b" * 40, "c" * 40
+        h.trees[self.vidya] = h.trees[h.identity].copy()
+        for path in can.VIDYA_FILES:
+            h.trees[self.vidya][path] = ("vidya " + path + "\n").encode()
+        self.ancestors = [identity, latest, plots, numeric, initial]
+        self.previous = can.build_vidya(
+            self.vidya, h.identity, h.identity, h.config(h.identity), identity,
+            ancestry_specs=self.ancestors[1:], require_readback=False)[0]
+        h.trees[self.commit] = h.trees[self.vidya].copy()
+        for path in can.APC_FILES:
+            h.trees[self.commit][path] = ("apc " + path + "\n").encode()
+
+    def build(self):
+        return can.build_apc(
+            self.commit, self.vidya, self.vidya, self.h.config(self.vidya), self.previous,
+            ancestry_specs=self.ancestors, require_readback=False)
+
+    def test_exact_payload_and_explicit_admission_preserve_map_and_decoder(self):
+        spec, archive, payloads = self.build()
+        expected = {"jtt808_server/apc.py", "jtt808_server/dashboard.py",
+                    *{can.PREFIX + name for name in ("can.html", "apc.html", "apc.js", "apc.css")}}
+        self.assertEqual(set(payloads), expected)
+        self.assertEqual(spec["runtime_changed_files"], sorted(expected))
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as source:
+            self.assertEqual(source.getnames(), sorted(expected))
+            for name in source.getnames():
+                self.assertEqual(source.extractfile(name).read(), self.h.trees[self.commit][name])
+        self.assertEqual(can.additions(spec), expected - {"jtt808_server/dashboard.py", can.PREFIX + "can.html"})
+        self.assertIs(remote.admitted_spec(spec, can_profile=True, apc=True), spec)
+        for flags in ({}, {"can_profile": True}, {"can_profile": True, "vidya": True},
+                      {"apc": True}, {"can_profile": True, "source_identity": True, "apc": True}):
+            with self.subTest(flags=flags), self.assertRaises(AssertionError):
+                remote.admitted_spec(spec, **flags)
+        for path in settings.SERVED:
+            self.assertEqual(spec["served_files"][path], self.previous["served_files"][path])
+        for path in (can.PREFIX + "can.js", can.PREFIX + "can.css"):
+            self.assertEqual(spec["served_files"][path], self.previous["served_files"][path])
+        decoder = "jtt808_server/can_signals.py"
+        self.assertEqual(spec["baseline_backend_sha256_lf"][decoder],
+                         can.sha(self.h.trees[self.commit][decoder]))
+        can.validate_ancestry(spec, ancestry_specs=[self.previous, *self.ancestors])
+        self.assertEqual(self.build()[1], archive)
+
+    def test_extra_missing_or_tampered_runtime_is_rejected(self):
+        original = deepcopy(self.h.trees)
+        for path in ("jtt808_server/storage.py", "jtt808_server/protocol.py",
+                     "jtt808_server/can_signals.py", "config/devices.json", can.OLD_JS,
+                     can.PREFIX + "index.html", can.PREFIX + "can.js"):
+            self.h.trees[self.commit][path] = b"unexpected\n"
+            with self.subTest(extra=path), self.assertRaises(AssertionError):
+                self.build()
+            self.h.trees = deepcopy(original)
+        for path in can.APC_FILES:
+            if path in can.APC_ADDITIONS:
+                del self.h.trees[self.commit][path]
+            else:
+                self.h.trees[self.commit][path] = self.h.trees[self.vidya][path]
+            with self.subTest(missing=path), self.assertRaises(AssertionError):
+                self.build()
+            self.h.trees = deepcopy(original)
+        self.previous["archive_sha256"] = "f" * 64
+        with self.assertRaises(AssertionError):
+            self.build()
+
+    def test_generic_verify_cannot_accept_apc_manifest_without_its_spec(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / "state.json").write_text(json.dumps({
+                "manifest": {"release_type": "apc_snapshots_v1_overlay"}}))
+            with self.assertRaises(AssertionError):
+                remote.verify(work)
+
+    def test_initial_stage_rejects_existing_apc_data_before_backup(self):
+        spec = self.build()[0]
+        with closing(sqlite3.connect(":memory:")) as con:
+            con.execute("CREATE TABLE apc_imports(id INTEGER)")
+            with patch.object(Path, "read_text", return_value=json.dumps({
+                    "release_type": "vidya_dbc_v1_overlay"})), \
+                    patch.object(remote, "connection", return_value=nullcontext(con)), \
+                    patch.object(can.identity_module(), "before_stage") as stage:
+                with self.assertRaisesRegex(AssertionError, "existing imported data"):
+                    can.before_stage(Path("synthetic"), {"previous_release": "previous"}, spec)
+                stage.assert_not_called()
+
+    def test_apc_profile_requires_frozen_vidya_and_apc_browser(self):
+        spec = self.build()[0]
+        with patch.object(can_deploy.identity_tools(), "pin_sources") as pin, \
+                patch.object(can_deploy, "can_browser", return_value={"apc_browser": True}) as browser:
+            self.assertTrue(can_deploy.profile_browser(Path("synthetic"), spec)["apc_browser"])
+            pin.assert_called_once_with(self.commit)
+            self.assertTrue(browser.call_args.kwargs["vidya"])
+            self.assertTrue(browser.call_args.kwargs["apc"])
+
+    def test_finalization_requires_apc_evidence_not_only_inherited_audits(self):
+        state = {"can_spec": {"release_profile": can.APC_PROFILE}}
+        result = {"can": {"source_identity": {}, "vidya": {}}}
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / "state.json").write_text(json.dumps(state))
+            with patch.object(remote, "verify", return_value=result), \
+                    patch.object(can.identity_module(), "require_evidence"):
+                with self.assertRaisesRegex(AssertionError, "read-only APC audit"):
+                    remote.finalize(work)
+            self.assertFalse((work / "finalized").exists())
+
+    def test_controller_retains_explicit_admission_deadlines_observations_and_cleanup(self):
+        spec = self.build()[0]
+        work = "/var/backups/obu-jtt808/live-dashboard-" + self.commit[:12] + "-20261208T000000Z"
+        operations = []
+
+        def action(operation, shell, **kwargs):
+            operations.append(operation)
+            if operation == "stage":
+                self.assertIn("--apc-profile --authorize-change", shell)
+                self.assertNotIn("--historical-data", shell)
+                return [{"kind": "preflight", "inherited_vendor_sha256": {}},
+                        {"kind": "staged_not_activated", "work": work}]
+            if operation == "activate":
+                self.assertEqual(kwargs["timeout"], 90)
+            if operation == "observe":
+                self.assertEqual(kwargs["timeout"], 45)
+                self.assertTrue(kwargs["read_only"])
+                self.assertIn("--observation-only", shell)
+            if operation == "finalize":
+                self.assertEqual(kwargs["timeout"], 90)
+            return [{"can": {}, "manifest_sha256": "d" * 64}]
+
+        with tempfile.TemporaryDirectory() as folder, ExitStack() as stack, redirect_stdout(io.StringIO()):
+            stack.enter_context(patch.object(can_deploy, "validate_prepared", return_value=(Path(folder), spec)))
+            stack.enter_context(patch.object(can_deploy.deploy, "command", return_value=self.commit.encode()))
+            for name in ("trust_files", "verify_inherited_vendor", "budget"):
+                stack.enter_context(patch.object(can_deploy.deploy, name))
+            for name, value in (("HOST", "synthetic"), ("SSH", [])):
+                stack.enter_context(patch.object(can_deploy.deploy, name, value, create=True))
+            for name, value in (("ROOT", Path(folder)), ("NETWORK", True), ("MUTATIONS", True)):
+                stack.enter_context(patch.object(can_deploy.guard, name, value))
+            for name in ("open_window", "check"):
+                stack.enter_context(patch.object(can_deploy.guard, name))
+            require = stack.enter_context(patch.object(can_deploy.guard, "require_watchdog"))
+            restore = stack.enter_context(patch.object(can_deploy.guard, "restore"))
+            retire = stack.enter_context(patch.object(can_deploy.guard, "retire_watchdog"))
+            stack.enter_context(patch.object(can_deploy.guard, "public_checks",
+                                            return_value={"reachable": {22: False}}))
+            stack.enter_context(patch.object(can_deploy, "remote_action", side_effect=action))
+            stack.enter_context(patch.object(can_deploy, "served_check"))
+            stack.enter_context(patch.object(can, "require_ingest"))
+            stack.enter_context(patch.object(can_deploy.time, "sleep"))
+            can_deploy.execute(self.commit, self.vidya, self.vidya, "e" * 32,
+                               source_identity=True, apc=True)
+            self.assertEqual(operations, ["stage", "activate", *["observe"] * 4, "finalize"])
+            require.assert_any_call("e" * 32, minimum_remaining=540)
+            restore.assert_called_once()
+            retire.assert_called_once_with("e" * 32)
+
+
+class APCLiveReadOnlyAuditTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.database = str(Path(self.directory.name) / "synthetic.sqlite3")
+        self.store = SQLiteStore(self.database)
+        self.store.open()
+        self.addCleanup(self.store.close)
+        self.queries = DashboardQueries(self.database, DashboardConfig())
+
+    def evidence(self, tamper=None):
+        def http(route):
+            data = self.queries.apc_snapshot(parse_qs(urlsplit(route).query))
+            if tamper:
+                tamper(data)
+            return json.dumps(data).encode()
+
+        with patch.object(remote, "connection", side_effect=lambda: nullcontext(self.store.connection)), \
+                patch.object(remote, "http_bytes", side_effect=http):
+            return can.apc_summary()
+
+    def test_actual_api_remains_empty_without_schema_or_data_changes(self):
+        before = "\n".join(self.store.connection.iterdump())
+        result = self.evidence()
+        self.assertTrue(result["read_only_snapshot_verified"])
+        self.assertFalse(result["storage_available"])
+        self.assertFalse(result["live_payload_exported"])
+        self.assertFalse(result["live_import_performed"])
+        self.assertEqual(before, "\n".join(self.store.connection.iterdump()))
+
+    def test_false_availability_and_unverified_aggregation_claims_fail_closed(self):
+        for key, value in (("available", True), ("count_semantics", "passenger_total"),
+                           ("reset_rule_verified", True), ("device_mapping_verified", True),
+                           ("rows", [{"data": {"front_in": 9}}])):
+            with self.subTest(key=key), self.assertRaises(AssertionError):
+                self.evidence(lambda data: data.update({key: value}))
+
+
+if __name__ == "__main__":
+    unittest.main()

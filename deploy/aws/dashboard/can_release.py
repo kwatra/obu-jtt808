@@ -29,6 +29,10 @@ VIDYA_PROFILE = "vidya-dbc-v1"
 VIDYA_FILES = sorted({"jtt808_server/can_signals.py", "jtt808_server/dashboard.py",
                       PREFIX + "can.html", PREFIX + "can.js"})
 VIDYA_NOTICE_FILES = [PREFIX + "can.html"]
+APC_PROFILE = "apc-snapshots-v1"
+APC_ASSETS = {PREFIX + name for name in ("apc.html", "apc.js", "apc.css")}
+APC_ADDITIONS = APC_ASSETS | {"jtt808_server/apc.py"}
+APC_FILES = sorted(APC_ADDITIONS | {"jtt808_server/dashboard.py", PREFIX + "can.html"})
 MAX_SPEC_CHAIN = 16
 
 
@@ -37,33 +41,38 @@ def numeric_profile(spec):
 
 
 def admitted_files(spec):
-    assert spec["release_profile"] in {PROFILE, SIGNALS_PROFILE, PLOTS_PROFILE, IDENTITY_PROFILE, VIDYA_PROFILE}
+    assert spec["release_profile"] in {PROFILE, SIGNALS_PROFILE, PLOTS_PROFILE, IDENTITY_PROFILE, VIDYA_PROFILE, APC_PROFILE}
     if spec["release_profile"] == VIDYA_PROFILE and spec["runtime_changed_files"] == VIDYA_NOTICE_FILES:
         return VIDYA_NOTICE_FILES
     return {PROFILE: FILES, SIGNALS_PROFILE: SIGNAL_FILES, PLOTS_PROFILE: PLOT_FILES,
-            IDENTITY_PROFILE: IDENTITY_FILES, VIDYA_PROFILE: VIDYA_FILES}[spec["release_profile"]]
+            IDENTITY_PROFILE: IDENTITY_FILES, VIDYA_PROFILE: VIDYA_FILES,
+            APC_PROFILE: APC_FILES}[spec["release_profile"]]
 
 
 def additions(spec):
     admitted_files(spec)
     return {PROFILE: NEW_FILES, SIGNALS_PROFILE: SIGNAL_ADDITIONS, PLOTS_PROFILE: set(),
-            IDENTITY_PROFILE: set(), VIDYA_PROFILE: set()}[spec["release_profile"]]
+            IDENTITY_PROFILE: set(), VIDYA_PROFILE: set(), APC_PROFILE: APC_ADDITIONS}[spec["release_profile"]]
 
 
 def release_type(spec):
     admitted_files(spec)
     return {PROFILE: "can_ingest_v1_overlay", SIGNALS_PROFILE: "can_signals_v1_overlay",
             PLOTS_PROFILE: "can_plots_v1_overlay",
-            IDENTITY_PROFILE: "source_identity_v1_overlay", VIDYA_PROFILE: "vidya_dbc_v1_overlay"}[spec["release_profile"]]
+            IDENTITY_PROFILE: "source_identity_v1_overlay", VIDYA_PROFILE: "vidya_dbc_v1_overlay",
+            APC_PROFILE: "apc_snapshots_v1_overlay"}[spec["release_profile"]]
 
 
 def identity_checks(spec):
-    return spec["release_profile"] in {IDENTITY_PROFILE, VIDYA_PROFILE}
+    return spec["release_profile"] in {IDENTITY_PROFILE, VIDYA_PROFILE, APC_PROFILE}
 
 
 def admission_flags(spec):
-    return {"can_profile": True, "source_identity": spec["release_profile"] == IDENTITY_PROFILE,
-            "vidya": spec["release_profile"] == VIDYA_PROFILE}
+    flags = {"can_profile": True, "source_identity": spec["release_profile"] == IDENTITY_PROFILE,
+             "vidya": spec["release_profile"] == VIDYA_PROFILE}
+    if spec["release_profile"] == APC_PROFILE:
+        flags["apc"] = True
+    return flags
 
 
 def identity_module():
@@ -138,12 +147,17 @@ def runtime():
 def before_stage(work, before, spec, *, historical_data=False):
     if identity_checks(spec):
         assert not historical_data
-        if spec["release_profile"] == VIDYA_PROFILE:
+        if spec["release_profile"] in {VIDYA_PROFILE, APC_PROFILE}:
             remote = runtime()
-            if spec["runtime_changed_files"] == VIDYA_NOTICE_FILES:
+            if spec["runtime_changed_files"] == VIDYA_NOTICE_FILES or spec["release_profile"] == APC_PROFILE:
                 manifest = json.loads((Path(before["previous_release"]) / remote.MANIFEST).read_text())
                 assert manifest["release_type"] == "vidya_dbc_v1_overlay", (
-                    "HTML-only maintenance needs an already deployed Vidya decoder")
+                    "HTML-only or APC maintenance needs an already deployed Vidya decoder")
+            if spec["release_profile"] == APC_PROFILE:
+                with remote.connection() as con:
+                    assert con.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name='apc_imports'"
+                    ).fetchone() is None, "Initial APC rollout must not adopt existing imported data"
             units = json.loads(remote.run("systemctl", "list-units", "--all", "--type=service,timer",
                                           "--no-pager", "--output=json", "obu-source-rotation-*", "*aftersales*"))
             evidence = [{key: unit[key] for key in ("unit", "load", "active", "sub")} for unit in units]
@@ -201,8 +215,10 @@ def candidate(new, previous, spec):
 def summary(work, state):
     if identity_checks(state["can_spec"]):
         result = identity_module().summary(work, state)
-        if state["can_spec"]["release_profile"] == VIDYA_PROFILE:
+        if state["can_spec"]["release_profile"] in {VIDYA_PROFILE, APC_PROFILE}:
             result["vidya"] = vidya_summary()
+        if state["can_spec"]["release_profile"] == APC_PROFILE:
+            result["apc"] = apc_summary()
         return result
     remote = runtime()
     targets = json.loads((work / "can-terminals.json").read_text())
@@ -379,6 +395,9 @@ def require_ingest(result):
         if "vidya" in result["can"]:
             assert result["can"]["vidya"]["numeric_readings"] > 0, "No retained DBC numeric measurement verified"
             assert result["can"]["vidya"]["independent_comparison"] is True
+        if "apc" in result["can"]:
+            assert result["can"]["apc"]["read_only_snapshot_verified"] is True
+            assert result["can"]["apc"]["live_payload_exported"] is False
         return
     if "historical_verification" in result["can"]:
         assert result["can"]["numeric_interpretation_checked"] is True
@@ -399,6 +418,28 @@ def require_ingest(result):
         assert result["can"]["numeric_interpretation_checked"] is True
         assert any(row["signals"]["numeric_reading_count"] > 0 for row in reports), (
             "No post-restart numeric CAN reading observed; do not claim parsed-value deployment")
+
+
+def apc_summary():
+    remote = runtime()
+    with remote.connection() as con:
+        available = con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='apc_imports'"
+        ).fetchone() is not None
+    data = json.loads(remote.http_bytes("/api/apc?limit=1"))
+    assert data["available"] is available is False, "Initial APC rollout must not create storage"
+    assert data["source"] == "local_import_only"
+    assert data["count_semantics"] == "cumulative_operator_declared"
+    assert data["reset_rule_verified"] is False and data["device_mapping_verified"] is False
+    assert isinstance(data["rows"], list) and len(data["rows"]) <= 1
+    assert data["rows"] == [] and data["has_more"] is False
+    assert data["next_before_id"] is None
+    with remote.connection() as con:
+        assert con.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='apc_imports'"
+        ).fetchone() is None, "Read-only APC request created storage"
+    return {"read_only_snapshot_verified": True, "storage_available": available,
+            "live_payload_exported": False, "live_import_performed": False}
 
 
 def vidya_summary():
@@ -473,7 +514,9 @@ def spec_chain(previous_spec, ancestor_spec=None, ancestry_specs=()):
         assert child["baseline_commit"] == parent["commit"], "CAN ancestry link differs"
         expected = ({SIGNALS_PROFILE} if parent["release_profile"] == PROFILE else
                     {PLOTS_PROFILE, IDENTITY_PROFILE} if parent["release_profile"] == PLOTS_PROFILE else
-                    {VIDYA_PROFILE} if parent["release_profile"] in {IDENTITY_PROFILE, VIDYA_PROFILE}
+                    {VIDYA_PROFILE} if parent["release_profile"] == IDENTITY_PROFILE else
+                    {VIDYA_PROFILE, APC_PROFILE} if parent["release_profile"] == VIDYA_PROFILE else
+                    set() if parent["release_profile"] == APC_PROFILE
                     else {PLOTS_PROFILE})
         assert child["release_profile"] in expected, "Unsupported CAN ancestry transition"
         if child["release_profile"] == VIDYA_PROFILE:
@@ -538,7 +581,8 @@ def validate_ancestry(previous_spec, ancestor_spec=None, ancestry_specs=()):
                 complete[path] = blob
             rebuilt, _, _ = _build_signals(*args, parent, complete, require_readback=False,
                                           source_identity=spec["release_profile"] == IDENTITY_PROFILE,
-                                          vidya=spec["release_profile"] == VIDYA_PROFILE)
+                                          vidya=spec["release_profile"] == VIDYA_PROFILE,
+                                          apc=spec["release_profile"] == APC_PROFILE)
         assert rebuilt == spec, "CAN ancestry spec differs from committed derivation: " + spec["commit"]
         parent = spec
     return inherited
@@ -585,8 +629,24 @@ def build_vidya(commit, base, feature_base, config, previous_spec, *, require_re
                           require_readback=require_readback, vidya=True)
 
 
+def build_apc(commit, base, feature_base, config, previous_spec, *, require_readback=True,
+              ancestor_spec=None, ancestry_specs=()):
+    assert previous_spec["release_profile"] == VIDYA_PROFILE, "APC needs its reviewed Vidya predecessor"
+    inherited = validate_ancestry(previous_spec, ancestor_spec, ancestry_specs)
+    try:
+        from . import package_release as package
+    except ImportError:
+        import package_release as package
+    for path in NEW_FILES:
+        blob = package.git("show", base + ":" + path)
+        assert previous_spec["served_files"][path] == {"sha256": sha(blob), "bytes": len(blob)}
+        inherited[path] = blob
+    return _build_signals(commit, base, feature_base, config, previous_spec, inherited,
+                          require_readback=require_readback, apc=True)
+
+
 def _build_signals(commit, base, feature_base, config, previous_spec, inherited, *, require_readback,
-                   source_identity=False, vidya=False):
+                   source_identity=False, vidya=False, apc=False):
     try:
         from . import package_release as package, settings
     except ImportError:
@@ -596,11 +656,17 @@ def _build_signals(commit, base, feature_base, config, previous_spec, inherited,
     runtime().admitted_spec(previous_spec, **admission_flags(previous_spec))
     assert previous_spec["commit"] == base
     plots = numeric_profile(previous_spec)
+    assert sum((source_identity, vidya, apc)) <= 1, "Select one explicit overlay"
     assert not source_identity or previous_spec["release_profile"] == PLOTS_PROFILE
     assert not vidya or (not source_identity and previous_spec["release_profile"] in {IDENTITY_PROFILE, VIDYA_PROFILE})
-    changed_files = ((VIDYA_NOTICE_FILES if previous_spec["release_profile"] == VIDYA_PROFILE else VIDYA_FILES)
-                     if vidya else IDENTITY_FILES if source_identity else PLOT_FILES if plots else SIGNAL_FILES)
-    new_files = set() if plots or source_identity or vidya else SIGNAL_ADDITIONS
+    assert not apc or previous_spec["release_profile"] == VIDYA_PROFILE
+    if apc:
+        changed_files = APC_FILES
+    elif vidya:
+        changed_files = VIDYA_NOTICE_FILES if previous_spec["release_profile"] == VIDYA_PROFILE else VIDYA_FILES
+    else:
+        changed_files = IDENTITY_FILES if source_identity else PLOT_FILES if plots else SIGNAL_FILES
+    new_files = APC_ADDITIONS if apc else set() if plots or source_identity or vidya else SIGNAL_ADDITIONS
     assert base == config["expectedPrevious"]["sourceCommit"]
     for pin in (commit, base, feature_base):
         assert re.fullmatch(r"[0-9a-f]{40}", pin)
@@ -641,7 +707,7 @@ def _build_signals(commit, base, feature_base, config, previous_spec, inherited,
                 assert blob == git("show", commit + ":" + path)
             backend[path] = sha(blob.replace(b"\r\n", b"\n"))
     served, derivations = {}, {}
-    for path in sorted(set(settings.SERVED) | NEW_FILES):
+    for path in sorted(set(settings.SERVED) | NEW_FILES | (APC_ASSETS if apc else set())):
         blob = payloads[path] if path in payloads else inherited[path]
         served[path] = {"sha256": sha(blob), "bytes": len(blob)}
         if path in NAV_FILES:
@@ -652,7 +718,7 @@ def _build_signals(commit, base, feature_base, config, previous_spec, inherited,
                                  "baseline_sha256": sha(blob), "feature_base_sha256": sha(parent),
                                  "source_sha256": sha(source)}
     spec = {"commit": commit, "baseline_commit": base, "feature_base": feature_base,
-            "release_profile": VIDYA_PROFILE if vidya else IDENTITY_PROFILE if source_identity else PLOTS_PROFILE if plots else SIGNALS_PROFILE,
+            "release_profile": APC_PROFILE if apc else VIDYA_PROFILE if vidya else IDENTITY_PROFILE if source_identity else PLOTS_PROFILE if plots else SIGNALS_PROFILE,
             "derivations": derivations,
             "files": files, "runtime_changed_files": changed_files,
             "baseline_backend_sha256_lf": backend, "served_files": served,

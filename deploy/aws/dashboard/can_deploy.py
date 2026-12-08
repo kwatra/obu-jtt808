@@ -22,12 +22,12 @@ def git_blob(commit, path):
     return deploy.command(["git", "show", commit + ":" + path])
 
 
-def artifact_root(commit, *, source_identity=False, vidya=False):
+def artifact_root(commit, *, source_identity=False, vidya=False, apc=False):
     assert settings.sha(commit, 40)
-    return settings.STATE / (("vidya-" if vidya else "source-identity-" if source_identity else "can-") + commit)
+    return settings.STATE / (("apc-" if apc else "vidya-" if vidya else "source-identity-" if source_identity else "can-") + commit)
 
 
-def can_browser(assets, commit, *, signals=False, plots=False, identity=False, vidya=False):
+def can_browser(assets, commit, *, signals=False, plots=False, identity=False, vidya=False, apc=False):
     assert not plots or signals
     assert not identity or plots
     paths = ["tests/test_can_dashboard.py", "tests/can_dashboard_browser.js",
@@ -59,6 +59,10 @@ def can_browser(assets, commit, *, signals=False, plots=False, identity=False, v
         if b'id="can-dbc-source"' in (assets / "can.html").read_bytes():
             cases.append("tests.test_vidya_signals.VidyaDashboardTests."
                          "test_can_page_names_the_vidya_source_and_distinguishes_legacy")
+    if apc:
+        assert vidya
+        paths.extend(["jtt808_server/apc.py", "tests/test_apc.py", "tests/apc_browser.js"])
+        cases.append("tests.test_apc.APCBrowserTests")
     for path in paths:
         assert (settings.REPO / path).read_bytes().replace(b"\r\n", b"\n") == git_blob(commit, path)
     script = (
@@ -73,7 +77,8 @@ def can_browser(assets, commit, *, signals=False, plots=False, identity=False, v
     deploy.command(["python", "-c", script], timeout=120, **environment)
     return {"actual_can_browser": True, "numeric_signal_browser": signals, "source_identity_browser": identity,
             "source_scoped_map_browser": identity,
-            "fleet_browser": plots, "synthetic_only": True, **({"vidya_browser": True} if vidya else {})}
+            "fleet_browser": plots, "synthetic_only": True, **({"vidya_browser": True} if vidya else {}),
+            **({"apc_browser": True} if apc else {})}
 
 
 def identity_tools():
@@ -85,6 +90,9 @@ def identity_tools():
 
 
 def profile_browser(assets, spec):
+    if spec["release_profile"] == profile.APC_PROFILE:
+        identity_tools().pin_sources(spec["commit"])
+        return can_browser(assets, spec["commit"], signals=True, plots=True, identity=True, vidya=True, apc=True)
     if spec["release_profile"] == profile.VIDYA_PROFILE:
         identity_tools().pin_sources(spec["commit"])
         return can_browser(assets, spec["commit"], signals=True, plots=True, identity=True, vidya=True)
@@ -96,13 +104,14 @@ def profile_browser(assets, spec):
 
 
 def prepare(commit, base, feature_base, *, published=True, previous_spec=None, ancestor_spec=None,
-            ancestry_specs=(), source_identity=False, vidya=False):
-    assert not vidya or source_identity
+            ancestry_specs=(), source_identity=False, vidya=False, apc=False):
+    assert not (vidya or apc) or source_identity
+    assert not (vidya and apc)
     assert previous_spec is not None or (ancestor_spec is None and not ancestry_specs)
     if source_identity:
         assert previous_spec is not None
         identity_tools().pin_sources(commit)
-    builder = profile.build_vidya if vidya else profile.build_source_identity if source_identity else profile.build_signals if previous_spec else profile.build
+    builder = profile.build_apc if apc else profile.build_vidya if vidya else profile.build_source_identity if source_identity else profile.build_signals if previous_spec else profile.build
     extra = {"previous_spec": previous_spec} if previous_spec else {}
     if ancestor_spec:
         extra["ancestor_spec"] = ancestor_spec
@@ -110,7 +119,8 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
         extra["ancestry_specs"] = ancestry_specs
     spec, archive, payloads = builder(commit, base, feature_base, deploy.CONFIG,
                                       require_readback=published, **extra)
-    root = artifact_root(commit, source_identity=source_identity, **({"vidya": True} if vidya else {}))
+    root = artifact_root(commit, source_identity=source_identity, **({"vidya": True} if vidya else {}),
+                         **({"apc": True} if apc else {}))
     assert not root.exists(), "CAN preparation is immutable; inspect previous attempt"
     root.mkdir()
     assets, tests, helpers = root / "assets", root / "base-tests", root / "helpers"
@@ -161,11 +171,13 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
 
 
 def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancestor_spec=None, ancestry_specs=(),
-                      source_identity=False, vidya=False):
-    assert not vidya or source_identity
+                      source_identity=False, vidya=False, apc=False):
+    assert not (vidya or apc) or source_identity
+    assert not (vidya and apc)
     assert previous_spec is not None or (ancestor_spec is None and not ancestry_specs)
-    root = artifact_root(commit, source_identity=source_identity, **({"vidya": True} if vidya else {}))
-    builder = profile.build_vidya if vidya else profile.build_source_identity if source_identity else profile.build_signals if previous_spec else profile.build
+    root = artifact_root(commit, source_identity=source_identity, **({"vidya": True} if vidya else {}),
+                         **({"apc": True} if apc else {}))
+    builder = profile.build_apc if apc else profile.build_vidya if vidya else profile.build_source_identity if source_identity else profile.build_signals if previous_spec else profile.build
     extra = {"previous_spec": previous_spec} if previous_spec else {}
     if ancestor_spec:
         extra["ancestor_spec"] = ancestor_spec
@@ -199,10 +211,12 @@ def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancesto
         assert evidence["source_identity_tests"] == {
             "tests_run": identity_tools().identity_test_count(commit), "failures": 0, "skipped": 0}
         identity_tools().validate_frozen(root, spec, previous_spec, ancestor_spec, ancestry_specs)
-    if vidya:
+    if vidya or apc:
         assert evidence["can"]["vidya_browser"] is True
         if spec["runtime_changed_files"] == profile.VIDYA_NOTICE_FILES:
             assert b'id="can-dbc-source"' in (root / "assets" / "can.html").read_bytes()
+    if apc:
+        assert evidence["can"]["apc_browser"] is True
     return root, spec
 
 
@@ -213,7 +227,8 @@ def served_check(root, spec, previous, deadline):
     inherited = {**previous["inherited_vendor_sha256"], profile.OLD_JS: previous["live_asset_sha256"][profile.OLD_JS]}
     for path, value in spec["served_files"].items():
         name = Path(path).name
-        route = "/can" if name == "can.html" else "/" if name == "index.html" else "/assets/" + name
+        route = ("/apc" if name == "apc.html" else "/can" if name == "can.html"
+                 else "/" if name == "index.html" else "/assets/" + name)
         code = "import sys,urllib.request;sys.stdout.buffer.write(urllib.request.urlopen(" + repr(
             "http://127.0.0.1:9110" + route) + ",timeout=15).read())"
         blob = deploy.read_command(["ssh", *deploy.SSH, deploy.HOST, "python3 -c " + shlex.quote(code)], 30)
@@ -258,7 +273,7 @@ def remote_action(operation, shell, *, timeout, read_only=False, source_identity
 
 
 def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, historical_data=False,
-            ancestor_spec=None, ancestry_specs=(), source_identity=False, vidya=False,
+            ancestor_spec=None, ancestry_specs=(), source_identity=False, vidya=False, apc=False,
             stage_only=False, staged_work=None):
     assert not (stage_only and staged_work), "Choose staging or staged activation, not both"
     assert not (stage_only or staged_work) or (source_identity and not historical_data)
@@ -267,7 +282,8 @@ def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, his
                             + r"-\d{8}T\d{6}Z", staged_work), "Staged work must name this frozen source"
     root, spec = validate_prepared(commit, base, feature_base, previous_spec=previous_spec,
                                    ancestor_spec=ancestor_spec, ancestry_specs=ancestry_specs,
-                                   source_identity=source_identity, **({"vidya": True} if vidya else {}))
+                                   source_identity=source_identity, **({"vidya": True} if vidya else {}),
+                                   **({"apc": True} if apc else {}))
     assert not historical_data or profile.numeric_profile(spec)
     deploy.trust_files()
     assert guard.NETWORK and guard.MUTATIONS
@@ -300,7 +316,7 @@ def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, his
             staged = remote_action("stage",
                 f"sudo python3 {script} stage --commit {commit} --archive {controller}/payload.tar.gz "
                 f"--spec {controller}/spec.json "
-                + ("--vidya-profile" if vidya else "--source-identity-profile" if source_identity else "--can-profile") + " --authorize-change"
+                + ("--apc-profile" if apc else "--vidya-profile" if vidya else "--source-identity-profile" if source_identity else "--can-profile") + " --authorize-change"
                 + (" --historical-data" if historical_data else ""), timeout=300, source_identity=source_identity)
             work = next(row["work"] for row in staged if row["kind"] == "staged_not_activated")
             previous = next(row for row in staged if row["kind"] == "preflight")

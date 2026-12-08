@@ -80,11 +80,13 @@ def run_identity_tests(commit):
     return result
 
 
-def main(*, vidya=False):
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(*, vidya=False, apc=False):
+    assert not (vidya and apc)
+    parser = argparse.ArgumentParser(description=(
+        "Exact six-file read-only APC overlay over a reviewed Vidya predecessor." if apc else __doc__))
     parser.add_argument("commit", help="Full frozen source SHA, not a branch")
     parser.add_argument("--base", required=True, help="Freshly inspected composite chart source")
-    parser.add_argument("--feature-base", required=True, help="Last commit before the three runtime edits")
+    parser.add_argument("--feature-base", required=True, help="Reviewed runtime-equivalent feature base")
     parser.add_argument("--previous-can-spec", required=True, type=Path)
     parser.add_argument("--ancestor-can-spec", action="append", type=Path, default=[])
     parser.add_argument("--initial-can-spec", type=Path)
@@ -115,6 +117,8 @@ def main(*, vidya=False):
     }
     if vidya:
         inputs["vidya"] = True
+    if apc:
+        inputs["apc"] = True
     if args.prepare:
         can_deploy.prepare(args.commit, args.base, args.feature_base,
                            published=not args.local_only_prepare, **inputs)
