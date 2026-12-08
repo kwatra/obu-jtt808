@@ -233,3 +233,13 @@ same previously documented scaled-CAN two-second deadline error,
 `sqlite3.OperationalError: interrupted` in `_activity_counts`. The full suite
 is not green; no existing test or deadline was changed. This is local
 validation, not firmware or AWS verification.
+
+The initial publication attempt was rejected because `main` had advanced
+with non-overlapping documentation/deployment changes. After rebasing the
+unpublished decoder commit onto `dddb145`, a fresh
+`python -m unittest discover -s tests -v` ran 454 tests in 123.328 seconds:
+453 passed and the optional-capture test skipped. The CAN-scale test passed
+on this integrated rerun; this does not establish that its earlier deadline
+issue is fixed. The integrated documentation link check also passed
+(291 local links across 19 Markdown files). The decoder's original sample
+test and fixtures remain unchanged.
