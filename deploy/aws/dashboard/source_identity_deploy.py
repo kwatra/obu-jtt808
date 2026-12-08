@@ -80,10 +80,51 @@ def run_identity_tests(commit):
     return result
 
 
+DECODER_CASES = (
+    "tests.test_protocol.ProtocolTests",
+    "tests.test_can_protocol.CANProtocolTests",
+    "tests.test_chemito_apc_protocol.ChemitoAPCProtocolTests",
+    "tests.test_chemito_apc_decoder.ChemitoAPCDecoderTests",
+    "tests.test_apc_deployment.APCDecoderServiceTests",
+)
+
+
+def decoder_test_count(commit):
+    count = 0
+    for case in DECODER_CASES:
+        module, name = case.rsplit(".", 1)
+        source = can_deploy.git_blob(commit, module.replace(".", "/") + ".py")
+        definitions = [node for node in ast.parse(source).body
+                       if isinstance(node, ast.ClassDef) and node.name == name]
+        assert len(definitions) == 1, "Frozen decoder test class is missing: " + case
+        count += sum(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                     and node.name.startswith("test_") for node in definitions[0].body)
+    assert count >= 26, "Frozen decoder regression coverage is missing"
+    return count
+
+
+def run_decoder_tests(commit):
+    pin_sources(commit)
+    for name in ("chemito-apc-0b19-synthetic.hex", "chemito-apc-0b19-synthetic.expected.json"):
+        path = "tests/data/" + name
+        assert (settings.REPO / path).read_bytes().replace(b"\r\n", b"\n") == can_deploy.git_blob(commit, path)
+    count = decoder_test_count(commit)
+    script = (
+        "import json,unittest\n"
+        "suite=unittest.defaultTestLoader.loadTestsFromNames(" + repr(DECODER_CASES) + ")\n"
+        "result=unittest.TextTestRunner(verbosity=1).run(suite)\n"
+        "assert result.wasSuccessful() and result.testsRun==" + str(count) + " and not result.skipped\n"
+        "print(json.dumps({'tests_run':result.testsRun,'failures':0,'skipped':0}))\n"
+    )
+    result = json.loads(can_deploy.deploy.command(["python", "-c", script], timeout=120))
+    assert result == {"tests_run": count, "failures": 0, "skipped": 0}
+    return result
+
+
 def main(*, vidya=False, apc=False):
     assert not (vidya and apc)
     parser = argparse.ArgumentParser(description=(
-        "Exact six-file read-only APC overlay over a reviewed Vidya predecessor." if apc else __doc__))
+        "Exact APC snapshot overlay over Vidya, with an explicit optional binary-body decoder." if apc else __doc__))
     parser.add_argument("commit", help="Full frozen source SHA, not a branch")
     parser.add_argument("--base", required=True, help="Freshly inspected composite chart source")
     parser.add_argument("--feature-base", required=True, help="Reviewed runtime-equivalent feature base")
@@ -92,6 +133,9 @@ def main(*, vidya=False, apc=False):
     parser.add_argument("--initial-can-spec", type=Path)
     parser.add_argument("--prepare", action="store_true")
     parser.add_argument("--local-only-prepare", action="store_true")
+    if apc:
+        parser.add_argument("--binary-decoder", action="store_true",
+                            help="Review and admit the exact seven-file decoder-only APC variant")
     parser.add_argument("--watchdog-run")
     lifecycle = parser.add_mutually_exclusive_group()
     lifecycle.add_argument("--stage-only", action="store_true",
@@ -119,6 +163,8 @@ def main(*, vidya=False, apc=False):
         inputs["vidya"] = True
     if apc:
         inputs["apc"] = True
+        if args.binary_decoder:
+            inputs["binary_decoder"] = True
     if args.prepare:
         can_deploy.prepare(args.commit, args.base, args.feature_base,
                            published=not args.local_only_prepare, **inputs)

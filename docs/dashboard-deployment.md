@@ -586,3 +586,29 @@ Physical-ingest continuity retains the existing per-active-terminal gates;
 empty APC output is not evidence that a passenger sensor is connected.
 Existing imported APC data or a different predecessor needs separate review.
 Publishing this profile or passing local/mock checks does not prove deployment.
+
+## Initial APC snapshots with the Chemito body decoder
+
+`apc_deploy.py --binary-decoder` selects the separate
+`apc-snapshots-decoder-v1` profile. It admits exactly the six snapshot-overlay
+paths above **plus `jtt808_server/protocol.py`**, over the same reviewed Vidya
+predecessor. The original six-file profile still rejects any protocol change;
+the remote stage also requires both `--apc-profile` and `--binary-decoder`.
+The manifest type is `apc_snapshots_decoder_v1_overlay`. All other backend,
+Locations, CAN, configuration, vendor and regulatory boundaries remain unchanged.
+
+Preparation additionally pins and runs the protocol/CAN regressions, original
+independent APC sample contract, decoder edge cases and service rejection tests.
+The synthetic hex and expected JSON are checked against the frozen commit.
+Valid binary APC remains unsupported by the ingest service: it retains decoded
+rejected evidence and sends result 3, not success. Malformed bodies retain raw
+evidence and receive result 2; encrypted/subpackaged bodies remain unsupported.
+No binary APC acceptance, passenger aggregation, import, schema migration,
+dashboard integration, device operation or firmware compatibility is established.
+The shared timestamp helper retains its default UTC behavior for other messages;
+APC itself keeps an unspecified timezone and count semantics.
+
+The same initial no-APC-table requirement, source-identity/Vidya/APC audits,
+browser suites, backup, rollback and firewall/watchdog deadlines apply. This
+opt-in is not authorization to deploy: review the frozen source, exact seven
+files and current AWS target before opening a fresh bounded window.

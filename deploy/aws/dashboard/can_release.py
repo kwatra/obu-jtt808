@@ -33,6 +33,9 @@ APC_PROFILE = "apc-snapshots-v1"
 APC_ASSETS = {PREFIX + name for name in ("apc.html", "apc.js", "apc.css")}
 APC_ADDITIONS = APC_ASSETS | {"jtt808_server/apc.py"}
 APC_FILES = sorted(APC_ADDITIONS | {"jtt808_server/dashboard.py", PREFIX + "can.html"})
+APC_DECODER_PROFILE = "apc-snapshots-decoder-v1"
+APC_DECODER_FILES = sorted({*APC_FILES, "jtt808_server/protocol.py"})
+APC_PROFILES = {APC_PROFILE, APC_DECODER_PROFILE}
 MAX_SPEC_CHAIN = 16
 
 
@@ -41,18 +44,19 @@ def numeric_profile(spec):
 
 
 def admitted_files(spec):
-    assert spec["release_profile"] in {PROFILE, SIGNALS_PROFILE, PLOTS_PROFILE, IDENTITY_PROFILE, VIDYA_PROFILE, APC_PROFILE}
+    assert spec["release_profile"] in {PROFILE, SIGNALS_PROFILE, PLOTS_PROFILE, IDENTITY_PROFILE, VIDYA_PROFILE, *APC_PROFILES}
     if spec["release_profile"] == VIDYA_PROFILE and spec["runtime_changed_files"] == VIDYA_NOTICE_FILES:
         return VIDYA_NOTICE_FILES
     return {PROFILE: FILES, SIGNALS_PROFILE: SIGNAL_FILES, PLOTS_PROFILE: PLOT_FILES,
             IDENTITY_PROFILE: IDENTITY_FILES, VIDYA_PROFILE: VIDYA_FILES,
-            APC_PROFILE: APC_FILES}[spec["release_profile"]]
+            APC_PROFILE: APC_FILES, APC_DECODER_PROFILE: APC_DECODER_FILES}[spec["release_profile"]]
 
 
 def additions(spec):
     admitted_files(spec)
     return {PROFILE: NEW_FILES, SIGNALS_PROFILE: SIGNAL_ADDITIONS, PLOTS_PROFILE: set(),
-            IDENTITY_PROFILE: set(), VIDYA_PROFILE: set(), APC_PROFILE: APC_ADDITIONS}[spec["release_profile"]]
+            IDENTITY_PROFILE: set(), VIDYA_PROFILE: set(), APC_PROFILE: APC_ADDITIONS,
+            APC_DECODER_PROFILE: APC_ADDITIONS}[spec["release_profile"]]
 
 
 def release_type(spec):
@@ -60,18 +64,21 @@ def release_type(spec):
     return {PROFILE: "can_ingest_v1_overlay", SIGNALS_PROFILE: "can_signals_v1_overlay",
             PLOTS_PROFILE: "can_plots_v1_overlay",
             IDENTITY_PROFILE: "source_identity_v1_overlay", VIDYA_PROFILE: "vidya_dbc_v1_overlay",
-            APC_PROFILE: "apc_snapshots_v1_overlay"}[spec["release_profile"]]
+            APC_PROFILE: "apc_snapshots_v1_overlay",
+            APC_DECODER_PROFILE: "apc_snapshots_decoder_v1_overlay"}[spec["release_profile"]]
 
 
 def identity_checks(spec):
-    return spec["release_profile"] in {IDENTITY_PROFILE, VIDYA_PROFILE, APC_PROFILE}
+    return spec["release_profile"] in {IDENTITY_PROFILE, VIDYA_PROFILE, *APC_PROFILES}
 
 
 def admission_flags(spec):
     flags = {"can_profile": True, "source_identity": spec["release_profile"] == IDENTITY_PROFILE,
              "vidya": spec["release_profile"] == VIDYA_PROFILE}
-    if spec["release_profile"] == APC_PROFILE:
+    if spec["release_profile"] in APC_PROFILES:
         flags["apc"] = True
+    if spec["release_profile"] == APC_DECODER_PROFILE:
+        flags["binary_decoder"] = True
     return flags
 
 
@@ -147,13 +154,13 @@ def runtime():
 def before_stage(work, before, spec, *, historical_data=False):
     if identity_checks(spec):
         assert not historical_data
-        if spec["release_profile"] in {VIDYA_PROFILE, APC_PROFILE}:
+        if spec["release_profile"] in {VIDYA_PROFILE, *APC_PROFILES}:
             remote = runtime()
-            if spec["runtime_changed_files"] == VIDYA_NOTICE_FILES or spec["release_profile"] == APC_PROFILE:
+            if spec["runtime_changed_files"] == VIDYA_NOTICE_FILES or spec["release_profile"] in APC_PROFILES:
                 manifest = json.loads((Path(before["previous_release"]) / remote.MANIFEST).read_text())
                 assert manifest["release_type"] == "vidya_dbc_v1_overlay", (
                     "HTML-only or APC maintenance needs an already deployed Vidya decoder")
-            if spec["release_profile"] == APC_PROFILE:
+            if spec["release_profile"] in APC_PROFILES:
                 with remote.connection() as con:
                     assert con.execute(
                         "SELECT name FROM sqlite_master WHERE type='table' AND name='apc_imports'"
@@ -215,9 +222,9 @@ def candidate(new, previous, spec):
 def summary(work, state):
     if identity_checks(state["can_spec"]):
         result = identity_module().summary(work, state)
-        if state["can_spec"]["release_profile"] in {VIDYA_PROFILE, APC_PROFILE}:
+        if state["can_spec"]["release_profile"] in {VIDYA_PROFILE, *APC_PROFILES}:
             result["vidya"] = vidya_summary()
-        if state["can_spec"]["release_profile"] == APC_PROFILE:
+        if state["can_spec"]["release_profile"] in APC_PROFILES:
             result["apc"] = apc_summary()
         return result
     remote = runtime()
@@ -515,8 +522,8 @@ def spec_chain(previous_spec, ancestor_spec=None, ancestry_specs=()):
         expected = ({SIGNALS_PROFILE} if parent["release_profile"] == PROFILE else
                     {PLOTS_PROFILE, IDENTITY_PROFILE} if parent["release_profile"] == PLOTS_PROFILE else
                     {VIDYA_PROFILE} if parent["release_profile"] == IDENTITY_PROFILE else
-                    {VIDYA_PROFILE, APC_PROFILE} if parent["release_profile"] == VIDYA_PROFILE else
-                    set() if parent["release_profile"] == APC_PROFILE
+                    {VIDYA_PROFILE, *APC_PROFILES} if parent["release_profile"] == VIDYA_PROFILE else
+                    set() if parent["release_profile"] in APC_PROFILES
                     else {PLOTS_PROFILE})
         assert child["release_profile"] in expected, "Unsupported CAN ancestry transition"
         if child["release_profile"] == VIDYA_PROFILE:
@@ -582,7 +589,8 @@ def validate_ancestry(previous_spec, ancestor_spec=None, ancestry_specs=()):
             rebuilt, _, _ = _build_signals(*args, parent, complete, require_readback=False,
                                           source_identity=spec["release_profile"] == IDENTITY_PROFILE,
                                           vidya=spec["release_profile"] == VIDYA_PROFILE,
-                                          apc=spec["release_profile"] == APC_PROFILE)
+                                          apc=spec["release_profile"] in APC_PROFILES,
+                                          binary_decoder=spec["release_profile"] == APC_DECODER_PROFILE)
         assert rebuilt == spec, "CAN ancestry spec differs from committed derivation: " + spec["commit"]
         parent = spec
     return inherited
@@ -630,7 +638,7 @@ def build_vidya(commit, base, feature_base, config, previous_spec, *, require_re
 
 
 def build_apc(commit, base, feature_base, config, previous_spec, *, require_readback=True,
-              ancestor_spec=None, ancestry_specs=()):
+              ancestor_spec=None, ancestry_specs=(), binary_decoder=False):
     assert previous_spec["release_profile"] == VIDYA_PROFILE, "APC needs its reviewed Vidya predecessor"
     inherited = validate_ancestry(previous_spec, ancestor_spec, ancestry_specs)
     try:
@@ -642,11 +650,11 @@ def build_apc(commit, base, feature_base, config, previous_spec, *, require_read
         assert previous_spec["served_files"][path] == {"sha256": sha(blob), "bytes": len(blob)}
         inherited[path] = blob
     return _build_signals(commit, base, feature_base, config, previous_spec, inherited,
-                          require_readback=require_readback, apc=True)
+                          require_readback=require_readback, apc=True, binary_decoder=binary_decoder)
 
 
 def _build_signals(commit, base, feature_base, config, previous_spec, inherited, *, require_readback,
-                   source_identity=False, vidya=False, apc=False):
+                   source_identity=False, vidya=False, apc=False, binary_decoder=False):
     try:
         from . import package_release as package, settings
     except ImportError:
@@ -660,8 +668,9 @@ def _build_signals(commit, base, feature_base, config, previous_spec, inherited,
     assert not source_identity or previous_spec["release_profile"] == PLOTS_PROFILE
     assert not vidya or (not source_identity and previous_spec["release_profile"] in {IDENTITY_PROFILE, VIDYA_PROFILE})
     assert not apc or previous_spec["release_profile"] == VIDYA_PROFILE
+    assert not binary_decoder or apc, "Binary APC decoder needs its explicit APC pipeline"
     if apc:
-        changed_files = APC_FILES
+        changed_files = APC_DECODER_FILES if binary_decoder else APC_FILES
     elif vidya:
         changed_files = VIDYA_NOTICE_FILES if previous_spec["release_profile"] == VIDYA_PROFILE else VIDYA_FILES
     else:
@@ -718,7 +727,7 @@ def _build_signals(commit, base, feature_base, config, previous_spec, inherited,
                                  "baseline_sha256": sha(blob), "feature_base_sha256": sha(parent),
                                  "source_sha256": sha(source)}
     spec = {"commit": commit, "baseline_commit": base, "feature_base": feature_base,
-            "release_profile": APC_PROFILE if apc else VIDYA_PROFILE if vidya else IDENTITY_PROFILE if source_identity else PLOTS_PROFILE if plots else SIGNALS_PROFILE,
+            "release_profile": APC_DECODER_PROFILE if binary_decoder else APC_PROFILE if apc else VIDYA_PROFILE if vidya else IDENTITY_PROFILE if source_identity else PLOTS_PROFILE if plots else SIGNALS_PROFILE,
             "derivations": derivations,
             "files": files, "runtime_changed_files": changed_files,
             "baseline_backend_sha256_lf": backend, "served_files": served,

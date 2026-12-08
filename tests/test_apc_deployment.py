@@ -15,6 +15,11 @@ from jtt808_server.config import DashboardConfig
 from jtt808_server.dashboard import DashboardQueries
 from jtt808_server.storage import SQLiteStore
 from tests.test_source_identity_deployment import IdentityHistory
+from tests import test_server
+from tests.fixtures import AUTH_CODE, TERMINAL_ID
+from jtt808_server.config import DeviceRecord, DeviceRegistry
+from jtt808_server.protocol import build_frame, parse_frame
+from jtt808_server.service import ConnectionSession
 
 
 class APCAdmissionTests(unittest.TestCase):
@@ -219,6 +224,164 @@ class APCLiveReadOnlyAuditTests(unittest.TestCase):
                            ("rows", [{"data": {"front_in": 9}}])):
             with self.subTest(key=key), self.assertRaises(AssertionError):
                 self.evidence(lambda data: data.update({key: value}))
+
+
+class APCDecoderAdmissionTests(unittest.TestCase):
+    setUp = APCAdmissionTests.setUp
+
+    def build(self):
+        self.h.trees[self.commit]["jtt808_server/protocol.py"] = b"reviewed APC decoder\n"
+        return can.build_apc(
+            self.commit, self.vidya, self.vidya, self.h.config(self.vidya), self.previous,
+            ancestry_specs=self.ancestors, require_readback=False, binary_decoder=True)
+
+    def test_exact_seven_file_profile_requires_separate_controller_and_vm_opt_in(self):
+        spec, archive, payloads = self.build()
+        self.assertEqual(set(payloads), {*can.APC_FILES, "jtt808_server/protocol.py"})
+        self.assertEqual(spec["release_profile"], "apc-snapshots-decoder-v1")
+        self.assertEqual(can.release_type(spec), "apc_snapshots_decoder_v1_overlay")
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as source:
+            self.assertEqual(source.getnames(), sorted(payloads))
+            for name in source.getnames():
+                self.assertEqual(source.extractfile(name).read(), self.h.trees[self.commit][name])
+        self.assertIs(remote.admitted_spec(
+            spec, can_profile=True, apc=True, binary_decoder=True), spec)
+        for flags in ({}, {"can_profile": True}, {"can_profile": True, "apc": True},
+                      {"can_profile": True, "binary_decoder": True}):
+            with self.subTest(flags=flags), self.assertRaises(AssertionError):
+                remote.admitted_spec(spec, **flags)
+        with self.assertRaises(AssertionError):
+            can.build_apc(self.commit, self.vidya, self.vidya, self.h.config(self.vidya),
+                          self.previous, ancestry_specs=self.ancestors, require_readback=False)
+        can.validate_ancestry(spec, ancestry_specs=[self.previous, *self.ancestors])
+        for path in settings.SERVED:
+            self.assertEqual(spec["served_files"][path], self.previous["served_files"][path])
+        self.assertEqual(can.additions(spec), can.APC_ADDITIONS)
+        for path in ("jtt808_server/service.py", "jtt808_server/storage.py", "jtt808_server/can_signals.py"):
+            self.assertEqual(spec["baseline_backend_sha256_lf"][path],
+                             can.sha(self.h.trees[self.commit][path]))
+
+    def test_decoder_profile_still_rejects_missing_decoder_or_additional_runtime_changes(self):
+        self.build()
+        original = deepcopy(self.h.trees)
+        for path in ("jtt808_server/service.py", "jtt808_server/storage.py",
+                     "jtt808_server/can_signals.py", "config/devices.json", can.OLD_JS):
+            self.h.trees[self.commit][path] = b"unexpected\n"
+            with self.subTest(path=path), self.assertRaises(AssertionError):
+                self.build()
+            self.h.trees = deepcopy(original)
+        self.h.trees[self.commit]["jtt808_server/protocol.py"] = self.h.trees[self.vidya]["jtt808_server/protocol.py"]
+        with self.assertRaises(AssertionError):
+            can.build_apc(self.commit, self.vidya, self.vidya, self.h.config(self.vidya),
+                          self.previous, ancestry_specs=self.ancestors,
+                          require_readback=False, binary_decoder=True)
+
+    def test_decoder_profile_cannot_finalize_without_the_full_apc_audit(self):
+        state = {"can_spec": self.build()[0]}
+        result = {"can": {"source_identity": {}, "vidya": {}}}
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            (work / "state.json").write_text(json.dumps(state))
+            with patch.object(remote, "verify", return_value=result), \
+                    patch.object(can.identity_module(), "require_evidence"):
+                with self.assertRaisesRegex(AssertionError, "read-only APC audit"):
+                    remote.finalize(work)
+            self.assertFalse((work / "finalized").exists())
+
+    def test_decoder_manifest_cannot_use_generic_verification_without_its_spec(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            (work / "state.json").write_text(json.dumps({
+                "manifest": {"release_type": "apc_snapshots_decoder_v1_overlay"}}))
+            with self.assertRaises(AssertionError):
+                remote.verify(work)
+
+    def test_controller_carries_decoder_admission_to_remote_stage_and_closes_window(self):
+        spec = self.build()[0]
+        work = "/var/backups/obu-jtt808/live-dashboard-" + self.commit[:12] + "-20261208T000000Z"
+
+        def action(operation, shell, **kwargs):
+            self.assertEqual(operation, "stage")
+            self.assertIn("--apc-profile --binary-decoder --authorize-change", shell)
+            self.assertEqual(kwargs["timeout"], 300)
+            return [{"kind": "preflight", "inherited_vendor_sha256": {}},
+                    {"kind": "staged_not_activated", "work": work}]
+
+        with tempfile.TemporaryDirectory() as folder, ExitStack() as stack, redirect_stdout(io.StringIO()):
+            validate = stack.enter_context(patch.object(
+                can_deploy, "validate_prepared", return_value=(Path(folder), spec)))
+            stack.enter_context(patch.object(can_deploy.deploy, "command", return_value=self.commit.encode()))
+            for name in ("trust_files", "verify_inherited_vendor"):
+                stack.enter_context(patch.object(can_deploy.deploy, name))
+            for name, value in (("HOST", "synthetic"), ("SSH", [])):
+                stack.enter_context(patch.object(can_deploy.deploy, name, value, create=True))
+            for name, value in (("ROOT", Path(folder)), ("NETWORK", True), ("MUTATIONS", True)):
+                stack.enter_context(patch.object(can_deploy.guard, name, value))
+            for name in ("open_window", "check", "require_watchdog"):
+                stack.enter_context(patch.object(can_deploy.guard, name))
+            restore = stack.enter_context(patch.object(can_deploy.guard, "restore"))
+            retire = stack.enter_context(patch.object(can_deploy.guard, "retire_watchdog"))
+            stack.enter_context(patch.object(can_deploy.guard, "public_checks",
+                                            return_value={"reachable": {22: False}}))
+            stage = stack.enter_context(patch.object(can_deploy, "remote_action", side_effect=action))
+            can_deploy.execute(self.commit, self.vidya, self.vidya, "e" * 32,
+                               source_identity=True, apc=True, binary_decoder=True, stage_only=True)
+            self.assertTrue(validate.call_args.kwargs["binary_decoder"])
+            stage.assert_called_once()
+            restore.assert_called_once()
+            retire.assert_called_once_with("e" * 32)
+
+
+class APCDecoderServiceTests(unittest.IsolatedAsyncioTestCase):
+    asyncSetUp = test_server.ServerTests.asyncSetUp
+    asyncTearDown = test_server.ServerTests.asyncTearDown
+
+    async def test_valid_decoded_apc_stays_rejected_and_committed_before_negative_ack(self):
+        versioned = "00000000000000000001"
+        self.service.registry = DeviceRegistry({
+            terminal: DeviceRecord(terminal, AUTH_CODE, enabled=True, source_networks=())
+            for terminal in (TERMINAL_ID, versioned)
+        })
+        body = parse_frame(bytes.fromhex((Path(__file__).parent / "data" /
+            "chemito-apc-0b19-synthetic.hex").read_text(encoding="ascii"))).body
+        for terminal, version in ((TERMINAL_ID, None), (versioned, 1)):
+            session = ConnectionSession(terminal_id=terminal, authenticated=True)
+            raw = build_frame(0x0B19, terminal, 2, body, protocol_version=version)
+            for _ in range(2):
+                decision = await self.service._process_frame(raw, session, "plain", "127.0.0.1", 41000)
+                response = parse_frame(decision.response)
+                self.assertEqual(response.header.protocol_version, version)
+                self.assertEqual(response.body, b"\x00\x02\x0b\x19\x03")
+                with closing(sqlite3.connect(self.service.config.database_path)) as con:
+                    row = con.execute(
+                        """SELECT r.raw,r.body,r.accepted,r.error_code,m.name,m.parsed_json
+                           FROM raw_frames r JOIN messages m ON m.raw_frame_id=r.id
+                           ORDER BY r.id DESC LIMIT 1""").fetchone()
+                self.assertEqual(row[:5], (raw, body, 0, "message_unsupported", "chemito_apc_upload"))
+                parsed = json.loads(row[5])
+                self.assertEqual(parsed["current_passengers"], 25)
+                self.assertEqual(parsed["count_semantics"], "unspecified_by_vendor_document")
+                self.assertIsNone(parsed["timezone"])
+        self.assertEqual(self.service.store.counts()["raw_frames"], 4)
+        self.assertIsNone(self.service.store.connection.execute(
+            "SELECT name FROM sqlite_master WHERE name='apc_imports'").fetchone())
+
+    async def test_malformed_apc_stays_raw_and_negative_without_breaking_heartbeat(self):
+        session = ConnectionSession(terminal_id=TERMINAL_ID, authenticated=True)
+        for body, options, expected, error in (
+            (b"short", {}, 2, "message_body"),
+            (b"short", {"encryption": 1}, 3, "application_encryption_unsupported"),
+            (b"short", {"package_total": 1, "package_number": 1}, 3, "subpackaging_unsupported"),
+        ):
+            raw = build_frame(0x0B19, TERMINAL_ID, 3, body, **options)
+            decision = await self.service._process_frame(raw, session, "plain", "127.0.0.1", 41000)
+            self.assertEqual(parse_frame(decision.response).body[4], expected)
+            row = self.service.store.connection.execute(
+                "SELECT raw,body,accepted,error_code FROM raw_frames ORDER BY id DESC LIMIT 1").fetchone()
+            self.assertEqual(tuple(row), (raw, body, 0, error))
+        decision = await self.service._process_frame(
+            build_frame(0x0002, TERMINAL_ID, 4), session, "plain", "127.0.0.1", 41000)
+        self.assertEqual(parse_frame(decision.response).body[4], 0)
 
 
 if __name__ == "__main__":
