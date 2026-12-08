@@ -885,6 +885,7 @@ def verify(work, *, observation_only=False):
         assert deployed_hashes[name] == info["sha256"]
         if name.startswith("jtt808_server/dashboard_assets/"):
             path = ("/" if name.endswith("index.html") else "/can" if name.endswith("/can.html")
+                    else "/apc" if name.endswith("/apc.html")
                     else "/assets/" + Path(name).name)
             sha = hashlib.sha256(http_bytes(path)).hexdigest()
             assert sha == info["sha256"]

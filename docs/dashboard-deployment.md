@@ -612,3 +612,9 @@ The same initial no-APC-table requirement, source-identity/Vidya/APC audits,
 browser suites, backup, rollback and firewall/watchdog deadlines apply. This
 opt-in is not authorization to deploy: review the frozen source, exact seven
 files and current AWS target before opening a fresh bounded window.
+
+The VM's actual `verify` path checks APC HTML at `/apc`, not
+`/assets/apc.html`; the latter is deliberately not a public asset route.
+The deployment regression exercises this verifier against a real synthetic
+dashboard HTTP server and checks served byte hashes before the full API audit.
+Controller-only browser/routing tests are not a substitute for this VM path.

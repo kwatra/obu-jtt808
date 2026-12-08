@@ -1,5 +1,6 @@
 from contextlib import ExitStack, closing, nullcontext, redirect_stdout
 from copy import deepcopy
+import asyncio
 import io
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
+import urllib.request
 
 from deploy.aws.dashboard import can_deploy, can_release as can, package_release, remote_release as remote, settings
 from jtt808_server.config import DashboardConfig
@@ -382,6 +384,77 @@ class APCDecoderServiceTests(unittest.IsolatedAsyncioTestCase):
         decision = await self.service._process_frame(
             build_frame(0x0002, TERMINAL_ID, 4), session, "plain", "127.0.0.1", 41000)
         self.assertEqual(parse_frame(decision.response).body[4], 0)
+
+    async def test_actual_vm_verifier_hashes_apc_html_at_its_real_served_route(self):
+        class DashboardAuditReached(Exception):
+            pass
+
+        tls = self.service.servers.pop("tls")
+        tls.close()
+        await tls.wait_closed()
+        payloads = {path: (settings.REPO / path).read_bytes()
+                    for path in can.APC_DECODER_FILES}
+        files = {path: {"sha256": can.sha(data), "bytes": len(data), "git_blob": "f" * 40}
+                 for path, data in payloads.items()}
+        spec = {
+            "commit": "c" * 40, "baseline_commit": "b" * 40, "feature_base": "b" * 40,
+            "release_profile": can.APC_DECODER_PROFILE,
+            "runtime_changed_files": can.APC_DECODER_FILES, "files": files,
+            "archive_sha256": "a" * 64, "archive_bytes": 1,
+            "baseline_backend_sha256_lf": {},
+            "served_files": {path: {"sha256": "a" * 64, "bytes": 1}
+                             for path in {*settings.SERVED, *can.NEW_FILES, *can.APC_ASSETS}},
+            "expected_previous_source": "b" * 40, "expected_previous_manifest": "a" * 64,
+            "expected_previous_release": "/opt/obu-jtt808/releases/live-" + "b" * 40 + "-20261208T000000Z",
+            "derivations": {path: {
+                "operation": "preserve-existing-can-navigation", "baseline_sha256": "a" * 64,
+                "feature_base_sha256": "a" * 64, "source_sha256": "a" * 64} for path in can.NAV_FILES},
+        }
+        manifest = {"release_type": can.release_type(spec), "files": files}
+        requests = []
+
+        def http(route, port=9110):
+            requests.append(route)
+            actual = self.service.bound_ports["metrics" if port == 9108 else "dashboard"]
+            with urllib.request.urlopen(f"http://127.0.0.1:{actual}" + route, timeout=3) as response:
+                return response.read()
+
+        with tempfile.TemporaryDirectory() as folder, ExitStack() as stack, redirect_stdout(io.StringIO()):
+            work = Path(folder)
+            previous, new = work / "previous", work / "new"
+            previous.mkdir()
+            new.mkdir()
+            for path, data in payloads.items():
+                target = new / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+            (new / remote.MANIFEST).write_text(json.dumps(manifest))
+            old_tree = {path: "a" * 64 for path in payloads if path not in can.APC_ADDITIONS}
+            new_tree = {path: value["sha256"] for path, value in files.items()}
+            new_tree[remote.MANIFEST] = remote.digest(new / remote.MANIFEST)
+            for name, value in (
+                ("state.json", {"can_spec": spec, "commit": spec["commit"], "manifest": manifest,
+                                "previous_release": str(previous), "new_release": str(new)}),
+                ("protected-before.json", {}), ("previous-tree.json", old_tree),
+                ("staged-tree.json", new_tree),
+            ):
+                (work / name).write_text(json.dumps(value))
+            (work / "backup.key").touch()
+            (work / "rollback.sh").touch()
+            stack.enter_context(patch.object(remote, "CURRENT", new))
+            stack.enter_context(patch.object(remote, "tree", side_effect=lambda path:
+                                            old_tree if path == previous else new_tree))
+            stack.enter_context(patch.object(remote, "protected_snapshot", return_value={}))
+            stack.enter_context(patch.object(remote.stat, "S_IMODE", side_effect=(0o600, 0o700)))
+            stack.enter_context(patch.object(remote, "http_bytes", side_effect=http))
+            audit = stack.enter_context(patch.object(remote, "api_summary", side_effect=DashboardAuditReached))
+            with self.assertRaises(DashboardAuditReached):
+                await asyncio.to_thread(remote.verify, work)
+            audit.assert_called_once_with(require_playback=True)
+        self.assertIn("/apc", requests)
+        self.assertIn("/assets/apc.js", requests)
+        self.assertIn("/assets/apc.css", requests)
+        self.assertNotIn("/assets/apc.html", requests)
 
 
 if __name__ == "__main__":

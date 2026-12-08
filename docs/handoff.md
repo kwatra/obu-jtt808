@@ -11,15 +11,17 @@ document sequence before changing or deploying anything.
 
 ### Active CAN release
 
-**The original Vidya DBC release remains active. The filename notice is
-published but NOT deployed.** A notice-only candidate exceeded its full
-activation-audit deadline and was rolled back; the installed recovery helper
-confirmed the previous release at **30 September 2026, 16:29:15 UTC /
-21:59:15 IST**. Do not use either unfinalized notice candidate as a live pin.
+**The original Vidya DBC release remains active. APC and the filename notice
+are published but NOT deployed.** The seven-file APC candidate failed its
+served-HTML verification and rolled back. Independent guarded inspection
+confirmed the original runtime/protected-tree equality and readiness at
+**8 December 2026, 11:16:00 UTC / 16:46:00 IST**.
+Do not use an unfinalized APC or notice candidate as a live pin.
 The [initial DBC finalization record](#initial-vidya-finalization-30-september-2026)
 is preserved verbatim in the archive; the
 [notice attempt record](#dbc-source-notice-attempts-30-september-2026)
-distinguishes local validation, staging, activation and confirmed recovery.
+and [APC attempt record](#apc-overlay-attempt-and-confirmed-recovery-8-december-2026)
+distinguish local validation, staging, activation and confirmed recovery.
 
 | Item | Verified current value |
 |---|---|
@@ -28,10 +30,10 @@ distinguishes local validation, staging, activation and confirmed recovery.
 | Manifest SHA-256 | `7c983096ca857b68d6f4fb0168c235d09b936e5bc84cb4f0bc162036cb4f7d74` |
 | Previous release / rollback target | `/opt/obu-jtt808/releases/live-544361f27b83f65bb873729f8ca6266a7a921c54-20260919T123240Z` |
 | Backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-df3b8d281f16-20260930T123726Z` |
-| Application restart after rollback | `2026-09-30T16:29:13Z`; PID `290107`, active, zero automatic restarts observed |
+| Application restart after rollback | `2026-12-08T11:12:33Z`; PID `680671`, active, zero automatic restarts observed at recovery |
 | CAN page | <https://13.234.212.151/can>, existing authenticated Caddy |
-| Observed inventory at notice preflight | 32 cards; three approved terminals active |
-| Accepted traffic observation before attempt | `2026-09-30T16:23:24.083Z` in the verified backup; not a post-rollback continuity claim |
+| Observed inventory at APC preflight | 32 cards; no approved terminals active |
+| Last accepted arrival at APC preflight/backup | `2026-09-30T23:07:59.918+00:00`; no fresh physical-ingest continuity established |
 
 | Changed runtime file | Verified SHA-256 |
 |---|---|
@@ -48,22 +50,25 @@ runtime load it dynamically. See the [mapping contract](vidya-can-dictionary.md)
 The proposed source-file notice is in committed `can.html`, but a browser
 reload cannot obtain it until a later deployment successfully finalizes.
 
-The earlier September 19 traffic cutoff is no longer current: fresh guarded
-inspection at `16:01:12Z` and later staging observed accepted traffic and
-three active approved terminals after the separately authorized source-IP
-cycle. Notice deployment did not perform that cycle, enroll devices or
-change the registry. Neither complete post-restart traffic verification nor
-the full DBC/source-identity audit finished for the failed notice candidate;
-do not describe it as a successful rollout or verified physical continuity.
+The December 8 inspection and staging found no recently active approved
+terminals. The last accepted arrival remained September 30; readiness and
+historical data are not fresh-bus continuity evidence. No enrollment,
+source-IP rotation or regulatory-destination change was performed. The APC
+candidate did not reach its full API/database/source-identity/Vidya audits,
+served-browser gates or finalization. Binary APC remains decoder-only in
+published source, not an accepted or dashboard-integrated live message.
 
-At recovery, previous runtime/protected-tree equality and readiness passed;
-the app was active with PID `290107`. The exact
-[four-source firewall](#aws-and-firewall-baseline) was restored independently,
+At independent recovery, previous runtime/protected-tree equality and readiness
+passed; the app was active with PID `680671`. The exact
+[reviewed firewall](#aws-and-firewall-baseline) was restored independently,
 temporary SSH closed, public 80/9108/9110 stayed closed and HTTPS returned
-401 with valid TLS. All owned watchdogs retired and exited 0. No more cloud
-retries are planned in this task. Before retrying, investigate the bounded
-full-audit performance using the retained phase evidence; do not bypass
-checks, extend deadlines or blindly resume a stale staged backup.
+401 with valid TLS. All owned watchdogs retired and exited 0. The certificate
+observed during closure expires December 12 at `17:25:42Z`; renewal was not
+changed or verified. The APC route defect is corrected in source and covered
+by the actual VM-verifier regression, not another completed deployment.
+A new frozen source and fresh authorization/backup are required before retrying.
+The earlier notice's full-audit performance issue remains unproven; do not
+bypass checks, extend deadlines or blindly resume a stale staged backup.
 
 ### Source-IP rotation tooling
 
@@ -143,16 +148,16 @@ served bytes rather than rewriting vendor files.
 
 ### AWS and firewall baseline
 
-**30 September notice-attempt closure (latest independent readback):**
+**8 December APC-attempt recovery closure (latest independent readback):**
 TCP6807 is exactly `106.194.104.5/32`, `106.210.37.52/32`,
 `223.237.25.159/32` and `223.237.9.178/32`. TCP22 remains
-`49.207.196.235/32` plus `lightsail-connect`; TCP443 remains `0.0.0.0/0`.
-No IPv6 rule was added. Temporary controller SSH `49.207.195.155/32` was
-removed after both staging and activation windows. The source-cycle owner
-reported eleven stale sources pruned and temporary enrollments revoked;
-this deployment independently verified the resulting firewall and preserved
-the registry rather than rerunning enrollment. All twelve-source and earlier
-lists below are historical evidence, never future restore payloads.
+`49.207.195.162/32`, `49.207.196.235/32`, `49.207.201.173/32` and
+`49.207.204.12/32`, plus `lightsail-connect`; TCP443 remains `0.0.0.0/0`.
+No IPv6 rule was added. Temporary controller SSH `49.207.198.235/32` was
+removed after staging, activation and independent recovery inspection.
+This deployment preserved all pre-existing firewall sources and the registry;
+it did not rerun source discovery/enrollment. Earlier firewall lists below
+are historical evidence, never future restore payloads.
 
 **30 September DBC finalization:** the complete twelve-source September 19
 TCP6807 rule below, TCP22 baseline and TCP443 rule were re-read unchanged.
@@ -361,6 +366,76 @@ Statements such as "current", "latest" and "now" below apply only to the date
 and source recorded in that entry. For the current release and behavior use
 [Current state](#current-state) above. Original observations, hashes, failed
 attempts and limitations are retained rather than rewritten as later evidence.
+
+## APC overlay attempt and confirmed recovery, 8 December 2026
+
+The operator authorized publishing the latest changes, deploying to the existing
+AWS pilot and restarting the server. Initial inspection independently confirmed
+the original `df3b8d` release/manifest, 32 observed cards, no active approved
+terminals and last accepted arrival `2026-09-30T23:07:59.918+00:00`.
+The original six-file local-import APC profile was published in `dddb145`.
+Its frozen browser gates passed in 35.344 seconds, but concurrent `main`
+publication of the Chemito body decoder made its source pin stale. Admission
+stopped before opening SSH. That unused watchdog retired and exited 0.
+
+After explicit scope review, source
+`c940f26a3296a18ca249ec0afb43ff9a43d85dab` added a separate
+`apc-snapshots-decoder-v1` admission: exactly `apc.py`, `dashboard.py`,
+`protocol.py`, `can.html`, and `apc.html`/`apc.js`/`apc.css`.
+The original profile remains six-file-only. All 34 deployed-source-to-candidate
+changed paths were read back byte-for-byte from GitHub `main`. Frozen
+preparation pinned the independent sample/expected JSON and decoder/service
+regressions; inherited Locations, CAN, identity, Vidya and APC browser gates
+passed in 40.578 seconds. The integrated
+`python -m unittest discover -s tests -v` ran 461 tests in 146.014 seconds:
+460 passed and one optional-capture skip. The earlier decoder-contract failure
+was resolved by the separately published decoder; the intermittent CAN-scale
+deadline test passed on this run, not proof that its performance cause is fixed.
+
+Staging window `01543689c5d44c1e84935a9c89c44051`, watchdog
+`b33e5898ac314d518b82dc18763b5ecb`, closed before a separate activation window.
+Stage took 174.578 seconds. The encrypted online backup passed SQLite integrity,
+decrypt/byte equality, protected/registry archive inspection and root-only
+checks at `11:10:00Z`; its database had 66,499 raw frames/messages, 33,124
+locations, 51,090 accepted frames and one migration. The work directory is
+`/var/backups/obu-jtt808/live-dashboard-c940f26a3296-20261208T110717Z`.
+The staged release has suffix `20261208T110717Z` and manifest
+`b4f2b37aa3ca516c8a561716aa89c5fbdac0a5bd931b20fecdc489055219d509`.
+It is **not** an active release pin.
+
+Activation window `ad7256277ae64913a637fb34c1def10d`, watchdog
+`3f72127bf979423f81421dccdb7d1479`, revalidated the same staged source in
+1.328 seconds. After restart the VM verifier entered `runtime_integrity`,
+requested APC HTML at `/assets/apc.html`, and failed with `HTTPError`.
+The [failed verifier](https://github.com/kwatra/obu-jtt808/blob/c940f26a3296a18ca249ec0afb43ff9a43d85dab/deploy/aws/dashboard/remote_release.py#L883-L890)
+did not include the [application's `/apc` HTML route](https://github.com/kwatra/obu-jtt808/blob/c940f26a3296a18ca249ec0afb43ff9a43d85dab/jtt808_server/dashboard.py#L1447-L1460);
+a synthetic reproduction using
+the actual VM `verify` path subsequently confirmed HTTP 404 for the wrong URL.
+This was a deployment-tool routing defect, not the earlier 90-second profile
+timeout. VM rollback emitted completion at `11:12:34Z`; the controller's
+additional recovery confirmation failed, so it was not treated as sufficient
+independent recovery evidence.
+
+The operator then approved inspection-only recovery window
+`dd8bf0a19f2e423097743c80d4039906`, watchdog
+`b4c1504daa79493391a16ee0fb6460b4`. At `11:16:00Z`, `recovery-status`
+confirmed the exact original release, previous-runtime and protected-tree
+equality, readiness, and active app PID `680671`, start `11:12:33Z`, zero
+automatic restarts. All three windows restored the entire reviewed firewall;
+the temporary controller TCP22 `/32` was absent, public 22/80/9108/9110 closed,
+and HTTPS returned 401 with verified TLS 1.3. All watchdogs retired and exited 0.
+No imported APC data, enrollment, schema migration or regulatory change ran.
+The failed candidate never reached full audits, served browsers or finalization.
+
+The corrected helper uses `/apc` while retaining exact served-byte hashes.
+Its new regression runs the actual VM verifier against the synthetic HTTP
+server, rather than only testing controller URL selection. The focused
+deployment suite ran 114 tests in 21.254 seconds, all passing. Existing tests
+and all audit/query/activation/rollback/SSH deadlines remain unchanged.
+The operator authorized fixing/publishing/preparing this correction, **not an
+automatic deployment retry**. A new source, backup, guarded windows and explicit
+activation decision are required. No claim is made that the earlier full-audit
+performance issue or physical-bus continuity is resolved.
 
 ## DBC source notice attempts, 30 September 2026
 
