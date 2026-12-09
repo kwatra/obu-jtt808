@@ -4,12 +4,6 @@
 
 ### 1.1 Data access and integration
 
-OBU means onboard unit. APC means automatic passenger counting.
-ITS is the onboard intelligent transport system; central ITMS is the
-Intelligent Transit Management System used to monitor the buses.
-The tender pairs the single control unit (SCU) with the OBU. It also uses
-OBITS for onboard ITS equipment or computing.[^equipment]
-
 | Area | Requirement |
 |---|---|
 | Bus communication | The operator must maintain regular communication with buses during the operation period, as required by the agreement and clause 19.7.[^communication] |
@@ -21,7 +15,6 @@ OBITS for onboard ITS equipment or computing.[^equipment]
 | Compatibility and maintenance | Equipment must work with the Authority's existing ITS. The bidder maintains its ITS equipment throughout the contract. Contractor and Authority must share interface protocols and APIs.[^compatibility] |
 | Device interoperability | MoHUA or its nominated agencies will communicate the requirements. The tender refers to a tentative guideline as Annexure 1 of the RfP.[^interoperability] |
 
-CAN is the in-vehicle Controller Area Network connecting electronic units.
 The CAN/sensor links inside the bus are separate from the OBU's Internet
 connection. The tender does not define the APC sensor-to-SCU application
 protocol.[^integration][^computer]
@@ -594,6 +587,18 @@ with pymupdf.open(path) as pdf:
 This prints source text, not the edited document. Inspect the listed diagrams
 separately. External standards and later amendments were not used to correct
 the tender's errors.
+
+## Appendix C. Glossary
+
+| Term | Meaning |
+|---|---|
+| OBU | Onboard unit |
+| APC | Automatic passenger counting |
+| ITS | Onboard intelligent transport system |
+| ITMS | Intelligent Transit Management System used to monitor the buses |
+| SCU | Single control unit; paired with OBU in the tender.[^equipment] |
+| OBITS | The tender's term for onboard ITS equipment or computing.[^equipment] |
+| CAN | Controller Area Network, the in-vehicle network connecting electronic units |
 
 ## Source footnotes
 
