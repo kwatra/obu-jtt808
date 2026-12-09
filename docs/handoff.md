@@ -11,11 +11,13 @@ document sequence before changing or deploying anything.
 
 ### Active CAN release
 
-**The original Vidya DBC release remains active. APC and the filename notice
-are published but NOT deployed.** The seven-file APC candidate failed its
-served-HTML verification and rolled back. Independent guarded inspection
-confirmed the original runtime/protected-tree equality and readiness at
-**8 December 2026, 11:16:00 UTC / 16:46:00 IST**.
+**The original Vidya DBC release remains active. Authenticated binary APC
+acceptance and the filename notice are published but NOT deployed.**
+The corrected eight-file acceptance candidate staged successfully, then
+exceeded the unchanged 90-second activation-verification deadline and rolled
+back. Independent guarded inspection confirmed the original runtime,
+protected-file equality and readiness at **9 December 2026, 05:18:10 UTC /
+10:48:10 IST**. See the [acceptance rollout record](#apc-acceptance-rollout-and-confirmed-rollback-9-december-2026).
 Do not use an unfinalized APC or notice candidate as a live pin.
 The [initial DBC finalization record](#initial-vidya-finalization-30-september-2026)
 is preserved verbatim in the archive; the
@@ -30,10 +32,11 @@ distinguish local validation, staging, activation and confirmed recovery.
 | Manifest SHA-256 | `7c983096ca857b68d6f4fb0168c235d09b936e5bc84cb4f0bc162036cb4f7d74` |
 | Previous release / rollback target | `/opt/obu-jtt808/releases/live-544361f27b83f65bb873729f8ca6266a7a921c54-20260919T123240Z` |
 | Backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-df3b8d281f16-20260930T123726Z` |
-| Application restart after rollback | `2026-12-08T11:12:33Z`; PID `680671`, active, zero automatic restarts observed at recovery |
+| Application restart after rollback | `2026-12-09T05:13:09Z`; PID `684879`, active, zero automatic restarts observed at recovery |
 | CAN page | <https://13.234.212.151/can>, existing authenticated Caddy |
-| Observed inventory at APC preflight | 32 cards; no approved terminals active |
-| Last accepted arrival at APC preflight/backup | `2026-09-30T23:07:59.918+00:00`; no fresh physical-ingest continuity established |
+| Observed inventory at acceptance preflight | 39 cards; six enabled identities, no approved terminals active |
+| Last accepted arrival at acceptance preflight/backup | `2026-12-08T22:34:43.733+00:00`; no fresh physical-ingest continuity established |
+| Published, unfinalized acceptance source | `90d64ed7d49b07448a50dddf967da66a188edfeb`; all 41 changed paths since the deployed source byte-verified from `main` |
 
 | Changed runtime file | Verified SHA-256 |
 |---|---|
@@ -50,96 +53,45 @@ runtime load it dynamically. See the [mapping contract](vidya-can-dictionary.md)
 The proposed source-file notice is in committed `can.html`, but a browser
 reload cannot obtain it until a later deployment successfully finalizes.
 
-The December 8 inspection and staging found no recently active approved
-terminals. The last accepted arrival remained September 30; readiness and
-historical data are not fresh-bus continuity evidence. No enrollment,
-source-IP rotation or regulatory-destination change was performed. The APC
-candidate did not reach its full API/database/source-identity/Vidya audits,
-served-browser gates or finalization. Binary APC remains decoder-only in
-published source, not an accepted or dashboard-integrated live message.
+Published source accepts Chemito `0x0B19` through the existing authenticated,
+transactional raw/decoded-message path; it creates no APC table, JSON import,
+location or passenger aggregation. This is not the active runtime. See
+[acceptance semantics](apc-data.md#authenticated-binary-apc-acceptance).
+The explicit eight-file `apc-acceptance-v1` profile additionally requires
+installed-code synthetic socket/SQLite evidence before finalization.
 
-At independent recovery, previous runtime/protected-tree equality and readiness
-passed; the app was active with PID `680671`. The exact
-[reviewed firewall](#aws-and-firewall-baseline) was restored independently,
-temporary SSH closed, public 80/9108/9110 stayed closed and HTTPS returned
-401 with valid TLS. All owned watchdogs retired and exited 0. The certificate
-observed during closure expires December 12 at `17:25:42Z`; renewal was not
-changed or verified. The APC route defect is corrected in source and covered
-by the actual VM-verifier regression, not another completed deployment.
-A new frozen source and fresh authorization/backup are required before retrying.
-The earlier notice's full-audit performance issue remains unproven; do not
-bypass checks, extend deadlines or blindly resume a stale staged backup.
+The operator approved preserving the already public TCP6807 rule and quiet-
+fleet operation, not changing authentication, registry enrollment or physical/
+regulatory destinations. No approved terminal was active, so neither physical
+continuity nor fresh physical APC delivery was established. The deployed-code
+APC smoke check, profile audits, served browsers and finalization were not
+reached before rollback; local preparation is not production evidence.
 
-**9 December acceptance candidate (not yet deployed):** source now admits
-Chemito `0x0B19` through existing authenticated raw/decoded persistence and
-success acknowledgements. The explicit `apc-acceptance-v1` overlay adds only
-`service.py` to the previous seven-file candidate; it creates no APC table,
-JSON import, location or passenger aggregation. The original decoder-only
-records below describe their historical scope, not this new source behavior.
-See [acceptance semantics](apc-data.md#authenticated-binary-apc-acceptance).
+The original `/apc` route check and read-only quiet-fleet inspection are fixed
+in source. A continuously restarting online backup was reproduced and fixed
+with a pinned read-only snapshot; corrected staging completed in 186.407
+seconds with verified encryption, integrity and retention. Activation still
+timed out: phase-entry evidence shows about 34.6 seconds in dashboard API
+checks, then database preservation still running at 90 seconds. No profile-
+audit duration was measured. A read-only alternative full-row query took
+24.646 seconds and was not adopted: it does not establish a complete audit
+within budget. CPU burst capacity was approximately 100%, so CPU-credit
+exhaustion is not supported by the observed AWS metrics.
 
-Fresh guarded inspection at `2026-12-09T04:31:30Z` confirmed the original
-release/manifest above and readiness, six enabled registry identities and no
-recently active approved identities. The database summary had 83,432 raw/
-message rows, 33,426 locations, 51,407 accepted arrivals and one migration;
-last accepted arrival was `2026-12-08T22:34:43.733+00:00`. These supersede the
-December 8 traffic observations, not the immutable release identity.
-The existing firewall now has public IPv4 TCP6807, separately approved by the
-operator; all four SSH sources, `lightsail-connect`, public authenticated 443
-and closed management/HTTP ports remain. The inspection restored that exact
-fresh baseline and retired its independent watchdog. No application restart,
-registry edit, source rotation or OBU change was performed by inspection.
+Latest full command `python -m unittest discover -s tests -v` ran 475 tests:
+473 passed, one expected optional-capture skip and the existing CAN-scale
+two-second `_activity_counts` deadline error. All APC tests passed; the
+focused snapshot/deployment/settings run passed 50 tests and four additional
+snapshot/readback tests passed. No assertion, API deadline, source bound,
+preservation check, activation limit or rollback timer was relaxed.
 
-The first inspection exposed a read-only gate that incorrectly refused recent
-rejected traffic without an active approved identity. The corrected inspection
-reports that state without granting deployment permission. The acceptance
-profile requires explicit quiet-fleet approval if no approved devices are
-active, plus a deployed-code synthetic socket/SQLite check using a disposable
-database as the unprivileged service user. No safety deadline is extended.
-The operator approved that quiet-fleet procedure and preserving the existing
-public ingest rule, not disabling authentication or enrolling new devices.
-
-Local `python -m unittest discover -s tests -v` ran 473 tests in 159.749
-seconds: 471 passed, one optional-capture skip and the previously recorded
-CAN-scale two-second SQLite deadline error in `_activity_counts`. All APC
-tests passed. The unchanged focused `tests.test_can_inventory_scale` then
-passed both tests in 2.759 seconds; this does not establish a performance fix
-or make the full run green. Documentation links, Python/PowerShell/Bash syntax
-and whitespace checks passed. These remain local results, not activation.
-
-Source `a6114bd84c9926253615ca17fd90ee24a8199430` was published and all 38
-changed paths since the deployed source were byte-read back from `main`.
-Frozen identity/decoder/acceptance tests and inherited-map/CAN/Vidya/APC
-browsers passed (browser phase 37.453 seconds, below the unchanged 60-second
-gate). Staging then exceeded its 300-second limit before activation:
-`/var/backups/obu-jtt808/live-dashboard-a6114bd84c99-20261209T044354Z`
-had no verified backup or candidate state. Independent guarded inspection
-confirmed the original release, manifest, readiness and service PID `680671`.
-The surviving staging helper `683974` had repeatedly written 47.39 GB while
-copying a 355.19 MB live SQLite database. A synthetic concurrent-WAL
-reproduction restarted 25 copy steps without a read snapshot, whereas an
-explicit pinned snapshot completed in three steps while writes continued.
-
-With explicit operator approval, the exact helper/commit/PID was revalidated,
-stopped, and its two identified temporary plaintext SQLite/journal files
-removed. The production process and protected files were unchanged; SSH was
-closed and the watchdog retired. The corrected helper pins a read-only
-snapshot for copying and releases it on failure as well as success. No
-deadline, encryption or preservation requirement is relaxed. A newly frozen
-candidate and fresh backup are required; this is not a successful rollout.
-After that correction, `python -m unittest discover -s tests -v` ran 475
-tests in 157.879 seconds: 473 passed, one optional-capture skip and the same
-CAN-scale `_activity_counts` deadline error. The focused
-`python -m unittest tests.test_backup_snapshot tests.test_apc_deployment
-tests.test_dashboard_deployment -q` passed 50 tests; the documentation checker
-passed 300 links. No CAN assertion/query deadline was changed.
-An independent reference-PDF commit arrived on `main` and was preserved before
-publishing the backup correction. Its binary response exposed Windows `gh`
-`transform: short source buffer` during all-file readback. The readback helper
-now explicitly reports that unavailable raw route and uses its verified Git
-blob/base64 path, still requiring exact committed bytes and unchanged start/
-end `main` pins. Four focused snapshot/readback tests passed, including a
-wrong-byte rejection; no failed raw download is treated as publication proof.
+At closure the exact [reviewed firewall](#aws-and-firewall-baseline) was
+restored, temporary SSH closed, public 80/9108/9110 stayed closed and HTTPS
+returned 401 with valid TLS. All owned watchdogs retired and exited 0.
+The certificate expires December 12 at `17:25:42Z`; renewal was not changed
+or verified. Further rollout is blocked on fitting all mandatory audits within
+the unchanged deadline. Do not retry blindly, reuse this stale backup,
+truncate the inventory, omit audits or extend deadlines.
 
 ### Source-IP rotation tooling
 
@@ -219,7 +171,18 @@ served bytes rather than rewriting vendor files.
 
 ### AWS and firewall baseline
 
-**8 December APC-attempt recovery closure (latest independent readback):**
+**9 December acceptance-attempt closure (latest independent readback):**
+TCP6807 is `0.0.0.0/0`, already present and explicitly approved for preservation.
+TCP22 is exactly `49.207.195.162/32`, `49.207.196.235/32`,
+`49.207.201.173/32`, `49.207.204.12/32` plus `lightsail-connect`;
+TCP443 is `0.0.0.0/0`. No IPv6 rule is present. Temporary controller
+`49.207.223.77/32` was removed after each guarded operation. Public
+22/80/9108/9110 were closed at closure; HTTPS returned authenticated 401
+with verified TLS. These are recorded observations, never a future restore
+payload. The rollout did not broaden ingest, change the registry or enroll
+devices.
+
+**8 December APC-attempt recovery closure (historical readback):**
 TCP6807 is exactly `106.194.104.5/32`, `106.210.37.52/32`,
 `223.237.25.159/32` and `223.237.9.178/32`. TCP22 remains
 `49.207.195.162/32`, `49.207.196.235/32`, `49.207.201.173/32` and
@@ -429,6 +392,134 @@ and tolerances remain. The new browser oracle initially omitted Leaflet's
 matched; it now uses the existing oracle lifecycle without relaxing tolerances.
 
 ## Historical checkpoint archive
+
+### APC acceptance rollout and confirmed rollback, 9 December 2026
+
+The operator requested authenticated binary APC acceptance, corrected checks
+and a production deployment. They explicitly approved the existing public
+TCP6807 rule, quiet-fleet rollout, related existing-test/documentation edits,
+publication and bounded deployment. They later approved stopping the exact
+orphaned staging helper and correcting online backup snapshot handling.
+No authorization was given to weaken deadlines/audits, enroll devices, change
+regulatory destinations or create paid resources.
+
+At `2026-12-09T04:31:30Z`, fresh guarded inspection confirmed the original
+Vidya release/source `df3b8d281f161f56da217cb37fc68705fea45685`,
+manifest `7c983096ca857b68d6f4fb0168c235d09b936e5bc84cb4f0bc162036cb4f7d74`,
+six enabled registry identities and no recently active approved identity.
+Counts were 83,432 raw/message rows, 33,426 locations, 51,407 accepted
+arrivals and one migration; the latest accepted arrival was
+`2026-12-08T22:34:43.733+00:00`. Read-only inspection was corrected to
+report recent rejected traffic without treating it as deployment permission.
+
+Acceptance source `a6114bd84c9926253615ca17fd90ee24a8199430` was published
+and all 38 changed paths since the deployed source byte-verified from `main`.
+The change admits `0x0B19` through existing authentication/transactional
+persistence and adds explicit eight-file deployment admission, approved
+quiet-fleet operation and a mandatory installed-code synthetic socket check
+using a disposable database. It does not import JSON snapshots, aggregate
+passenger counts or create locations. Frozen preparation passed; the browser
+phase took 37.453 seconds, below the unchanged 60-second limit.
+
+The initial staging-only window
+`08387f9736f744e4be410633c7afc019` / watchdog
+`6027aa3846a04ec1bac179714b202c76` exceeded the 300-second stage limit.
+Work `/var/backups/obu-jtt808/live-dashboard-a6114bd84c99-20261209T044354Z`
+had no verified backup or candidate state. The surviving helper PID `683974`
+repeatedly copied a 355,188,736-byte database as concurrent arrivals restarted
+incremental backup. `/proc/683974/io` showed 47,393,263,616 bytes written
+before cleanup. A bounded synthetic reproduction restarted 25 copy steps
+without a pinned snapshot; the same concurrent-write case completed in three
+steps with a read-only snapshot. With explicit approval the exact PID,
+command, commit and work were revalidated, the helper stopped, and only its
+temporary `application.sqlite3` and journal removed. Production PID `680671`
+and protected files remained unchanged. The corrected copy releases its
+snapshot on failure as well as success.
+
+An independent reference-PDF commit was preserved during publication.
+Windows `gh` failed its binary raw response with `transform: short source
+buffer`; the tracked readback helper was corrected to report this explicitly,
+verify `main` metadata and Git blob identity, decode base64 and require exact
+committed bytes. A wrong-byte regression fails closed.
+
+Candidate `90d64ed7d49b07448a50dddf967da66a188edfeb` was then published;
+all 41 changed paths since the deployed source were byte-verified from `main`,
+including the binary reference and all new tests. Frozen identity,
+protocol/decoder/acceptance and inherited-map/CAN/Vidya/APC preparation passed;
+the browser phase took 36.219 seconds. No executable source changed afterward.
+
+Corrected staging used window `e1e2fc7a343c446d87e88001babb3e5b` /
+watchdog `c5e9e0ffe4a7406c8adc627059c44c97` and completed in 186.407
+seconds. Backup work:
+`/var/backups/obu-jtt808/live-dashboard-90d64ed7d49b-20261209T050622Z`.
+SQLite integrity, decrypted byte equality, encrypted protected-file archive,
+registry archive, old-row retention, backend compatibility and candidate
+checks passed. The verified snapshot at `05:09:14Z` had 84,429 raw/message
+rows, 33,426 locations, 51,407 accepted arrivals and one migration.
+The eight-file candidate release was
+`/opt/obu-jtt808/releases/live-90d64ed7d49b07448a50dddf967da66a188edfeb-20261209T050622Z`,
+manifest `2723101f3568e3ab2c0697e6a375e288dcc3e87b7c7162b773fa5e84df720042`.
+Staging restored the exact firewall and retired its watchdog before activation.
+
+Fresh activation window `577a76a3c8374b85a6a90ad1f400bf25` /
+watchdog `6e8bd2f9fa2f449ea78e6846e0a32db7` verified the same staged
+source, backup freshness, unchanged original service and inherited vendor
+bytes. Activation then exceeded its unchanged 90-second command limit.
+Phase-entry markers were runtime integrity at 0.004 seconds, dashboard API
+at 0.033 seconds and database preservation at 34.619 seconds. These are
+entry timestamps: the API phase took about 34.6 seconds; database preservation
+was still running at timeout. There was no `profile_api` entry, no deployed
+APC acceptance result, no served-browser result and no finalization.
+
+The controller ran rollback and confirmed the original release at
+`05:13:11Z`, active with PID `684879`, started `05:13:09Z`, with zero
+automatic restarts. A fresh independent guarded readback confirmed the
+original source/manifest, readiness and protected-file equality. At
+`05:18:10Z`, the tracked `recovery-status` again reported `rolled_back`
+with that same healthy process. No remaining candidate controller process
+was observed. Rollback restores the release symlink, not an old database;
+new arrivals remain retained.
+
+A subsequent read-only, root-private benchmark decrypted the verified backup
+in 4.357 seconds. The existing `EXCEPT` comparison verified raw/messages in
+7.275/7.470 seconds but did not complete all tables within a diagnostic-only
+25-second bound. A proposed primary-key/full-column, null-safe comparison
+verified all four tables in 24.646 seconds. It was **not adopted**: this does
+not demonstrate a complete activation audit within 90 seconds. No table,
+column, inventory source or required audit was dropped. AWS five-minute
+metrics showed CPU burst capacity approximately 100%; depleted CPU credits
+are not supported as the cause. The precise complete-audit optimization
+remains unresolved.
+
+Local validation:
+
+- `python -m unittest discover -s tests -v`: initially 473 tests in 159.749
+  seconds (471 passed, one optional-capture skip, one CAN-scale deadline
+  error); after snapshot correction, 475 in 157.879 seconds (473 passed,
+  the same skip/error). Error:
+  `test_28_buses_and_54000_arrivals_fit_unchanged_two_second_can_deadline`,
+  SQLite `interrupted` in `dashboard.py` `_activity_counts`. All APC tests
+  passed. Its unchanged two-test focused module passed in 2.759 seconds,
+  which does not make either full run green.
+- `python -m unittest tests.test_chemito_apc_acceptance tests.test_apc_deployment tests.test_dashboard_deployment -q`:
+  52 passed before the snapshot correction.
+- `python -m unittest tests.test_backup_snapshot tests.test_apc_deployment tests.test_dashboard_deployment -q`:
+  50 passed.
+- `python -m unittest tests.test_main_readback tests.test_backup_snapshot -v`:
+  four passed, including concurrent WAL writes, failure cleanup and binary
+  mismatch rejection. These were added after the 475-test full run.
+- Python compilation, PowerShell provisioner parsing, Bash installer syntax,
+  documentation link and whitespace checks passed. These are local results,
+  separate from the unsuccessful production activation.
+
+Every window restored the fresh exact firewall, closed temporary SSH and
+retired its independent watchdog; all owned watchdog processes exited 0.
+Public 80/9108/9110 remained closed; HTTPS returned 401 with verified TLS
+and certificate expiry December 12 at `17:25:42Z`. Renewal was not checked
+or changed. APC acceptance remains published but **not deployed**. No OBU,
+enrollment, regulatory destination, production synthetic-data import or
+schema change was performed. Do not retry using this now-stale backup or
+unfinalized candidate, and do not weaken safety gates to force deployment.
 
 <details>
 <summary>Earlier deployment records and investigation history (not current guidance)</summary>
