@@ -186,7 +186,7 @@ def stage(spec, archive):
         assert remote.digest(Path(__file__).parent / name) == expected
     work = remote.BASE / ("device-checks-" + spec["commit"][:12] + "-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
     work.mkdir(mode=0o700)
-    before = remote.preflight(work, inspection_only=True)
+    before = remote.preflight(work, inspection_only=True, api_request_timeout=60)
     assert before["currently_active_approved_ingest"]["accepted"] > 0, "Need fresh approved traffic before this restart"
     prior = inspect({path: value["baseline_source"] for path, value in spec["derivations"].items()})
     remote.save(work / "traffic-before.json", prior)
@@ -297,7 +297,7 @@ def verify(work, full=False):
                 assert remote.verify_prefix(con, restored)
         finally:
             restored.unlink(missing_ok=True)
-        result["api"] = remote.api_summary(require_playback=True)
+        result["api"] = remote.api_summary(require_playback=True, request_timeout=60)
         result["probe"] = installed_probe(remote.CURRENT.resolve())
         assert targets and all(resumed), "A previously active message stream did not resume"
         assert all(not (row[0] in (256,258,512,1797,2841) and row[1] == 0

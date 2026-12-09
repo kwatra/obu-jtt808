@@ -198,14 +198,17 @@ def listeners():
     return sorted(result)
 
 
-def http_bytes(path, port=9110):
-    with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=15) as response:
+def http_bytes(path, port=9110, *, timeout=15):
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=timeout) as response:
         assert response.status == 200
         return response.read()
 
 
-def api_summary(require_playback=False):
-    data = json.loads(http_bytes("/api/dashboard?limit=1" + ("&playback=all&fleet=all" if require_playback else "")))
+def api_summary(require_playback=False, *, request_timeout=None):
+    def fetch(path):
+        return http_bytes(path) if request_timeout is None else http_bytes(path, timeout=request_timeout)
+
+    data = json.loads(fetch("/api/dashboard?limit=1" + ("&playback=all&fleet=all" if require_playback else "")))
     statuses = data.get("bus_status")
     assert isinstance(statuses, list), "Deployed backend lacks bus_status API"
     forbidden = {"raw", "raw_hex", "body", "body_hex", "body_sha256", "parsed_json",
@@ -225,7 +228,7 @@ def api_summary(require_playback=False):
     if require_playback:
         assert {bus["terminal_id"] for bus in data["observed_buses"]} == {bus["terminal_id"] for bus in statuses}
         if statuses:
-            selected = json.loads(http_bytes("/api/dashboard?limit=1&fleet=all&" + urlencode(
+            selected = json.loads(fetch("/api/dashboard?limit=1&fleet=all&" + urlencode(
                 {"terminal_id": statuses[0]["terminal_id"]})))
             inspect(selected)
             assert len(selected["bus_status"]) == 1
@@ -246,7 +249,7 @@ def api_summary(require_playback=False):
                              "distinct_positions": len({(row["latitude"], row["longitude"]) for row in usable})})
         result["per_bus_replay"] = coverage
         result["report_page_size"] = len(data["locations"])
-        windowed = json.loads(http_bytes("/api/dashboard?limit=1&playback=window&fleet=all"))
+        windowed = json.loads(fetch("/api/dashboard?limit=1&playback=window&fleet=all"))
         inspect(windowed)
         replay_window = windowed["playback"]
         assert replay_window["scope"] == "window"
@@ -262,7 +265,7 @@ def api_summary(require_playback=False):
                 and lower <= datetime.fromisoformat(row["gps_time"]) <= upper
                 for row in replay_window["locations"] if row.get("gps_time")),
         }
-        active = json.loads(http_bytes("/api/dashboard?fleet=all&playback=window&activity=1&active_min=3&limit=1"))
+        active = json.loads(fetch("/api/dashboard?fleet=all&playback=window&activity=1&active_min=3&limit=1"))
         inspect(active)
         activity = active["activity"]
         assert activity["bucket_seconds"] == 600
@@ -383,7 +386,7 @@ def previous_matches(previous, manifest_sha, manifest_source, spec):
 
 def preflight(work, allow_quiet_fleet=False, inspection_only=False, spec=None, *, can_profile=False,
               historical_data=False, source_identity=False, vidya=False, apc=False, binary_decoder=False,
-              accept_binary=False, source_ip_independent=False):
+              accept_binary=False, source_ip_independent=False, api_request_timeout=None):
     assert os.geteuid() == 0
     assert CURRENT.is_symlink(), "Current release is not a symlink"
     previous = CURRENT.resolve()
@@ -464,7 +467,8 @@ def preflight(work, allow_quiet_fleet=False, inspection_only=False, spec=None, *
         "bus_history_summary": bus_history,
         "registry_records": len(records),
         "registry_enabled_records": sum(registry_enabled(rec.get("enabled")) for rec in records.values()),
-        "api": api_summary(), "free_bytes": shutil.disk_usage(BASE).free,
+        "api": api_summary() if api_request_timeout is None else api_summary(request_timeout=api_request_timeout),
+        "free_bytes": shutil.disk_usage(BASE).free,
     }
     previous_tree = tree(previous)
     assert all(asset in previous_tree for asset in ASSETS)

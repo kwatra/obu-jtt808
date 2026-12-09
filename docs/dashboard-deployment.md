@@ -32,6 +32,9 @@ removes that exact override as well as restoring the old release. A separate
 observations check the restarted process and previously active location/CAN
 streams; the final audit verifies retained rows, schema, runtime hashes and
 the exact single protected-file addition before durable finalization.
+This profile explicitly allows 60 seconds per dashboard API read, within
+that bounded rollback window; existing profiles keep their 15-second default.
+All API content, replay and privacy assertions remain unchanged.
 An ambiguous result is recovered by inspecting the durable marker first,
 never by retrying activation. These controls do not make unauthenticated
 public ingest safe; see [the bypass risks](server.md#explicit-device-check-bypass).

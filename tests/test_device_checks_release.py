@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from deploy.aws.dashboard import device_checks_deploy as controller, device_checks_release as profile
 from deploy.aws.dashboard import package_release as package
@@ -197,6 +197,28 @@ class DeviceChecksReleaseTests(unittest.TestCase):
         self.assertEqual(emit.call_args.kwargs["error_type"], "RuntimeError")
         self.assertTrue(emit.call_args.kwargs["frames"])
         self.assertNotIn("private exception payload", json.dumps(emit.call_args.kwargs))
+
+    def test_explicit_verification_read_timeout_preserves_existing_default_and_api_assertions(self):
+        response = MagicMock()
+        response.__enter__.return_value.status = 200
+        response.__enter__.return_value.read.return_value = b"{}"
+        with patch.object(profile.remote.urllib.request, "urlopen", return_value=response) as request:
+            profile.remote.http_bytes("/readyz", 9108)
+            request.assert_called_once_with("http://127.0.0.1:9108/readyz", timeout=15)
+            request.reset_mock()
+            profile.remote.http_bytes("/api/dashboard?limit=1", timeout=60)
+            request.assert_called_once_with("http://127.0.0.1:9110/api/dashboard?limit=1", timeout=60)
+        data = {"bus_status": [], "map": {"external_tiles_enabled": False}}
+        with patch.object(profile.remote, "http_bytes", return_value=json.dumps(data).encode()) as fetch:
+            self.assertTrue(profile.remote.api_summary(request_timeout=60)["safe_key_check"])
+            fetch.assert_called_once_with("/api/dashboard?limit=1", timeout=60)
+            fetch.reset_mock()
+            profile.remote.api_summary()
+            fetch.assert_called_once_with("/api/dashboard?limit=1")
+            data["raw_hex"] = "must still fail"
+            fetch.return_value = json.dumps(data).encode()
+            with self.assertRaises(AssertionError):
+                profile.remote.api_summary(request_timeout=60)
 
 
 if __name__ == "__main__":
