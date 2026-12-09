@@ -108,6 +108,17 @@ def profile_browser(assets, spec, *, deadline=None):
                        plots=spec["release_profile"] == profile.PLOTS_PROFILE)
 
 
+def read_browser_proof(source):
+    source = Path(source)
+    prior = json.loads((source / "preparation.json").read_text(encoding="utf-8"))
+    actual = {path.relative_to(source).as_posix() for path in source.rglob("*") if path.is_file()}
+    assert actual == set(prior["files"]) | {"preparation.json"}
+    for path, expected in prior["files"].items():
+        assert profile.sha((source / path).read_bytes()) == expected, "Prior browser evidence changed"
+    return {"spec_json": (source / "spec.json").read_bytes().decode("utf-8"),
+            "preparation_json": (source / "preparation.json").read_bytes().decode("utf-8")}
+
+
 def reused_browser_evidence(proof, spec):
     assert profile.source_ip_profile(spec), "Browser reuse is restricted to source-IP maintenance"
     previous = json.loads(proof["spec_json"])
@@ -188,14 +199,7 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
     decoder_evidence = identity_tools().run_decoder_tests(commit) if binary_decoder else None
     source_ip_evidence = identity_tools().run_source_ip_tests(commit) if source_ip_independent else None
     if reuse_browser_evidence:
-        source = Path(reuse_browser_evidence)
-        prior = json.loads((source / "preparation.json").read_text(encoding="utf-8"))
-        actual = {path.relative_to(source).as_posix() for path in source.rglob("*") if path.is_file()}
-        assert actual == set(prior["files"]) | {"preparation.json"}
-        for path, expected in prior["files"].items():
-            assert profile.sha((source / path).read_bytes()) == expected, "Prior browser evidence changed"
-        proof = {"spec_json": (source / "spec.json").read_text(encoding="utf-8"),
-                 "preparation_json": (source / "preparation.json").read_text(encoding="utf-8")}
+        proof = read_browser_proof(reuse_browser_evidence)
         evidence = reused_browser_evidence(proof, spec)
         (root / "source-browser-evidence.json").write_text(json.dumps(proof), encoding="utf-8")
     else:

@@ -109,6 +109,19 @@ class SourceIPAdmissionTests(unittest.TestCase):
                 with self.subTest(change=change), self.assertRaises(AssertionError):
                     can_deploy.reused_browser_evidence(altered, candidate)
 
+    def test_browser_proof_preserves_windows_receipt_bytes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            text = b'{\r\n  "commit": "synthetic"\r\n}'
+            (root / "spec.json").write_bytes(text)
+            (root / "preparation.json").write_text(json.dumps({
+                "files": {"spec.json": can.sha(text)}}))
+            proof = can_deploy.read_browser_proof(root)
+            self.assertEqual(proof["spec_json"].encode(), text)
+            (root / "spec.json").write_bytes(text.replace(b"\r\n", b"\n"))
+            with self.assertRaisesRegex(AssertionError, "Prior browser evidence changed"):
+                can_deploy.read_browser_proof(root)
+
     def test_remote_source_ip_timer_uses_the_same_doubled_window(self):
         with tempfile.TemporaryDirectory() as folder, ExitStack() as stack, redirect_stdout(io.StringIO()):
             work = Path(folder)
