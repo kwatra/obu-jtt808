@@ -1,232 +1,180 @@
-# PM-eBus Sewa Amendment 5: consolidated OBU, APC and cloud reference
+# PM-eBus Sewa Amendment 5: OBU, APC and cloud reference
 
-This is a deduplicated extraction of the requirements relevant to the onboard
-unit (OBU), automatic passenger counting (APC), their integration, and
-communication with the central Intelligent Transit Management System (ITMS).
-It includes related data-retention and availability obligations. It is not
-a new protocol specification, a compliance certificate, or evidence that the
-installed equipment implements these requirements.
+## 1. System and responsibilities
 
-**Primary source:** CESL Amendment No. 5, dated 17 January 2024,
-reference `CESL/06/2023-24/PM-eBusSewa/23241106/Amdt-5`, e-tender 1919:
-[original PDF](references/PM-eBus%20Sewa-1_Amendement%205%20-%2017.01.2024.pdf).
-The cover describes procurement, supply, operation and maintenance of 3,725
-electric buses and allied infrastructure under Gross Cost Contracting.
-The [immutable source copy](https://github.com/kwatra/obu-jtt808/blob/462aecdf9a2157af30dcc81c7eb4cac696846f8b/docs/references/PM-eBus%20Sewa-1_Amendement%205%20-%2017.01.2024.pdf)
-is 6,657,599 bytes; SHA-256:
-`68fcaca766ea52d2bccd7749819d7701aa783c32ff5ac28e3daf4c018f41a105`.
+### 1.1 Data access and integration
 
-All page references below use **PDF viewer page first, printed page second**:
-for example, **PDF 329 / printed 325**. The appendix provides the full source
-page map, including continuations of tables and examples.
+OBU means onboard unit. APC means automatic passenger counting.
+ITS is the onboard intelligent transport system; central ITMS is the
+Intelligent Transit Management System used to monitor the buses.
+The tender pairs the single control unit (SCU) with the OBU. It also uses
+OBITS for onboard ITS equipment or computing.[^equipment]
 
-## 1. Evidence and deduplication rules
-
-Requirements repeated in Schedule P, Volume 3 and the MQTT examples are
-consolidated once, with all corresponding pages cited. Repeated identity,
-timestamp and position fields are defined once and referenced by packet type.
-Repeated JSON examples are represented by their fields and distinctive values,
-not copied repeatedly with the same headers and sample identity.
-
-Page furniture, signatures, unrelated bus specifications and generic repeated
-explanations of JSON/MQTT are omitted. Diagram-only MQTT tables were inspected
-visually as well as extracting the page text. Relevant text on a mixed-content
-page is included; inclusion of that page does not mean every unrelated clause
-on it is reproduced.
-
-**Source requirement** below means an obligation stated in this amendment,
-retaining its scope and qualifications. **Source description/example** means
-the annex's explanation or illustrative data, not a fully validated wire
-contract. **Engineering interpretation** is explicitly labelled. Conflicting
-values and incomplete clauses are preserved as issues rather than silently
-corrected. This extraction does not decide which conflicting clause prevails.
-
-## 2. System boundary and responsibilities
-
-### 2.1 Contractual integration and access
-
-| Consolidated source requirement | Source |
+| Area | Requirement |
 |---|---|
-| The operator must maintain regular communication with buses during the operation period, using the technology specified by the agreement and clause 19.7. | PDF 118 / printed 114, clause 16.6.2 |
-| Each deployed bus must have real-time monitoring and onboard ITS devices meeting Schedule P, enabling the Authority to monitor location and status. The operator must provide the Authority access to the raw ITS feed, use the specified standards/protocols and integrate the feed with central ITMS. Failure under clause 19.7 is an Operator Default. | PDF 132 / printed 128, clause 19.7; PDF 168 / printed 164, item (g) |
-| Onboard ITS must send data directly to central ITMS. Central ITMS may additionally obtain data from the OEM server through API integration when needed. The OEM API option does not replace the stated direct-data requirement. | PDF 257 / printed 253, items viii-ix |
-| The bidder must provide real-time onboard data/raw-feed access and support integration with the Authority's central ITMS for service and KPI monitoring. | PDF 258 / printed 254, Schedule P Annex 2 |
-| ITS equipment must be integrated with one another, the single control unit and vehicle CAN bus; the operator bears the integration cost. APC must be integrated with ITS/SCU at prototype approval, delivery, or another date mutually agreed with the Authority. | PDF 257 / printed 253, items iii-v; PDF 303-304 / printed 299-300, items iii and vi |
-| The Authority supplies route/PIS information. The operator updates ITS within seven working days of the supplied changes; PIS information must be dynamic and account for route changes/deviations. | PDF 257 / printed 253, item iv; PDF 304 / printed 300, item v |
-| Equipment must be compatible with the Authority's existing ITS; the bidder maintains supplied ITS equipment throughout the contract. Contractor and Authority share interfacing protocols and APIs for integration. | PDF 309 / printed 305, note XVI |
-| Device-level interoperability requirements are to be communicated by MoHUA or its nominated agencies. The source refers to a tentative guideline as Annexure 1 of the RfP. | PDF 305 / printed 301, item ix |
+| Bus communication | The operator must maintain regular communication with buses during the operation period, as required by the agreement and clause 19.7.[^communication] |
+| Monitoring and raw data | Each bus must have real-time monitoring and ITS devices that meet Schedule P. The operator must give the Authority access to raw location/status feeds and connect them to central ITMS using the specified standards and protocols. Breach of clause 19.7 is an Operator Default.[^access] |
+| Direct connection | Onboard ITS must send data directly to central ITMS. ITMS may also obtain data from the OEM server through APIs when needed. This is additional to the direct connection, not a stated replacement for it.[^direct] |
+| Central integration | The bidder must provide real-time onboard data/raw-feed access and help the Authority integrate it for service and KPI monitoring.[^central] |
+| Onboard integration | ITS equipment must connect to each other, the SCU and the vehicle CAN bus. The operator pays for integration. APC must connect to ITS/SCU by prototype approval, bus delivery, or another date agreed with the Authority.[^integration] |
+| Route information | The Authority supplies route and passenger information system (PIS) data. The operator must update ITS within seven working days of receiving changes. PIS must reflect route changes and deviations, rather than show only static information.[^routes] |
+| Compatibility and maintenance | Equipment must work with the Authority's existing ITS. The bidder maintains its ITS equipment throughout the contract. Contractor and Authority must share interface protocols and APIs.[^compatibility] |
+| Device interoperability | MoHUA or its nominated agencies will communicate the requirements. The tender refers to a tentative guideline as Annexure 1 of the RfP.[^interoperability] |
 
-OBITS is the source's term for onboard ITS equipment/computing.
-SCU means single control unit; PIS means passenger information system;
 CAN is the in-vehicle Controller Area Network connecting electronic units.
-The document explicitly pairs SCU with OBU in the Schedule P equipment list.
-An OBU's Internet uplink and the in-vehicle CAN/sensor links are different
-interfaces; the annex does not specify an APC sensor-to-SCU application protocol.
+The CAN/sensor links inside the bus are separate from the OBU's Internet
+connection. The tender does not define the APC sensor-to-SCU application
+protocol.[^integration][^computer]
 
-**Broker responsibility remains unassigned.** PDF 314 / printed 310 describes
-the MQTT broker's function but does not state that the OEM or Authority must
-host, own or operate it. The direct central-ITMS requirement suggests an
-Authority-designated receiving endpoint, but that is an **engineering
-interpretation**, not an explicit broker procurement/hosting allocation.
-Operator integration obligations are not proof that the OEM supplies the broker.
-Clause 16.4.7 also refers to ITMS installed by the operator when measuring route
-changes (PDF 116 / printed 112); it does not allocate the MQTT broker either.
+**Broker ownership is not assigned.** The MQTT annex explains what a broker
+does, but does not say whether the OEM or Authority must supply, host or
+operate it. An Authority-designated endpoint is a reasonable **engineering
+interpretation** of the direct-ITMS requirement, not an explicit hosting
+obligation. Operator integration duties do not prove that the OEM supplies
+the broker. Another clause mentions ITMS installed by the operator for
+measuring route changes, but does not assign the broker either.[^broker]
 
-### 2.2 Standards, power and operational support
+### 1.2 Standards, power and maintenance
 
-Schedule P references UBS II and AIS 140; Volume 3 references AIS 153 and
-AIS 140 for ITS-enabled buses. Schedule D requires compliance with the
-Volume 3 ITS specifications and applicable bus standards. These are source
-references, not a finding of compliance with the external standards.
-Sources: PDF 224 / printed 220; PDF 257 / printed 253;
-PDF 293 / printed 289; PDF 302 / printed 298.
+Schedule P cites UBS II and AIS 140. Volume 3 cites AIS 153 and AIS 140.
+Schedule D requires the Volume 3 ITS specifications and applicable bus
+standards. These references do not establish that any equipment is
+certified or compliant.[^standards]
 
-The bus specification provides ITS power from the traction-battery propulsion
-system, describes ancillary 24 V/minimum 100 Ah batteries, and calls for
-multiplexed electrical wiring/controls conforming to IP67 and the cited
-UBS-II/AIS 153 provisions. These bus-level statements do not specify a direct
-traction-voltage connection to an OBU; the APC's separate supply requirements
-are in section 4. Sources: PDF 295-296 / printed 291-292.
+The bus specification supplies ITS power from the traction-battery system.
+It also describes ancillary 24 V/minimum 100 Ah batteries and multiplexed
+wiring/controls meeting IP67 and the cited UBS-II/AIS 153 requirements.
+This does **not** mean an OBU connects directly to traction voltage.
+The APC supply requirements are listed separately in section 3.[^power]
 
-The maintenance list includes repair/replacement of electronic and ITS items
-(PDF 235 / printed 231). Basic operator control-centre hardware/software includes
-IT, ITS, communications and displays (PDF 240 / printed 236).
-These provisions still do not identify a cloud-broker operator.
+Maintenance includes repair/replacement of electronic and ITS items.
+Basic operator control-centre equipment includes IT, ITS, communications
+and display hardware/software. Neither provision assigns cloud-broker
+operation.[^maintenance]
 
-## 3. Onboard equipment and vehicle-data integration
+## 2. Onboard equipment and vehicle data
 
-### 3.1 Equipment inventory
+### 2.1 Equipment
 
-| Equipment | Schedule P: 12 m / 9 m / 7 m buses | Additional Volume 3 wording |
+The two equipment lists overlap, but are not identical:[^equipment]
+
+| Equipment | Schedule P: 12 m / 9 m / 7 m buses | Volume 3 details or differences |
 |---|---|---|
-| Passenger display boards | 4 / 4 / 3 | IS 16490; internal, front, side and rear, with three boards for 7 m buses |
-| Speakers | 2 | Volume 3 lists 4: a source discrepancy, not reconciled here |
+| Passenger display boards | 4 / 4 / 3 | IS 16490; internal, front, side and rear; three boards for 7 m buses |
+| Speakers | 2 | Lists **4**, not 2 |
 | Amplifier | 1 | 1 |
-| SCU/OBU | 1 | Equipment list instead labels an item "Fully ITS compliant", quantity 1, citing IS 16490 amendment 2 or latest |
+| SCU/OBU | 1 | Instead lists one item labelled "Fully ITS compliant", citing IS 16490 amendment 2 or latest |
 | Driver display unit (DDU) | 1 | IS 16833 Annexure C amendment 2 or latest |
-| CCTV/MDVR or MNVR | 4 / 4 / 3 cameras; at least 15 days backup | IP cameras; 4G/5G eSIM MNVR; 4/8-channel recorder with minimum 2 TB; further details below |
+| CCTV/MDVR or MNVR | 4 / 4 / 3 cameras; at least 15 days backup | IP cameras; 4G/5G eSIM MNVR; 4/8-channel recorder with minimum 2 TB |
 | Panic buttons | Each seat row | AIS 140 |
-| Camera APC | 2 / 2 / 1 | At each door; Annexure 1 supplies the detailed APC specification |
+| Camera APC | 2 / 2 / 1 | At each door; detailed requirements in Annexure 1 |
 
-Sources: PDF 257 / printed 253; PDF 302-303 / printed 298-299.
-MDVR/MNVR are the source's mobile video-recorder terms; CCTV recording is not
-the same requirement as APC count retention.
+MDVR/MNVR are the tender's mobile video-recorder terms. CCTV recording
+retention is separate from APC count retention.
 
-ITS location accuracy is stated as up to 5 m. Volume 3 permits the Authority to
-require replacement of an inaccurate/non-performing ITS system without
-additional charge. Sources: PDF 257 / printed 253, item ii;
-PDF 303 / printed 299, item ii.
+ITS location accuracy is stated as up to **5 m**. The Authority may require
+replacement of an inaccurate or non-performing ITS system at no additional
+charge.[^accuracy]
 
-Associated CCTV wording includes at least 2-megapixel cameras, SSD storage,
-4G/5G and Wi-Fi transfer, DDU real-time feed and central-ITMS API integration.
-Volume 3 specifies four CCTV cameras plus a reverse camera for larger buses
-and three plus a reverse camera for 7 m buses, day/night operation and
--10 to +60 degrees C operation. The detailed placements cover road/driver/
-passenger/door views. Schedule P refers to UBS II/AIS 153/16833:2018;
-Volume 3 refers to IS 16833:2018. These are retained source references,
-not a resolved standards hierarchy.
-Sources: PDF 257 / printed 253, item vi;
-PDF 303-305 / printed 299-301, CCTV items.
+CCTV requirements include at least 2-megapixel cameras, SSD storage,
+4G/5G and Wi-Fi transfer, real-time DDU feed and central-ITMS API integration.
+Volume 3 specifies four CCTV cameras plus a reverse camera for larger buses,
+and three plus a reverse camera for 7 m buses. It requires day/night operation
+and -10 to +60 degrees C operation, with road, driver, passenger and door views.
+Schedule P cites UBS II/AIS 153/16833:2018; Volume 3 cites IS 16833:2018.
+The tender does not resolve which reference takes precedence.[^cctv]
 
-### 3.2 Required CAN/vehicle-health data
+### 2.2 CAN and vehicle-health data
 
-Vehicle health monitoring and diagnostics (VHMD) data must be provided in
-addition to vehicle location. Schedule P calls for capability to transmit the
-listed data every **30 seconds**, changeable to suit central ITMS requirements.
-Volume 3 also specifies 30 seconds.
-Sources: PDF 259 / printed 255; PDF 303-304 / printed 299-300.
+Vehicle health monitoring and diagnostics (VHMD) data is required in addition
+to location. The system must be capable of sending the listed CAN data every
+**30 seconds**. Schedule P allows central ITMS to change this interval.[^can]
 
-The consolidated Schedule P/Volume 3 list is:
-
-| Group | Parameters |
+| Group | Required parameters |
 |---|---|
-| Identity of observation | Timestamp; odometer; vehicle status |
+| Observation | Timestamp; odometer; vehicle status |
 | Motion | Speed; acceleration |
-| Battery condition | State of charge (SoC); state of health (SoH); pack/cell voltage; pack/cell current; power; battery/cell temperature |
+| Battery | State of charge (SoC); state of health (SoH); pack/cell voltage; pack/cell current; power; battery/cell temperature |
 | Charging | Charger current; charger voltage |
 | Temperatures | Ambient; motor; coolant |
-| Faults | BMS error; Volume 3 additionally says "charging fault" |
+| Faults | BMS error; Volume 3 also says "charging fault" |
 
-BMS means battery management system. Schedule P specifically says battery
-**cell** temperature; Volume 3 uses battery temperature. Both descriptions
-remain relevant. The operator must communicate additional parameters required
-by central ITMS. This list is not a CAN-ID map or DBC signal definition.
-The broader availability table and cloud payload add fields; see sections 5
-and 7 rather than treating this shorter list as exhaustive.
+BMS means battery management system. Schedule P says battery **cell**
+temperature; Volume 3 says battery temperature. The operator must also send
+additional parameters required by central ITMS.[^can]
 
-## 4. APC sensing, computing and reports
+This is not a CAN-ID map or DBC signal definition. Sections 4 and 6 include
+additional fields from the availability table and cloud-message examples;
+this shorter list does not replace them.
 
-### 4.1 Counting behaviour and sensor installation
+## 3. APC sensors, computer and reports
 
-| Consolidated source requirement | Source |
+### 3.1 Counting and installation
+
+| Area | Requirement |
 |---|---|
-| Ceiling-mounted stereovision cameras create a 3D count zone; gate-mounted devices must be vandal resistant and configurable for the vehicle type. | PDF 310 / printed 306, A.1, A.10, A.19 |
-| Bidirectional counting uses configurable lines/polygons, adapts to the installation and compensates for swinging/sliding doors. No double counting; exclude partial passages and motion reversals. | PDF 309 / printed 305, note XIV; PDF 310 / printed 306, A.17-A.18 |
-| Minimum counting accuracy is **95%**. Start/stop via door contact and no interference with other functions. | PDF 309 / printed 305, note XIV |
-| Steps must not affect accuracy; step counting must be supported. Lighting/shadows must not affect accuracy; the source says operation "with the light of up to 30 LUX". | PDF 310 / printed 306, A.3-A.4 |
-| Aperture angle greater than 100 degrees; monitored area up to 4 m x 4 m. | PDF 310 / printed 306, A.8-A.9 |
-| Sensors connect in serial daisy-chain or parallel wired-star format. Industrial-grade Ethernet connector, such as M12. | PDF 310 / printed 306, A.2, A.5 |
-| Sensor supply: **24 V DC**; device power consumption **less than 5 W**. | PDF 310 / printed 306, A.6-A.7 |
-| Counting is processed onboard the APC sensor. Control video over Ethernet permits inspection of the entrance area. | PDF 310 / printed 306, A.13, A.15 |
+| Camera and mounting | Ceiling-mounted stereovision cameras create a 3D count zone. Gate-mounted devices must resist vandalism and be configurable for the vehicle type.[^sensor] |
+| Counting | Count both directions using adjustable lines/polygons. Adapt to the installation and compensate for swinging/sliding doors. Avoid double counting, partial passages and motion reversals.[^counting] |
+| Accuracy and control | Minimum **95%** counting accuracy. Start/stop through door contact without interfering with other functions.[^counting] |
+| Steps and lighting | Support step counting without loss of accuracy. Lighting/shadows must not affect accuracy; the tender says "with the light of up to 30 LUX".[^lighting] |
+| Field of view | Aperture angle greater than 100 degrees; monitored area up to 4 m x 4 m.[^view] |
+| Connections | Serial daisy-chain or parallel wired-star sensor layout. Industrial-grade Ethernet connector, such as M12.[^sensor-links] |
+| Power | **24 V DC** supply; device consumption **less than 5 W**.[^sensor-power] |
+| Processing and video | Count processing happens on the sensor. Control video over Ethernet allows inspection of the entrance area.[^sensor-video] |
 
-The unusual "up to 30 LUX" wording is not silently converted into a minimum
-illumination rating or a proven low-light performance specification.
-The document does not supply an accuracy acceptance-test method, conditions
-or statistical definition alongside its 95% threshold.
+"Up to 30 LUX" is the tender's wording, not a corrected minimum-light rating.
+The cited clauses do not define the test method or conditions for proving
+95% accuracy.[^lighting][^counting]
 
-### 4.2 Count durability, video evidence and reporting
+### 3.2 Storage, video and reports
 
-| Requirement | Source |
+| Area | Requirement |
 |---|---|
-| Retain count data for at least **30 days**, onboard or offboard on external storage/cloud servers. No counting-data loss when power to APC sensors is interrupted. | PDF 310 / printed 306, A.11-A.12 |
-| Support storage and offline verification of control video and count results to check accuracy. Real-time streaming or recorded video must be available to the Authority; integration of streaming through OBITS to its backend is the bidder's responsibility. | PDF 309 / printed 305, note XIV; PDF 310 / printed 306, A.13-A.15 |
-| Timestamp all count results using a synchronized onboard real-time clock. | PDF 310 / printed 306, A.16 |
-| Single-vehicle total-passenger report: daily/weekly/monthly/yearly resolution; selectable date range; default daily; screen table, chart or both; tabular CSV export. | PDF 309 / printed 305, note XV |
-| Passenger reports also cover daily/weekly/monthly counts at vehicle, route and fleet levels, with CSV download. | PDF 310 / printed 306, A.16 |
+| Count storage | Keep count data for at least **30 days**, onboard or on external/cloud storage. Do not lose count data when sensor power is interrupted.[^count-storage] |
+| Video evidence | Store and support offline checks of control video and count results. Make real-time video or recordings available to the Authority. The bidder must integrate streaming through OBITS to its backend.[^video-evidence] |
+| Clock | Timestamp counts using a synchronized onboard real-time clock.[^count-reports] |
+| Single-vehicle reports | Daily, weekly, monthly or yearly resolution; selectable date range; daily by default. Display a table, chart or both; export tabular data as CSV.[^single-report] |
+| Wider reports | Daily, weekly and monthly passenger counts at vehicle, route and fleet levels, with CSV download.[^count-reports] |
 
-Note XV additionally states **"maximum 90day resolution allowed"**. Its meaning
-is unclear: it is not treated here as a definitive retention rule, report-window
-limit or override of yearly reporting. The broader 90-day raw operational-data
-backup obligation in section 5 is a separate clause.
+The reporting clause also says **"maximum 90day resolution allowed"**.
+Its meaning is unclear, especially alongside yearly reporting. It is not
+treated here as a retention limit or a confirmed report-window limit.
+The 90-day raw-data backup duty in section 4 is separate.[^single-report]
 
-The APC packet does **not** establish cumulative versus interval counting,
-counter resets, occupancy baseline, trip identity or how to reconcile
-retransmitted counts. The report requirements must not be used to invent these
-missing measurement semantics.
+The passenger packet does not define whether counts are cumulative or per
+interval, when counters reset, the starting occupancy, trip identity, or
+how to handle repeated counts. Reporting requirements do not supply those
+missing rules.[^apc-packet]
 
-### 4.3 Onboard computer/OBITS integration and hardware
+### 3.3 Onboard computer/OBITS
 
-Annexure 1 B requires an additional onboard computer or OBITS to:
+The computer must connect to the APC sensor network, access every sensor,
+provide counting-system health monitoring software, and provide Internet
+access for real-time replication of the local counting database.[^computer]
 
-1. Provide the APC sensor-network communication interface and access to all sensors.
-2. Provide software for monitoring counting-system health.
-3. Provide Internet connectivity to replicate the local counting database
-   in real time to an Internet destination.
+**Engineering interpretation:** the onboard computer can collect sensor data
+and send it centrally. The tender does not require each camera to make its
+own broker connection.[^computer]
 
-Source: PDF 311 / printed 307, B.1-B.4.
-**Engineering interpretation:** an onboard gateway/computer can aggregate the
-sensor network and communicate centrally; the source does not require each
-camera to establish its own independent broker connection.
-
-| Hardware item | Source wording/value |
+| Item | Requirement as written |
 |---|---|
 | Processor | Minimum ARM 9 or ARM 11 or Intel Atom 1.6 GHz |
 | RAM / SSD | Minimum 1 GB / 32 GB |
-| Display interface | One VGA port |
-| Network | **"10/100 Gbps"**, reproduced as written; likely a unit error, but corrected speed is unverified |
+| Display | One VGA port |
+| Network | **"10/100 Gbps"**; likely a unit error, but the intended speed is unverified |
 | USB / serial | Four USB ports / one RS232 port |
 | Cellular | GSM and GPRS module with antenna; internal mobile-SIM slot |
 | Wi-Fi | Not required / optional |
-| Power | 24 V DC; the computer's consumption value is unfinished in the source |
+| Power | 24 V DC; the consumption value is unfinished |
 | Temperature | 0 to +60 degrees C |
 | Mounting | Bus mounting kit with screw/bolt holes |
 
-Source: PDF 311 / printed 307, B.5-B.17.
-Do not apply the sensor's less-than-5-W limit to the whole computer by inference.
-The older GSM/GPRS computer wording is not automatically reconciled with
-4G/5G wording elsewhere for CCTV/MNVR.
+These are the computer requirements, not the sensor requirements. Do not
+apply the sensor's less-than-5-W limit to the whole computer. The GSM/GPRS
+wording also differs from the CCTV/MNVR's 4G/5G wording.[^computer-hardware]
 
-The computer's listed certifications are:
+The computer certification list is reproduced without updating the named
+standards:[^certifications]
 
 | Category | Listed references |
 |---|---|
@@ -235,234 +183,220 @@ The computer's listed certifications are:
 | Shock/vibration | IEC 61373 category 1, class B |
 | Safety | UL60950-1; cUL60950-1; IEC60950-1 |
 
-Source: PDF 311 / printed 307, B.18. Names are retained from this amendment,
-not updated to later standards. APC sensor item A.20 on PDF 310 says minimum
-certifications follow but supplies no readable list before section B starts.
-The computer's certification list must not silently be assigned to that
-unfinished sensor clause.
+The sensor clause says certifications follow, but gives no readable list
+before the computer section starts. The computer's certifications must not
+be assumed to fill that gap.[^sensor-certification]
 
-## 5. Retention, availability and operational evidence
+## 4. Retention and data availability
 
-| Consolidated requirement | Source |
+| Area | Requirement |
 |---|---|
-| Back up raw operational data for **at least 90 days**, with proper records of all data collected from monitoring, ITMS and other installed systems, for Authority verification. | PDF 138 / printed 134, clause 20.8.2 |
-| Furnish the monthly KPI report within seven days after month-end, including daily per-bus compliance, and provide further relevant information requested by the Authority. | PDF 138 / printed 134, clause 20.8.1 |
-| Fleet data availability below **98% in any month** attracts a deduction of **1% of Monthly Fees**, in the uncapped category described there. | PDF 272-273 / printed 268-269, Data Unavailability |
-| If ITS equipment is switched off or not operated, payment for that trip is not made. | PDF 275 / printed 271 |
-| The Schedule X reporting format includes ITMS availability, operation/maintenance reports and battery SoH. | PDF 286 / printed 282 |
+| Raw-data backup | Keep at least **90 days** of raw operational data and proper records from monitoring, ITMS and other installed systems for Authority verification.[^backup] |
+| Monthly report | Submit within seven days after month-end, showing daily per-bus KPI compliance. Supply further relevant information requested by the Authority.[^monthly] |
+| Availability | Fleet data availability below **98% in any month** attracts a deduction of **1% of Monthly Fees**, in the uncapped category stated there.[^availability] |
+| Switched-off ITS | No payment for a trip if ITS equipment is switched off or not operated.[^its-off] |
+| Report list | Schedule X includes ITMS availability, operation/maintenance reports and battery SoH.[^report-list] |
 
-The availability table covers odometer and vehicle status; traction-battery
-SoC, voltage, current, temperature, depth of discharge, SoH and regenerative
-energy; ambient temperature; vehicle speed, acceleration and braking;
-charging status/start/end/power/current/voltage; cell/pack temperature;
-motor current/voltage while motoring and braking; BMS/charging faults;
-PIS/BMS/ITS/VTS health; door states; cabin temperature; motor speed;
-diagnostic trouble codes; charge/discharge cycles; and residual range.
-SoC estimation method and the SoH estimation algorithm are to be shared at
-lot delivery. Source: PDF 272-273 / printed 268-269.
+The availability table covers:[^availability]
 
-Printed units include km, percent, volts, amperes, degrees Celsius, km/h,
-m/s2, kW and rpm where supplied. The table incorrectly associates
-"Motor Current and Voltage" with degrees Celsius; several cells, including
-the frequency column, are blank. Do not manufacture scaling, units or cadence
-from those omissions. VTS means vehicle tracking system.
+| Group | Data |
+|---|---|
+| Vehicle | Odometer; vehicle status; speed; acceleration; braking |
+| Battery | SoC; voltage; current; temperature; depth of discharge; SoH; regenerative energy |
+| Charging | Status; start/end time; power; current; voltage |
+| Temperature | Ambient; cell/pack; cabin |
+| Motor | Current/voltage while motoring and braking; motor speed |
+| Faults and health | BMS/charging faults; PIS/BMS/ITS/VTS health; diagnostic trouble codes |
+| Other | Door states; charge/discharge cycles; residual range |
 
-These are broader operational/VHMD provisions, **not an explicitly defined
-APC-specific broker SLA**. The cited availability text does not define the
-calculation denominator, treatment of outages or an MQTT delivery metric.
+The operator must share the SoC estimation method and SoH estimation
+algorithm at lot delivery. VTS means vehicle tracking system.[^availability]
 
-## 6. Proposed central-server communication
+Units include km, percent, volts, amperes, degrees Celsius, km/h, m/s2, kW
+and rpm where supplied. The table wrongly gives degrees Celsius for
+"Motor Current and Voltage". Several cells, including the frequency column,
+are blank; they do not establish scaling, units or timing.[^availability]
 
-### 6.1 Architecture and transport description
+These are wider operational/VHMD duties, **not an APC-specific broker SLA**.
+The availability clause does not define its calculation denominator, outage
+treatment or an MQTT delivery metric.[^availability]
 
-Annexure 2 calls the proposed protocol **MQTT** and message format **JSON**.
-It describes a publish/subscribe broker receiving messages from clients and
-routing them to subscribers. Its stated motivations include low bandwidth/
-power overhead and use with unstable device connectivity.
-Source: PDF 313-314 / printed 309-310.
+## 5. Central-server communication
 
-**Engineering interpretation of the combined requirements:**
+### 5.1 Connection path
+
+Annexure 2 proposes **MQTT** with **JSON** messages. A broker receives client
+messages and forwards them to subscribers. The annex describes MQTT as
+suited to low-bandwidth, low-power and unstable connections.[^mqtt]
+
+**Engineering interpretation of the combined requirements:**[^path]
 
 ```text
-APC sensor network ----> onboard computer / OBITS / SCU
-Vehicle CAN / ITS ----->             |
-                                    | Internet uplink; proposed MQTT/JSON
-                                    v
-                         central ITMS receiving broker
-                                    |
-                                    v
-                         Authority backend / consumers
+APC sensors ----------> onboard computer / OBITS / SCU
+Vehicle CAN / ITS ---->             |
+                                   | Internet; proposed MQTT/JSON
+                                   v
+                         central ITMS broker
+                                   |
+                                   v
+                         Authority backend
 
-OEM backend ---------------------> central ITMS
-                      additional API access when needed
+OEM backend --------------------> central ITMS
+                      additional API access
 ```
 
-The diagram combines PDF 257, 303-304, 311 and 314; it is not a literal
-network topology supplied by the tender. It does not assign broker ownership,
-choose a cellular generation, define a database replication protocol, or
+This is not a network drawing from the tender. It does not assign broker
+ownership, select cellular technology, define database replication, or
 authorize replacing a separate regulatory destination.
 
-### 6.2 MQTT framing and connection lifecycle
+### 5.2 MQTT packets and connection setup
 
-The source describes a packet as fixed header, packet-specific variable header
-and packet-specific payload. The diagram shows one control byte plus a
-one-to-four-byte Remaining Length, followed by variable header and payload.
-Control type occupies bits 7-4; packet flags occupy bits 3-0.
-Remaining Length counts the variable header plus payload, excluding its own
-encoding and the initial control byte.
-Sources: PDF 315-317 / printed 311-313, text and diagrams.
+A packet has a fixed header, a packet-specific variable header and a
+packet-specific payload. The fixed header contains one control byte and
+a one-to-four-byte Remaining Length. Bits 7-4 hold the control type;
+bits 3-0 hold flags. Remaining Length counts the variable header and payload,
+not the control byte or its own encoding.[^framing]
 
-For PUBLISH, the source identifies DUP at bit 3, QoS at bits 2-1 and RETAIN at
-bit 0. Its fixed-flag diagram uses low-nibble `0010` for PUBREL, SUBSCRIBE
-and UNSUBSCRIBE, and `0000` for the other listed non-PUBLISH packets.
-Reserved flags must match the specified values. These general descriptions
-are not a complete encoding specification.
-Sources: PDF 316-317 / printed 312-313.
+For PUBLISH, DUP is bit 3, QoS is bits 2-1 and RETAIN is bit 0.
+The flag diagram uses `0010` for PUBREL, SUBSCRIBE and UNSUBSCRIBE, and
+`0000` for other listed non-PUBLISH packets. Reserved flags must match the
+specified values. This overview is not a complete encoding specification.[^flags]
 
-| Control packet | Type value in source diagram | Source role |
+The control-type table lists:[^control-types]
+
+| Packet | Type value | Purpose |
 |---|---:|---|
 | Reserved | 0 | Forbidden |
-| CONNECT / CONNACK | 1 / 2 | Client connection request / server acknowledgement |
+| CONNECT / CONNACK | 1 / 2 | Connection request / acknowledgement |
 | PUBLISH / PUBACK | 3 / 4 | Publish / QoS 1 acknowledgement |
 | PUBREC / PUBREL / PUBCOMP | 5 / 6 / 7 | QoS 2 receive/release/complete exchange |
 | SUBSCRIBE / SUBACK | 8 / 9 | Subscription request / acknowledgement |
 | UNSUBSCRIBE / UNSUBACK | 10 / 11 | Unsubscribe request / acknowledgement |
-| PINGREQ / PINGRESP | 12 / 13 | Client keepalive request / server response |
+| PINGREQ / PINGRESP | 12 / 13 | Keepalive request / response |
 | DISCONNECT | 14 | Disconnection notification |
 | AUTH | 15 | Authentication exchange |
 
-Source: image-only table, PDF 316 / printed 312. The table includes AUTH and
-describes bidirectional DISCONNECT; the annex elsewhere also uses MQTT 3.1.1
-examples. Treat this as another indication of mixed protocol-version material,
-not proof that every listed operation is supported by a particular deployment.
+The diagram includes AUTH and bidirectional DISCONNECT, while other examples
+use MQTT 3.1.1. This is mixed-version material, not proof that a deployed
+device supports every listed operation.[^control-types]
 
-CONNECT description and examples:
+CONNECT is described as follows:[^connect]
 
-| Item | Consolidated source content |
+| Item | Details |
 |---|---|
-| Protocol name | `MQTT`; the explanatory text maps protocol level **4 to MQTT 3.1.1** and **5 to MQTT 5.0** |
-| Flags | Username/password presence, Will Retain, Will QoS, Will Flag and Clean Session; reserved bit zero |
-| Sessions and will | Explains retained session state, broker Last Will on unexpected disconnection and the MQTT 5 "clean start" terminology |
-| Keepalive | Maximum client interval between packets; illustrative value **60 seconds**, not a separately stated mandatory setting |
-| CONNECT application example | IMEI; vehicle number; firmware version; application `Protocol Version`; GPS fix; date; time; coordinates/directions; speed |
-| Important distinction | The example's application string `Protocol Version: V1.0.0` is separate from the numeric MQTT protocol-level byte |
+| Protocol name | `MQTT`; level **4 = MQTT 3.1.1**, level **5 = MQTT 5.0** |
+| Flags | Username/password presence; Will Retain; Will QoS; Will Flag; Clean Session; reserved bit zero |
+| Session and will | Session retention; broker Last Will after an unexpected disconnect; MQTT 5 "clean start" terminology |
+| Keepalive | Maximum client interval between packets; **60 seconds** is an example, not a stated mandatory setting |
+| Example application fields | IMEI; vehicle number; firmware; application `Protocol Version`; GPS fix; date/time; position; speed |
+| Version distinction | Application string `Protocol Version: V1.0.0` is separate from the MQTT protocol-level byte |
 
-Sources: PDF 318-321 / printed 314-317.
-The source describes username/password support but does not provision credentials
-or make those descriptive flags a complete authentication policy.
+Username/password support is described, but credential provisioning and a
+complete authentication policy are not.[^connect]
 
-CONNACK is described as having no payload. Its table gives return codes:
-0 accepted; 1 unacceptable protocol version; 2 rejected identifier;
-3 server unavailable; 4 bad username/password; 5 not authorized;
-6-255 reserved. These are the annex's displayed codes, not a resolution of its
-mixed MQTT 3.1.1/5 examples.
-Sources: PDF 321-322 / printed 317-318.
+CONNACK has no payload in the illustrated format. The listed return codes
+are 0 accepted; 1 unacceptable protocol version; 2 rejected identifier;
+3 server unavailable; 4 bad username/password; 5 not authorized; 6-255
+reserved. These are the annex's codes; they do not resolve its MQTT-version
+conflict.[^connack]
 
-### 6.3 Publish topics, cadence and acknowledgements
+### 5.3 Topics, timing and acknowledgements
 
-| Message | Topic stated in the packet section | Reporting/acknowledgement details | Source PDF / printed |
-|---|---|---|---|
-| Vehicle location | `its/vehicle/location` | Configurable period, minimum interval stated as 5 seconds; QoS 1/acknowledgement | 323-325 / 319-321 |
-| Vehicle CAN | `its/vehicle/can` | QoS 1/acknowledgement; the 30-second CAN requirement is in Schedule P/Volume 3 | 325-329 / 321-325 |
-| Passenger count | `its/vehicle/psgcount` | QoS 1/acknowledgement; no explicit APC publish cadence | 329-331 / 325-327 |
-| Route start | `its/vehicle/routestart` | QoS 1/acknowledgement; no detailed trigger/retry policy | 331-333 / 327-329 |
-| Route end | `its/vehicle/routeend` | QoS 1/acknowledgement; no detailed trigger/retry policy | 333-335 / 329-331 |
-| Equipment health | `its/vehicle/health` | QoS 1/acknowledgement; no explicit period | 335-337 / 331-333 |
+| Message | Topic | Timing and acknowledgement |
+|---|---|---|
+| Location | `its/vehicle/location` | Configurable interval, minimum stated as 5 seconds; QoS 1 and acknowledgement.[^location] |
+| CAN | `its/vehicle/can` | QoS 1 and acknowledgement; the 30-second requirement comes from Schedule P/Volume 3.[^can-packet][^can] |
+| Passenger count | `its/vehicle/psgcount` | QoS 1 and acknowledgement; no explicit APC reporting interval.[^apc-packet] |
+| Route start | `its/vehicle/routestart` | QoS 1 and acknowledgement; detailed trigger/retry rules are not given.[^route-start] |
+| Route end | `its/vehicle/routeend` | QoS 1 and acknowledgement; detailed trigger/retry rules are not given.[^route-end] |
+| Health | `its/vehicle/health` | QoS 1 and acknowledgement; no explicit reporting interval.[^health] |
 
 PUBLISH first-byte examples are `0x30` for QoS 0, `0x32` for QoS 1 and
-`0x34` for QoS 2. The six application-message tables use header decimal 50
-(`0x32`). Sources: PDF 323, 326, 329, 331, 333 and 335.
+`0x34` for QoS 2. All six application-message tables use decimal 50
+(`0x32`).[^publish]
 
-PUBACK is described as `0x40`, with the same message identifier as the QoS 1
-PUBLISH and no payload. PINGREQ/PINGRESP are `0xC0`/`0xD0` with no variable
-header or payload in the illustrated forms; DISCONNECT is `0xE0` with none
-in its illustrated form.
-Sources: PDF 338-340 / printed 334-336.
+PUBACK is shown as `0x40`, with the PUBLISH message identifier and no payload.
+PINGREQ/PINGRESP use `0xC0`/`0xD0`; DISCONNECT uses `0xE0`. Their illustrated
+forms have no variable header or payload.[^ack]
 
-**Engineering qualification:** broker acknowledgement is not proof of durable
-storage or successful passenger-report processing in a downstream application.
-The annex supplies no end-to-end application commit/receipt contract.
+**Engineering qualification:** a broker acknowledgement does not prove that
+the Authority's application stored or processed a passenger record. The annex
+does not define an end-to-end application receipt.
 
-## 7. Deduplicated application-field catalogue
+## 6. Message fields
 
-These are the fields shown in the tender, not a validated production schema.
-Field labels are normalized for readable indexing below where tables and JSON
-examples use different capitalization, spacing or abbreviated labels.
-Section 8 records material differences. Units, enums and formats are given
-only where the source supplies them.
+These are the tender's fields, not a validated production schema. Labels
+below use consistent spacing/capitalization where the tables and examples
+differ. Section 7 keeps the important conflicts explicit.
 
-### 7.1 Shared identity, time and position
+### 6.1 Shared identity, time and position
 
-The six PUBLISH message types share:
+All six PUBLISH message types include:[^shared]
 
-| Field | Source meaning/format |
+| Field | Meaning or format |
 |---|---|
 | `Vendor ID` | Vendor identifier |
-| `15 Digit IMEI number` | Device identity; the document uses a 15-digit IMEI, not a JT/T 808 terminal identifier |
+| `15 Digit IMEI number` | Device identity, not a JT/T 808 terminal identifier |
 | `Vehicle number` | Vehicle where the device is installed |
 | `GPS Fix` | 1 = fix; 0 = invalid |
 | `Date value` | `DDMMYY` |
-| `Time in UTC format` | `HHmmss`/`hhmmss`, explicitly described as UTC |
-| `Latitude value`, `Latitude Direction` | Decimal degrees, six/minimum-six decimal-place wording depending on packet; N/S |
-| `Longitude value`, `Longitude Direction` | Decimal degrees, six/minimum-six decimal-place wording depending on packet; E/W |
+| `Time in UTC format` | `HHmmss`/`hhmmss`; explicitly UTC |
+| `Latitude value`, `Latitude Direction` | Decimal degrees; six/minimum-six decimal places depending on packet; N/S |
+| `Longitude value`, `Longitude Direction` | Decimal degrees; six/minimum-six decimal places depending on packet; E/W |
 
-Sources: PDF 323-337 / printed 319-333, each packet table.
-The CONNECT example uses similar information but different date/time labels
-and conflicting sample formats; it is not silently folded into this schema.
+CONNECT uses similar fields but has different date/time labels and conflicting
+examples; it is not treated as this same schema.[^connect]
 
-The illustrated outer JSON form is a one-element array with `Fixed Header`,
-`Variable Header` and `Payload` objects. Publish examples have topic name,
-topic-name length and message identifier in the illustrated variable header.
-This shared envelope is recorded once here, not repeated for each payload.
-Its use as actual application JSON versus a pedagogical representation of
-binary MQTT remains unresolved; see section 8.
+The JSON examples use a one-element array containing `Fixed Header`,
+`Variable Header` and `Payload`. Publish variable headers show topic name,
+topic-name length and message identifier. It is unclear whether this is
+intended application JSON or a teaching representation of binary MQTT.[^shared]
 
-### 7.2 Vehicle location fields
+### 6.2 Location
 
-Additions to the shared fields:
+Additional fields are:[^location]
 
-| Field | Values/meaning stated |
+| Field | Meaning or values |
 |---|---|
 | Firmware version | Device firmware string |
 | Packet Type | `NR` normal; `EA` emergency; `TA` tamper; `HP` health; `IN` ignition on; `IF` ignition off |
-| Further Packet Type values | `BD` main battery disconnect; `BR` battery reconnect; `BL` internal battery low; `BC` low-battery removed/charged indication; `MB` connection back to main battery; `GO` GPS box opened; `HB` "Harsh Break"; `HA` harsh acceleration; `RT` rash turning |
+| Other Packet Type values | `BD` main battery disconnect; `BR` battery reconnect; `BL` internal battery low; `BC` low-battery removed/charged indication; `MB` back on main battery; `GO` GPS box opened; `HB` "Harsh Break"; `HA` harsh acceleration; `RT` rash turning |
 | Packet Status | `L` live; `H` history |
 | Speed | km/h |
 | Ignition | 1 on; 0 off |
 | Main Power Status | 0 vehicle battery disconnected; 1 vehicle battery power reconnected |
 | Emergency Status | 1 on; 0 off |
 | GSM Signal Strength | 0-31 |
-| Odometer Reading | Field supplied; packet table does not give its unit |
+| Odometer Reading | No unit given in the packet table |
 
-Source: PDF 323-325 / printed 319-321.
-The live/history flag indicates that the schema can label history, not a
-specified offline queue capacity or replay algorithm.
+The history flag can label old data, but does not define an offline queue
+size or replay algorithm.
 
-### 7.3 Vehicle CAN payload
+### 6.3 CAN
 
-In addition to shared fields, the CAN packet lists all of the following:
+Additional fields are:[^can-packet]
 
-| Group | Fields in the table/examples |
+| Group | Fields |
 |---|---|
 | Vehicle | Odometer reading (instrument cluster/CAN); Vehicle Status; Vehicle Speed; Acceleration; Deceleration |
 | Battery | Traction Battery Data (AIS 038 revision 2 amendment 3); Battery SoC; Battery Voltage; Battery Current; Battery Temperature; SoH - Battery |
-| Charging | Charging Status (may be pushed via BMS); Charging Start Time; Charging End Time; Charging Power; Charging Current; Charging Voltage |
+| Charging | Charging Status (may come from BMS); Charging Start Time; Charging End Time; Charging Power; Charging Current; Charging Voltage |
 | Temperatures | Ambient temperature; Cell/Pack temperature; Passenger saloon temperature |
 | Motor | Motor Current and Voltage; Motor Current and Voltage while traction; Motor Current and Voltage while regeneration; Motor Speed |
 | Faults/health | BMS error/charging fault; Health Status of BMS; Health status of PIS; Health Status of ITS; Health Status of VTS; Diagnostic Trouble Codes |
 | Doors | Door open/closed status; Driver Side; Passenger Side; Rear Left; Rear Right |
 | Usage/range | Charge Discharge Cycle - Count; Distance to empty / residual range |
 
-Sources: PDF 325-329 / printed 321-325. The top of PDF 329 completes the CAN
-JSON before the APC section begins. These are semantic field names, not raw
-CAN-frame layouts, scaling rules, fault-code dictionaries or signal addresses.
-The availability table also includes depth of discharge and regenerative
-energy, while the shorter Schedule P list includes coolant temperature;
-do not discard those obligations just because this JSON example omits them.
+These names do not define CAN-frame layouts, scaling, signal addresses or
+fault-code dictionaries. Other requirement lists also include depth of
+discharge, regenerative energy and coolant temperature. Their absence from
+this example does not remove those requirements.[^availability][^can]
 
-### 7.4 Passenger-count payload
+### 6.4 Passenger count
 
-| Exact payload key, beyond shared fields | Illustrated value |
+Additional fields and sample values are:[^apc-packet]
+
+| Exact payload key | Example |
 |---|---:|
 | `Front Door People IN` | 23 |
 | `Front Door People OUT` | 22 |
@@ -473,169 +407,166 @@ do not discard those obligations just because this JSON example omits them.
 | `Source Name` | `"KG Marg"` |
 | `Destination Name` | `"ITO"` |
 
-Sources: PDF 329-331 / printed 325-327, section 3.3.3. PDF 331 contains the
-closing braces of its JSON example before the route-start section.
-Sample values are illustrative, not live vehicle data.
+These are examples, not live vehicle data. The packet supplies door counts,
+identity, UTC time, location and route/stop context. It has no explicit
+starting occupancy, counter epoch, interval bounds, APC sensor identity,
+accuracy result or reset event. No occupancy or passenger-total formula
+can be established from it alone.
 
-The packet carries door counts plus identity, UTC time, location and route/stop
-context. It does not include an explicit occupancy baseline, counter epoch,
-count-interval bounds, APC sensor identity, confidence/accuracy result or
-explicit reset event. No formula for occupancy or totals is inferred.
+### 6.5 Route start and end
 
-### 7.5 Route-start and route-end payloads
-
-| Message | Additional fields beyond shared fields |
+| Message | Additional fields |
 |---|---|
-| Route start | `Current Route ID`; `Source Name`; `Destination Name`; `Expected Completion Time`, format `HHMM` |
-| Route end | `Current Route ID`; `Current Trip no` |
+| Route start | `Current Route ID`; `Source Name`; `Destination Name`; `Expected Completion Time` in `HHMM`.[^route-start] |
+| Route end | `Current Route ID`; `Current Trip no`.[^route-end] |
 
-Sources: PDF 331-335 / printed 327-331.
-Expected-completion-time timezone/day rollover is not specified in the table.
-The passenger packet uses `Route No`, not the same key as `Current Route ID`;
-the document does not define how those identifiers relate.
+The expected-completion-time timezone and day rollover are not defined.
+The APC packet uses `Route No`, not `Current Route ID`; the relationship
+between them is not specified.[^route-start][^apc-packet]
 
-### 7.6 Equipment-health payload
+### 6.6 Equipment health
 
-| Group | Additional fields beyond shared fields |
+Additional fields are:[^health]
+
+| Group | Fields |
 |---|---|
 | Configuration | Primary IP Address; Secondary IP Address; Firmware Version; Protocol Version |
 | Storage | Storage 1 status; Storage 1 memory status; Storage 2 status; Storage 2 memory status: 0 failure / 1 working |
 | Displays | Front, Side, Rear and Internal Display Board status: 0 failure / 1 working |
-| Video | Camera 1 through Camera 8 recording status: 0 failure / 1 recording |
+| Video | Camera 1-8 recording status: 0 failure / 1 recording |
 | Ignition | 0 off / 1 on |
 | Digital I/O | Digital Input 1-4 and Digital Output 1-2: 0 off / 1 on |
 
-Sources: PDF 335-337 / printed 331-333.
-These camera fields describe recording status, not explicit APC
-counting-sensor health or accuracy. Primary/secondary IP fields do not by
-themselves specify broker endpoints, failover or connection order.
+Camera recording status is not an explicit APC counting-health or accuracy
+field. Primary/secondary IP fields do not define broker endpoints, failover
+or connection order.
 
-## 8. Source conflicts, defects and unassigned details
+## 7. Conflicts and missing details
 
-| Issue | What the source actually contains | Consequence for implementation |
-|---|---|---|
-| MQTT version mismatch | Protocol-level mapping on PDF 318; CONNECT table level **5** on PDF 320, JSON example level **4** on PDF 321 | Obtain an agreed MQTT version/profile; do not change only the version byte |
-| Annex reference mismatch | Schedule P on PDF 256 points to communication guidelines in **Annexure 3** of Volume 3; actual communication heading on PDF 313 says **Annexure 2** | Cite the heading and page numbers, not the annex number alone |
-| Other annex reference | PDF 305 calls a tentative interoperability guideline Annexure 1 of the RfP; Volume 3's PDF 310 Annexure 1 is APC specifications | Do not assume all annex-number references designate the same material |
-| Location topic mismatch | PDF 323 table: `its/vehicle/location`; PDF 325 example: `its/vehicle/tracking` | Confirm the actual topic; neither spelling is silently substituted |
-| MQTT versus JSON envelope | PDF 314 describes binary MQTT and JSON; PDF 320-340 represent control headers/payloads in JSON, including application data in CONNECT | Clarify application JSON versus real binary framing; these examples are not a complete interoperable wire specification |
-| Length inconsistencies | CONNECT protocol-name length is 4 in PDF 320, 2 in PDF 321 for `MQTT`; other illustrated lengths are not reliable byte counts | Calculate actual encoded lengths from an approved format; do not copy constants |
-| Sequence/identifier ambiguity | Publish tables describe message ID/frame sequence `000001`-`999999`; PUBACK refers to the published ID | Define separate application sequence and MQTT packet identifier semantics; the six-digit example is not a valid general MQTT packet-ID specification |
-| Inconsistent acknowledgement examples | PDF 338 describes PUBACK echoing the ID but uses illustrative ID 2 and length 1; route-end table/example also disagree on sample ID | Do not treat illustrative IDs/lengths as a tested exchange |
-| CONNECT sample flags/time | PDF 320-321 give connect flag 4 while describing other optional fields; date/time sample forms conflict with table formats | Resolve flags, session/will/auth fields and date/time representation in a real protocol profile |
-| APC longitude direction | PDF 330 sample uses **N**, although its field specifies **E/W** | Preserve as a documented error; do not interpret N as east |
-| JSON quality | Examples contain whitespace in keys/values/topics, mixed number/string types, trailing commas and spelling/capitalization differences | Agree exact schema, types and validation; reproduced examples are not uniformly valid JSON |
-| Equipment quantities | Speakers 2 in Schedule P versus 4 in Volume 3, PDF 257/303 | Requires procurement clarification |
-| Hardware/units | PDF 311 says `10/100 Gbps` and leaves computer power consumption unfinished; PDF 272 gives temperature units for motor current/voltage | Do not silently repair or implement ambiguous units |
-| Reporting period | PDF 309 offers yearly resolution while also saying "maximum 90day resolution allowed" | Clarify reporting rules rather than assuming a retention cap |
-| Sensor certification | PDF 310 A.20 is unfinished; PDF 311 B.18 gives computer certifications | Do not claim a completed APC-sensor certification list |
-| Different parameter inventories | Schedule P/Volume 3, availability table and CAN example overlap but differ, PDF 259/272-273/304/326-329 | Preserve the union and flag missing schema mappings; no single example replaces all requirements |
+| Issue | What needs clarification |
+|---|---|
+| MQTT version | CONNECT table uses level **5**; JSON example uses **4**. Agree the version/profile; changing only the version byte is not enough.[^version-conflict] |
+| Communication annex number | Schedule P points to **Annexure 3** of Volume 3; the actual heading says **Annexure 2**.[^annex-conflict] |
+| Other annex reference | The interoperability clause refers to Annexure 1 of the RfP, while Volume 3 Annexure 1 contains APC specifications. Do not assume these are the same reference.[^other-annex] |
+| Location topic | Table says `its/vehicle/location`; example says `its/vehicle/tracking`. Confirm which to use.[^location] |
+| MQTT/JSON boundary | Examples put MQTT control headers and CONNECT application data inside JSON. Confirm what belongs in the JSON payload and what is real binary MQTT framing.[^envelope-conflict] |
+| Lengths | CONNECT gives the length of `MQTT` as 4 in the table and 2 in JSON. Other example lengths are also unreliable. Compute encoded lengths from the agreed format.[^version-conflict] |
+| Sequence numbers | Publish tables describe `000001`-`999999` as message ID/frame sequence. This is not a valid general MQTT packet-ID specification; separate application sequences from MQTT identifiers.[^sequence] |
+| Acknowledgement examples | PUBACK describes echoing the ID but gives sample ID 2 and length 1; route-end table/JSON also disagree on sample ID. These are not verified packet exchanges.[^ack-conflict] |
+| CONNECT flags/time | Samples use connect flag 4 and conflicting date/time forms. Agree flags, session/will/authentication fields and date/time encoding.[^version-conflict] |
+| APC longitude | Example uses **N**, although longitude direction is defined as **E/W**. Do not silently interpret N as east.[^apc-packet] |
+| JSON formatting | Examples have whitespace in keys/values/topics, mixed strings/numbers, trailing commas and inconsistent spelling/case. Agree exact keys, types and validation.[^shared] |
+| Speaker quantity | Schedule P says 2; Volume 3 says 4.[^equipment] |
+| Hardware/units | `10/100 Gbps`, missing computer power consumption, and temperature units for motor current/voltage need correction by the responsible party.[^computer-hardware][^availability] |
+| Reporting period | Yearly resolution appears alongside "maximum 90day resolution allowed". Do not assume a retention cap.[^single-report] |
+| Sensor certification | Sensor list is unfinished; the following computer certification list must not be substituted for it.[^sensor-certification] |
+| Different data lists | Schedule P, Volume 3, the availability table and CAN example differ. Keep their combined requirements and identify missing field mappings.[^can][^availability][^can-packet] |
 
-The following are **not established by the relevant extracted clauses and
-communication annex**, and require an Authority/operator/vendor agreement:
+The relevant clauses and communication annex leave these points unresolved:
 
-- Broker procurement, ownership, hosting, operation and support responsibility.
-- Broker DNS/IP, listening port, network/APN/VPN profile, TLS/mTLS requirements,
-  certificate trust/renewal, credential provisioning and per-device topic access.
-- The final MQTT version, exact application schema, field units/scaling/enums,
-  schema versioning, maximum message size and timestamp synchronization method.
-- Topic namespacing by vendor/device, subscription permissions and whether any
-  broker-to-device commands/configuration are required.
-- Retry/backoff, reconnect/session settings, offline storage capacity,
-  queue ordering, message expiry and failover behaviour.
-- APC upload cadence, cumulative/interval semantics, reset epochs, door-to-sensor
-  mapping, trip mapping, occupancy baseline and duplicate/replay reconciliation.
-- End-to-end acknowledgement after durable application storage, separate from
-  MQTT delivery acknowledgement.
-- Sensor-network application protocol, acceptance-test procedures for accuracy/
-  power loss, and precise availability measurement.
+- Who supplies, owns, hosts, operates and supports the broker.
+- Broker address/port, APN/VPN/network settings, TLS/mTLS, certificate renewal,
+  credentials and per-device topic permissions.
+- Final MQTT version, exact schema, units/scaling/enums, schema versioning,
+  maximum message size and clock synchronization.
+- Vendor/device topic naming, subscriptions and any server-to-device commands.
+- Retry/backoff, reconnect/session settings, offline storage, queue order,
+  message expiry and failover.
+- APC reporting interval, cumulative/per-interval counts, resets, door/sensor
+  mapping, trip mapping, starting occupancy and duplicate/replay handling.
+- Acknowledgement after durable application storage, beyond MQTT delivery.
+- Sensor-network protocol, accuracy/power-loss tests and availability calculation.
 
-This reference extracts the tender's proposed MQTT interface. It does not
-establish that a particular OBU firmware supports MQTT, that a JT/T 808 upload
-is automatically compliant with it, or that a translation layer is approved.
-For the repository's separately qualified implementation behaviour, see
+The proposed interface does not prove that any particular OBU supports MQTT,
+that JT/T 808 uploads meet this specification, or that a translation layer is
+approved. Repository behaviour is documented separately in
 [APC requirements and local snapshot support](apc-data.md).
 
-## Appendix A. Corresponding source pages
+## Appendix A. Source pages
 
-### A.1 Contract, equipment and operational requirements
+**PDF** means the viewer's one-based page number. **Printed** means the
+number shown on the page. The source is the
+[checked-in Amendment 5 PDF](references/PM-eBus%20Sewa-1_Amendement%205%20-%2017.01.2024.pdf).
 
-| PDF viewer page(s) | Printed page(s) | Extracted subject | Consolidated section(s) |
+### A.1 Contract, equipment and operations
+
+| PDF | Printed | Subject | Section here |
 |---|---|---|---|
-| 1 | Cover: Page 1 of 1 | Amendment/date/tender identity | Introduction |
-| 116 | 112 | Clause 16.4.7, operator-installed ITMS and Authority control centre | 2.1 |
-| 118 | 114 | Clause 16.6.2, regular bus communication | 2.1 |
-| 132 | 128 | Clause 19.7, real-time feed and central integration | 2.1 |
-| 138 | 134 | Clauses 20.8.1-20.8.2, reports and 90-day raw-data backup | 5 |
-| 168 | 164 | Clause 19.7 breach in Operator Default list | 2.1 |
-| 224 | 220 | Schedule D, Volume 3/ITS standards | 2.2 |
-| 235 | 231 | Maintenance item (m), ITS repair/replacement | 2.2 |
-| 240 | 236 | Basic operator control-centre equipment | 2.2 |
-| 256 | 252 | Schedule P structure and communication cross-reference | 2, 8 |
-| 257 | 253 | Annex 1 equipment, integration and direct central feed | 2.1, 3 |
-| 258 | 254 | Annex 2 AIS 140/raw-feed/central integration obligations | 2.1 |
-| 259 | 255 | Annex 3 vehicle-health data and 30-second capability | 3.2 |
-| 272-273 | 268-269 | Data Unavailability table, fields/units and 98% threshold | 5, 7.3, 8 |
-| 275 | 271 | ITS switched-off/non-operation payment consequence | 5 |
-| 286 | 282 | Schedule X report list, including ITMS availability | 5 |
-| 293 | 289 | Volume 3 standards/applicability context | 2.2 |
-| 295-296 | 291-292 | ITS power, ancillary battery and multiplexed wiring | 2.2 |
-| 302-303 | 298-299 | Item 23, ITS equipment and SCU/CAN integration | 2.2, 3 |
-| 304 | 300 | CAN fields, route/PIS updates, APC-SCU and CCTV integration | 2.1, 3 |
-| 305 | 301 | CCTV continuation; interoperability guideline reference | 2.1, 3.1, 8 |
-| 309 | 305 | Notes XIV-XVI, APC accuracy/reports/integration | 2.1, 4 |
-| 310 | 306 | Annexure 1 A, APC sensor/features/retention | 4.1-4.2, 8 |
-| 311 | 307 | Annexure 1 B, onboard computing and certifications | 4.3 |
+| 1 | Cover: Page 1 of 1 | Amendment/date/tender identity | Appendix B |
+| 116 | 112 | Clause 16.4.7, operator-installed ITMS and Authority control centre | 1.1 |
+| 118 | 114 | Clause 16.6.2, regular bus communication | 1.1 |
+| 132 | 128 | Clause 19.7, real-time feed and central integration | 1.1 |
+| 138 | 134 | Clauses 20.8.1-20.8.2, reports and 90-day raw-data backup | 4 |
+| 168 | 164 | Clause 19.7 breach in Operator Default list | 1.1 |
+| 224 | 220 | Schedule D, Volume 3/ITS standards | 1.2 |
+| 235 | 231 | Maintenance item (m), ITS repair/replacement | 1.2 |
+| 240 | 236 | Basic operator control-centre equipment | 1.2 |
+| 256 | 252 | Schedule P structure and communication cross-reference | 7 |
+| 257 | 253 | Annex 1 equipment, integration and direct central feed | 1.1, 2 |
+| 258 | 254 | Annex 2 AIS 140/raw-feed/central integration | 1.1 |
+| 259 | 255 | Annex 3 vehicle-health data and 30-second capability | 2.2 |
+| 272-273 | 268-269 | Availability fields/units and 98% threshold | 4, 6.3, 7 |
+| 275 | 271 | ITS switched-off/non-operation payment consequence | 4 |
+| 286 | 282 | Schedule X reports, including ITMS availability | 4 |
+| 293 | 289 | Volume 3 standards context | 1.2 |
+| 295-296 | 291-292 | ITS power, ancillary battery and multiplexed wiring | 1.2 |
+| 302-303 | 298-299 | Item 23, ITS equipment and SCU/CAN integration | 1.2, 2 |
+| 304 | 300 | CAN fields, route/PIS updates, APC-SCU and CCTV | 1.1, 2 |
+| 305 | 301 | CCTV continuation; interoperability reference | 1.1, 2.1, 7 |
+| 309 | 305 | Notes XIV-XVI, APC accuracy/reports/integration | 1.1, 3 |
+| 310 | 306 | Annexure 1 A, APC sensors/features/retention | 3.1-3.2, 7 |
+| 311 | 307 | Annexure 1 B, computer and certifications | 3.3 |
 
-### A.2 Communication annex: complete page-by-page map
+### A.2 Communication annex
 
-| PDF viewer page | Printed page | Extracted subject | Consolidated section(s) |
+| PDF | Printed | Subject | Section here |
 |---|---|---|---|
-| 313 | 309 | Annexure 2 title and contents | 6, 8 |
-| 314 | 310 | Proposed MQTT, broker/client architecture and JSON | 2.1, 6.1 |
-| 315 | 311 | Packet components and fixed-header diagrams | 6.2 |
-| 316 | 312 | Image-only control-type table; DUP/QoS flags | 6.2 |
-| 317 | 313 | Image-only fixed-flag table; Remaining Length; CONNECT diagram | 6.2 |
-| 318 | 314 | Protocol levels 4/5 and CONNECT flags | 6.2, 8 |
-| 319 | 315 | Flags, will/session/keepalive, payload, CONNECT description | 6.2 |
-| 320 | 316 | CONNECT field table | 6.2, 8 |
-| 321 | 317 | CONNECT JSON; CONNACK description/table begins | 6.2, 8 |
-| 322 | 318 | CONNACK JSON and return codes | 6.2 |
-| 323 | 319 | PUBLISH and location topic/cadence/table begins | 6.3, 7.2 |
-| 324 | 320 | Location packet types and field-table continuation | 7.1-7.2 |
-| 325 | 321 | Location JSON; CAN topic/table begins | 6.3, 7.2-7.3, 8 |
-| 326 | 322 | CAN table, identity/battery/motion fields | 7.1, 7.3 |
-| 327 | 323 | CAN table, charging/health/doors/range fields | 7.3 |
-| 328 | 324 | CAN JSON | 7.3, 8 |
-| 329 | 325 | CAN JSON continuation; APC topic/table begins | 6.3, 7.3-7.4 |
-| 330 | 326 | APC table continuation and JSON | 7.1, 7.4, 8 |
-| 331 | 327 | APC JSON closes; route-start topic/table begins | 6.3, 7.4-7.5 |
-| 332 | 328 | Route-start destination/completion time | 7.5 |
-| 333 | 329 | Route-start JSON; route-end topic/table begins | 6.3, 7.5 |
-| 334 | 330 | Route-end table and JSON | 7.1, 7.5, 8 |
-| 335 | 331 | Route-end JSON closes; health topic/table begins | 6.3, 7.5-7.6 |
-| 336 | 332 | Health configuration/storage/display/camera/I/O fields | 7.6 |
-| 337 | 333 | Health JSON | 7.6 |
-| 338 | 334 | PUBACK and PINGREQ description/table | 6.3, 8 |
-| 339 | 335 | PINGREQ example, PINGRESP and DISCONNECT description | 6.3 |
-| 340 | 336 | DISCONNECT example/table | 6.3 |
+| 313 | 309 | Annexure 2 title and contents | 5, 7 |
+| 314 | 310 | MQTT, broker/client architecture and JSON | 1.1, 5.1 |
+| 315 | 311 | Packet components and fixed-header diagrams | 5.2 |
+| 316 | 312 | Image-only control-type table; DUP/QoS flags | 5.2 |
+| 317 | 313 | Image-only flag table; Remaining Length; CONNECT diagram | 5.2 |
+| 318 | 314 | Protocol levels 4/5 and CONNECT flags | 5.2, 7 |
+| 319 | 315 | Will/session/keepalive, payload, CONNECT description | 5.2 |
+| 320 | 316 | CONNECT table | 5.2, 7 |
+| 321 | 317 | CONNECT JSON; CONNACK begins | 5.2, 7 |
+| 322 | 318 | CONNACK JSON and return codes | 5.2 |
+| 323 | 319 | PUBLISH and location topic/interval/table | 5.3, 6.2 |
+| 324 | 320 | Location packet types and fields | 6.1-6.2 |
+| 325 | 321 | Location JSON; CAN topic/table begins | 5.3, 6.2-6.3, 7 |
+| 326 | 322 | CAN identity/battery/motion fields | 6.1, 6.3 |
+| 327 | 323 | CAN charging/health/doors/range fields | 6.3 |
+| 328 | 324 | CAN JSON | 6.3, 7 |
+| 329 | 325 | CAN JSON continuation; APC topic/table begins | 5.3, 6.3-6.4 |
+| 330 | 326 | APC table continuation and JSON | 6.1, 6.4, 7 |
+| 331 | 327 | APC JSON closes; route-start topic/table begins | 5.3, 6.4-6.5 |
+| 332 | 328 | Route-start destination/completion time | 6.5 |
+| 333 | 329 | Route-start JSON; route-end topic/table begins | 5.3, 6.5 |
+| 334 | 330 | Route-end table and JSON | 6.1, 6.5, 7 |
+| 335 | 331 | Route-end JSON closes; health topic/table begins | 5.3, 6.5-6.6 |
+| 336 | 332 | Health configuration/storage/display/camera/I/O | 6.6 |
+| 337 | 333 | Health JSON | 6.6 |
+| 338 | 334 | PUBACK and PINGREQ | 5.3, 7 |
+| 339 | 335 | PINGREQ example, PINGRESP and DISCONNECT | 5.3 |
+| 340 | 336 | DISCONNECT example/table | 5.3 |
 
-PDF 312 / printed 308 is a blank separator and adds no requirement.
-The CAN/APC/route examples cross page boundaries; the map intentionally retains
-their short closing continuations rather than assigning a page to only one topic.
+PDF 312 / printed 308 is a blank separator. Some pages finish one message
+example before starting the next; both uses are listed.
 
-## Appendix B. Reproducing the extraction
+## Appendix B. Repeat the extraction
 
-The source was read locally with **PyMuPDF 1.28.0**, using one-based PDF page
-numbers converted to zero-based indices for `Document[n - 1]`.
-Text was inspected using both `page.get_text()` and
-`page.get_text(sort=True)`. Pages 310 and 315-318 were also rendered with
-`get_pixmap(matrix=pymupdf.Matrix(1.3, 1.3))` and inspected to check the
-unfinished APC certification line and image-only protocol diagrams/tables.
-No OCR-generated values or uninspected image contents are asserted.
+The original is CESL Amendment 5, dated 17 January 2024,
+reference `CESL/06/2023-24/PM-eBusSewa/23241106/Amdt-5`, e-tender 1919.
+The cover describes 3,725 electric buses and related infrastructure.
 
-With PyMuPDF available, this PowerShell command verifies the source identity
-and prints the pages used for this consolidation. It does not modify the PDF:
+Extraction used **PyMuPDF 1.28.0**, with both `page.get_text()` and
+`page.get_text(sort=True)`. Pages 310 and 315-318 were also rendered using
+`get_pixmap(matrix=pymupdf.Matrix(1.3, 1.3))` and inspected for the unfinished
+sensor-certification clause and image-only MQTT tables/diagrams. No OCR
+values were used.
+
+With PyMuPDF installed, run this from the repository root to verify the PDF
+hash and print all 55 source pages. It reads but does not change the PDF:
 
 ```powershell
 $env:PYTHONIOENCODING = 'utf-8'
@@ -660,6 +591,70 @@ with pymupdf.open(path) as pdf:
 '@ | python -
 ```
 
-The command reproduces the source text, not the editorial deduplication.
-Images must still be inspected for the diagrams listed above. External
-standards and subsequent amendments were not used to repair this source.
+This prints source text, not the edited document. Inspect the listed diagrams
+separately. External standards and later amendments were not used to correct
+the tender's errors.
+
+## Source footnotes
+
+Footnotes refer to the PDF linked in Appendix A. Page numbers are
+**PDF / printed**.
+
+[^equipment]: 257 / 253, Schedule P Annex 1; 302-303 / 298-299, Volume 3 item 23.
+[^communication]: 118 / 114, clause 16.6.2.
+[^access]: 132 / 128, clause 19.7; 168 / 164, item (g).
+[^direct]: 257 / 253, items viii-ix.
+[^central]: 258 / 254, Schedule P Annex 2.
+[^integration]: 257 / 253, items iii-v; 303-304 / 299-300, items iii and vi.
+[^routes]: 257 / 253, item iv; 304 / 300, item v.
+[^compatibility]: 309 / 305, note XVI.
+[^interoperability]: 305 / 301, item ix.
+[^computer]: 311 / 307, Annexure 1 B.1-B.4.
+[^broker]: 314 / 310, broker description; 257 / 253, items viii-ix; 116 / 112, clause 16.4.7.
+[^standards]: 224 / 220, Schedule D; 257 / 253, Schedule P; 293 / 289 and 302 / 298, Volume 3.
+[^power]: 295-296 / 291-292, bus power, ancillary battery and wiring requirements.
+[^maintenance]: 235 / 231, maintenance item (m); 240 / 236, control-centre equipment.
+[^accuracy]: 257 / 253, item ii; 303 / 299, item ii.
+[^cctv]: 257 / 253, item vi; 303-305 / 299-301, CCTV items.
+[^can]: 259 / 255, Schedule P Annex 3; 303-304 / 299-300, Volume 3 CAN requirements.
+[^sensor]: 310 / 306, A.1, A.10 and A.19.
+[^counting]: 309 / 305, note XIV; 310 / 306, A.17-A.18.
+[^lighting]: 310 / 306, A.3-A.4.
+[^view]: 310 / 306, A.8-A.9.
+[^sensor-links]: 310 / 306, A.2 and A.5.
+[^sensor-power]: 310 / 306, A.6-A.7.
+[^sensor-video]: 310 / 306, A.13 and A.15.
+[^count-storage]: 310 / 306, A.11-A.12.
+[^video-evidence]: 309 / 305, note XIV; 310 / 306, A.13-A.15.
+[^count-reports]: 310 / 306, A.16.
+[^single-report]: 309 / 305, note XV.
+[^computer-hardware]: 311 / 307, B.5-B.17.
+[^certifications]: 311 / 307, B.18.
+[^sensor-certification]: 310 / 306, unfinished A.20; 311 / 307, B.18.
+[^backup]: 138 / 134, clause 20.8.2.
+[^monthly]: 138 / 134, clause 20.8.1.
+[^availability]: 272-273 / 268-269, Data Unavailability table and deduction.
+[^its-off]: 275 / 271, final ITS-operation condition.
+[^report-list]: 286 / 282, Schedule X.
+[^mqtt]: 313-314 / 309-310, Annexure 2 heading and introduction.
+[^path]: 257 / 253, direct feed/OEM API; 303-304 / 299-300, SCU/CAN/APC integration; 311 / 307, APC computer; 314 / 310, MQTT.
+[^framing]: 315-317 / 311-313, packet text and diagrams.
+[^flags]: 316-317 / 312-313, flags text and image-only table.
+[^control-types]: 316 / 312, image-only control-type table.
+[^connect]: 318-321 / 314-317, CONNECT description, table and JSON.
+[^connack]: 321-322 / 317-318, CONNACK description, JSON and codes.
+[^location]: 323-325 / 319-321, section 3.3.1.
+[^can-packet]: 325-329 / 321-325, section 3.3.2, including its closing continuation.
+[^apc-packet]: 329-331 / 325-327, section 3.3.3, including its closing continuation.
+[^route-start]: 331-333 / 327-329, section 3.3.4.
+[^route-end]: 333-335 / 329-331, section 3.3.5.
+[^health]: 335-337 / 331-333, section 3.3.6.
+[^publish]: PDF 323, 326, 329, 331, 333 and 335 / printed 319, 322, 325, 327, 329 and 331, PUBLISH/header tables.
+[^ack]: 338-340 / 334-336, sections 3.3.7-3.3.10.
+[^shared]: 323-337 / 319-333, six PUBLISH tables and JSON examples.
+[^version-conflict]: 318 / 314, level mapping; 320-321 / 316-317, conflicting CONNECT table/JSON.
+[^annex-conflict]: 256 / 252, communication cross-reference; 313 / 309, actual annex heading.
+[^other-annex]: 305 / 301, interoperability reference; 310 / 306, APC annex heading.
+[^envelope-conflict]: 314 / 310, binary MQTT/JSON description; 320-340 / 316-336, control-packet examples.
+[^sequence]: 323 / 319, 326 / 322 and 329 / 325, sequence descriptions; 338 / 334, PUBACK.
+[^ack-conflict]: 338 / 334, PUBACK; 334 / 330, route-end table/JSON.
