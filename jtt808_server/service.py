@@ -419,7 +419,7 @@ class JT808Service:
 
         assert self.registry is not None
         device = self.registry.get(header.terminal_id)
-        identity_allowed = device is not None and device.permits_source(peer_ip)
+        identity_allowed = device is not None
 
         if header.encryption:
             self._record_rejected_message(
@@ -492,7 +492,7 @@ class JT808Service:
                     peer_ip,
                     peer_port,
                     "device_not_allowed",
-                    "terminal is unknown, disabled, or outside its configured source networks",
+                    "terminal is unknown or disabled",
                 )
                 return ProcessingDecision(
                     build_registration_response(
@@ -540,7 +540,7 @@ class JT808Service:
                 accepted=authenticated,
                 message_name=MESSAGE_NAMES[header.message_id],
                 error_code=None if authenticated else "authentication_failed",
-                error_detail=None if authenticated else "authentication code or device source did not match",
+                error_detail=None if authenticated else "authentication code did not match or terminal is unknown or disabled",
             )
             self._record_store_metrics(result)
             session.authenticated = authenticated
@@ -563,7 +563,7 @@ class JT808Service:
                 peer_ip,
                 peer_port,
                 "device_not_allowed",
-                "terminal is unknown, disabled, or outside its configured source networks",
+                "terminal is unknown or disabled",
             )
             if header.message_id == 0x0001:
                 return ProcessingDecision(None)

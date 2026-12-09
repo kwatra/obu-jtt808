@@ -81,7 +81,7 @@ class CANServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.service.store.connection.execute(
             "SELECT COUNT(*) FROM raw_frames WHERE message_id=1797 AND accepted=1").fetchone()[0], 8)
 
-    async def test_can_requires_authentication_and_current_source_authorization(self):
+    async def test_can_allows_roaming_source_but_requires_authentication_and_enabled_identity(self):
         reader, writer = await self.connect()
         raw = build_frame(0x0705, TERMINAL_ID, 10, can_body())
         self.assertEqual((await self.send(reader, writer, raw)).body[4], 1)
@@ -92,11 +92,15 @@ class CANServerTests(unittest.IsolatedAsyncioTestCase):
             TERMINAL_ID: DeviceRecord(TERMINAL_ID, AUTH_CODE, enabled=True,
                                       source_networks=(ipaddress.ip_network("192.0.2.0/24"),)),
         })
+        self.assertEqual((await self.send(reader, writer, raw)).body[4], 0)
+        self.service.registry = DeviceRegistry({
+            TERMINAL_ID: DeviceRecord(TERMINAL_ID, AUTH_CODE, enabled=False),
+        })
         self.assertEqual((await self.send(reader, writer, raw)).body[4], 1)
         self.assertEqual(self.service.store.connection.execute(
             "SELECT error_code FROM raw_frames ORDER BY id DESC LIMIT 1").fetchone()[0], "device_not_allowed")
         self.assertEqual(self.service.store.connection.execute(
-            "SELECT COUNT(*) FROM raw_frames WHERE message_id=1797 AND accepted=1").fetchone()[0], 0)
+            "SELECT COUNT(*) FROM raw_frames WHERE message_id=1797 AND accepted=1").fetchone()[0], 1)
 
     async def test_malformed_encrypted_and_subpackaged_can_is_retained_with_negative_ack(self):
         reader, writer = await self.connect()

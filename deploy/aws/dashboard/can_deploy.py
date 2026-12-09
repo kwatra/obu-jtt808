@@ -110,11 +110,12 @@ def profile_browser(assets, spec, *, deadline=None):
 
 def prepare(commit, base, feature_base, *, published=True, previous_spec=None, ancestor_spec=None,
             ancestry_specs=(), source_identity=False, vidya=False, apc=False, binary_decoder=False,
-            accept_binary=False):
+            accept_binary=False, source_ip_independent=False):
     assert not (vidya or apc) or source_identity
     assert not (vidya and apc)
     assert not binary_decoder or apc
     assert not accept_binary or binary_decoder
+    assert not source_ip_independent or accept_binary
     assert previous_spec is not None or (ancestor_spec is None and not ancestry_specs)
     if source_identity:
         assert previous_spec is not None
@@ -125,6 +126,8 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
         extra["binary_decoder"] = True
     if accept_binary:
         extra["accept_binary"] = True
+    if source_ip_independent:
+        extra["source_ip_independent"] = True
     if ancestor_spec:
         extra["ancestor_spec"] = ancestor_spec
     if ancestry_specs:
@@ -141,7 +144,8 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
     helpers.mkdir()
     for path in spec["served_files"]:
         blob = payloads[path] if path in payloads else (
-            git_blob(base, path) if source_identity and path in profile.NEW_FILES else
+            git_blob(base, path) if source_identity and path in (
+                profile.NEW_FILES | (profile.APC_ASSETS if source_ip_independent else set())) else
             profile.inherited_asset(previous_spec, path, ancestor_spec, ancestry_specs)
             if previous_spec else git_blob(base, path))
         assert profile.sha(blob) == spec["served_files"][path]["sha256"]
@@ -159,6 +163,7 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
         (helpers / name).write_bytes(git_blob(commit, "deploy/aws/dashboard/" + name))
     identity_unit_evidence = identity_tools().run_identity_tests(commit) if source_identity else None
     decoder_evidence = identity_tools().run_decoder_tests(commit) if binary_decoder else None
+    source_ip_evidence = identity_tools().run_source_ip_tests(commit) if source_ip_independent else None
     started = time.monotonic()
     evidence = {"location": deploy.run_browser(tests, assets, 120),
                 "can": profile_browser(assets, spec)}
@@ -178,6 +183,8 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
         evidence["source_identity_tests"] = identity_unit_evidence
     if binary_decoder:
         evidence["binary_decoder_tests"] = decoder_evidence
+    if source_ip_independent:
+        evidence["source_ip_policy_tests"] = source_ip_evidence
     evidence["files"] = {path.relative_to(root).as_posix(): profile.sha(path.read_bytes())
                          for path in root.rglob("*") if path.is_file()}
     (root / "preparation.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
@@ -186,11 +193,13 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
 
 
 def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancestor_spec=None, ancestry_specs=(),
-                      source_identity=False, vidya=False, apc=False, binary_decoder=False, accept_binary=False):
+                      source_identity=False, vidya=False, apc=False, binary_decoder=False, accept_binary=False,
+                      source_ip_independent=False):
     assert not (vidya or apc) or source_identity
     assert not (vidya and apc)
     assert not binary_decoder or apc
     assert not accept_binary or binary_decoder
+    assert not source_ip_independent or accept_binary
     assert previous_spec is not None or (ancestor_spec is None and not ancestry_specs)
     root = artifact_root(commit, source_identity=source_identity, **({"vidya": True} if vidya else {}),
                          **({"apc": True} if apc else {}))
@@ -200,6 +209,8 @@ def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancesto
         extra["binary_decoder"] = True
     if accept_binary:
         extra["accept_binary"] = True
+    if source_ip_independent:
+        extra["source_ip_independent"] = True
     if ancestor_spec:
         extra["ancestor_spec"] = ancestor_spec
     if ancestry_specs:
@@ -241,6 +252,8 @@ def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancesto
     if binary_decoder:
         assert evidence["binary_decoder_tests"] == {
             "tests_run": identity_tools().decoder_test_count(commit), "failures": 0, "skipped": 0}
+    if source_ip_independent:
+        assert evidence["source_ip_policy_tests"]["roaming_source_verified"] is True
     return root, spec
 
 
@@ -304,7 +317,7 @@ def remote_action(operation, shell, *, timeout, read_only=False, source_identity
 def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, historical_data=False,
             ancestor_spec=None, ancestry_specs=(), source_identity=False, vidya=False, apc=False,
             stage_only=False, staged_work=None, binary_decoder=False, accept_binary=False,
-            allow_quiet_fleet=False):
+            allow_quiet_fleet=False, source_ip_independent=False):
     assert not (stage_only and staged_work), "Choose staging or staged activation, not both"
     assert not (stage_only or staged_work) or (source_identity and not historical_data)
     assert not allow_quiet_fleet or (apc and binary_decoder and accept_binary)
@@ -316,7 +329,8 @@ def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, his
                                    source_identity=source_identity, **({"vidya": True} if vidya else {}),
                                    **({"apc": True} if apc else {}),
                                    **({"binary_decoder": True} if binary_decoder else {}),
-                                   **({"accept_binary": True} if accept_binary else {}))
+                                   **({"accept_binary": True} if accept_binary else {}),
+                                   **({"source_ip_independent": True} if source_ip_independent else {}))
     assert not historical_data or profile.numeric_profile(spec)
     deploy.trust_files()
     assert guard.NETWORK and guard.MUTATIONS
@@ -352,6 +366,7 @@ def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, his
                 + ("--apc-profile" if apc else "--vidya-profile" if vidya else "--source-identity-profile" if source_identity else "--can-profile")
                 + (" --binary-decoder" if binary_decoder else "")
                 + (" --accept-binary" if accept_binary else "") + " --authorize-change"
+                + (" --source-ip-independent" if source_ip_independent else "")
                 + (" --allow-quiet-fleet" if allow_quiet_fleet else "")
                 + (" --historical-data" if historical_data else ""), timeout=300, source_identity=source_identity)
             work = next(row["work"] for row in staged if row["kind"] == "staged_not_activated")

@@ -64,11 +64,10 @@ class ChemitoAPCAcceptanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.service.store.connection.execute(
             "SELECT name FROM sqlite_master WHERE name='apc_imports'").fetchone())
 
-    async def test_apc_requires_enabled_identity_source_and_connection_authentication(self):
+    async def test_apc_requires_enabled_identity_and_connection_authentication(self):
         for enabled, networks, authenticated, terminal, error in (
             (True, (), False, TERMINAL_ID, "session_not_authenticated"),
             (False, (), True, TERMINAL_ID, "device_not_allowed"),
-            (True, (ipaddress.ip_network("192.0.2.0/24"),), True, TERMINAL_ID, "device_not_allowed"),
             (True, (), True, "000000000099", "device_not_allowed"),
         ):
             with self.subTest(error=error, enabled=enabled, terminal=terminal):
@@ -82,6 +81,20 @@ class ChemitoAPCAcceptanceTests(unittest.IsolatedAsyncioTestCase):
                 row = self.service.store.connection.execute(
                     "SELECT raw,accepted,error_code FROM raw_frames ORDER BY id DESC LIMIT 1").fetchone()
                 self.assertEqual(tuple(row), (raw, 0, error))
+
+    async def test_apc_accepts_authenticated_roaming_source(self):
+        self.service.registry = DeviceRegistry({
+            TERMINAL_ID: DeviceRecord(
+                TERMINAL_ID, AUTH_CODE,
+                source_networks=(ipaddress.ip_network("192.0.2.0/24"),))
+        })
+        raw = build_frame(0x0B19, TERMINAL_ID, 5, self.body())
+        decision = await self.service._process_frame(
+            raw, ConnectionSession(TERMINAL_ID, True), "plain", "127.0.0.1", 41000)
+        self.assertEqual(parse_frame(decision.response).body, b"\x00\x05\x0b\x19\x00")
+        row = self.service.store.connection.execute(
+            "SELECT raw,accepted,error_code FROM raw_frames ORDER BY id DESC LIMIT 1").fetchone()
+        self.assertEqual(tuple(row), (raw, 1, None))
 
     async def test_failed_apc_transaction_cannot_produce_a_success_ack(self):
         raw = build_frame(0x0B19, TERMINAL_ID, 6, self.body())

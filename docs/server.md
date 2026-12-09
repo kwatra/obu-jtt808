@@ -39,7 +39,7 @@ The scope is intentionally explicit:
   Device-clock bytes remain opaque; inconsistent frame flags are explicitly
   preserved. See [CAN wire/API and evidence boundaries](can-data.md).
 - **Chemito binary APC:** `0x0B19` uses the existing bounded decoder and the same
-  registry/source/session authorization and committed-message success response.
+  registry/session authorization and committed-message success response.
   Every arrival, including repeated bodies/serials, remains in raw/decoded storage;
   no location or local JSON-import row is created. Malformed bodies receive `0x02`;
   encryption/subpackaging remain unsupported. Counts and clock semantics remain
@@ -68,8 +68,9 @@ de-escaping. Corrupt checksums are never acknowledged. A frame with a trustworth
 header but a bad declared/body length receives `0x8001` result `0x02` (message
 error), not success.
 
-An enabled device must exist in the registry and, when configured, its source
-address must match a device-specific CIDR. Registration returns the configured
+An enabled device must exist in the registry. Application admission does not
+filter by source IP, even when the registry retains `source_cidrs`; network
+firewall rules still apply independently. Registration returns the configured
 per-device authentication code. Authentication uses a constant-time comparison.
 Normal messages require a successful authentication on that connection by
 default. Duplicate locations are still durably archived and acknowledged so the
@@ -106,9 +107,9 @@ volume, back it up, set retention deliberately, and never attach it to support
 tickets without sanitization.
 
 The durable ingestion log is `raw_frames`, exposed in sanitized form by the
-dashboard's **Open sanitized ingestion events** viewer. Source-CIDR and device authorization are
-evaluated after framing, so a complete bounded frame from a non-allow-listed
-source is retained with `accepted=0` and a short error code such as
+dashboard's **Open sanitized ingestion events** viewer. Device authorization is
+evaluated after framing, so a complete bounded frame from an unknown or disabled
+terminal is retained with `accepted=0` and a short error code such as
 `device_not_allowed`. Accepted frames, checksum/body failures, truncated
 candidates and oversized candidates are retained under the same configured
 bounds. This is not an unbounded packet capture: TCP bytes that never form a
@@ -117,6 +118,19 @@ rate-limit events remain in structured service logs, and raw bodies or
 authentication material are never written to those service logs.
 Traffic denied by an upstream AWS/network firewall never reaches this process
 and therefore cannot appear in its ingestion log.
+
+### Source-IP-independent admission
+
+The operator-requested source-IP removal permits enabled registered identities
+to register and authenticate from any source that can reach the listener.
+`source_cidrs` remains loadable for compatibility and separate rotation tooling,
+but is not an ingest authorization control. Unknown/disabled identities still
+produce `device_not_allowed` (or `authentication_failed` on `0x0102`), and normal
+messages still require connection-local authentication by default. Peer IPs
+remain retained; provisional all-zero source-scoped bus identities are unchanged.
+No registry enrollment, firewall opening or physical-device change is implied.
+On a publicly reachable plain listener this removes one defense layer; registry
+and authentication checks do not replace TLS or a private APN/VPN.
 
 ## Configuration
 

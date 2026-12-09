@@ -224,7 +224,7 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
             ("000000000099", 0x0100, 1, 0, "device_not_allowed"),
         )
 
-    async def test_wrong_source_is_persisted_and_visible_in_dashboard_log(self):
+    async def test_roaming_source_is_accepted_and_visible_in_dashboard_log(self):
         self.service.registry = DeviceRegistry(
             {
                 TERMINAL_ID: DeviceRecord(
@@ -243,7 +243,8 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
             await writer.drain()
             response = parse_frame(await read_frame(reader))
             self.assertEqual(response.header.message_id, 0x8100)
-            self.assertEqual(response.body[2], 4)
+            self.assertEqual(response.body[2], 0)
+            self.assertEqual(response.body[3:], AUTH_CODE)
         finally:
             writer.close()
             await writer.wait_closed()
@@ -258,12 +259,12 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         ).fetchone()
         self.assertEqual(
             tuple(row),
-            ("127.0.0.1", TERMINAL_ID, 0x0100, 1, 0, "device_not_allowed"),
+            ("127.0.0.1", TERMINAL_ID, 0x0100, 1, 1, None),
         )
 
         log_url = (
             f"http://127.0.0.1:{self.service.bound_ports['dashboard']}"
-            "/api/logs?status=rejected&limit=10"
+            "/api/logs?status=accepted&limit=10"
         )
         payload = await asyncio.to_thread(
             lambda: json.loads(urllib.request.urlopen(log_url, timeout=2).read())
@@ -271,7 +272,7 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(payload["entries"]), 1)
         self.assertEqual(payload["entries"][0]["terminal_id"], TERMINAL_ID)
         self.assertEqual(payload["entries"][0]["message_id"], "0x0100")
-        self.assertEqual(payload["entries"][0]["error_code"], "device_not_allowed")
+        self.assertIsNone(payload["entries"][0]["error_code"])
 
     async def test_application_encryption_and_subpackages_are_explicitly_unsupported(self):
         reader, writer = await asyncio.open_connection(

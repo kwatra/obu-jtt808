@@ -672,6 +672,31 @@ Read-only inspection remains available when rejected traffic is arriving without
 any currently active approved identity. Inspection records that state rather
 than treating it as deployment authorization or successful physical ingestion.
 
+## Service-only source-IP policy maintenance
+
+`apc_deploy.py --binary-decoder --accept-binary --source-ip-independent`
+selects an explicitly admitted **service.py-only** successor over the initial
+finalized APC acceptance release. It cannot change configuration, registry,
+storage, protocol, assets or any other runtime file. The manifest type is
+`source_ip_independent_v1_overlay`; the inherited APC profile and its complete
+reviewed ancestry remain required. Omitting the new opt-in rejects this payload.
+Use the fresh deployed APC source as both `--base` and `--feature-base`, its
+verified specification as `--previous-can-spec`, and every earlier specification
+newest-to-oldest through the initial CAN release.
+
+All inherited synthetic browser/API/identity/Vidya/APC audits, encrypted online
+backup, row/schema/protected-file preservation, guarded staging/activation,
+four observations and independent 480-second rollback remain mandatory.
+Installed-code verification additionally runs real loopback registration,
+authentication and heartbeat exchanges for both header editions with deliberately
+nonmatching registry CIDRs. It requires successful roaming admission, rejection
+of bad secrets, unauthenticated/unknown/disabled devices, and committed raw rows
+before ACK, using only a disposable database as the unprivileged service user.
+Finalization requires that evidence as well as the inherited APC socket check.
+Quiet-fleet approval remains explicit; no fresh physical continuity is claimed
+without accepted arrivals. This changes application admission, not AWS firewall
+rules, enrollment or provisional all-zero source-scoped bus identity.
+
 ## Consistent online backup under concurrent ingestion
 
 The SQLite copy pins an explicit read-only WAL snapshot before incremental

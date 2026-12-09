@@ -122,6 +122,17 @@ def run_decoder_tests(commit):
     return result
 
 
+def run_source_ip_tests(commit):
+    pin_sources(commit)
+    script = can_deploy.git_blob(commit, "deploy/aws/dashboard/can_release.py")
+    assert script == (settings.CODE / "can_release.py").read_bytes().replace(b"\r\n", b"\n")
+    result = json.loads(can_deploy.deploy.command(
+        ["python", "-B", "-c", can_release.SOURCE_IP_CHECK, str(settings.REPO)], timeout=30))
+    assert result["roaming_source_verified"] is True
+    assert result["enabled_identity_and_authentication_required"] is True
+    return result
+
+
 def main(*, vidya=False, apc=False):
     assert not (vidya and apc)
     parser = argparse.ArgumentParser(description=(
@@ -139,6 +150,8 @@ def main(*, vidya=False, apc=False):
                             help="Review and admit the exact seven-file decoder-only APC variant")
         parser.add_argument("--accept-binary", action="store_true",
                             help="Review and admit the exact eight-file authenticated APC acceptance variant")
+        parser.add_argument("--source-ip-independent", action="store_true",
+                            help="Review the service-only source-IP policy successor over APC acceptance")
         parser.add_argument("--allow-quiet-fleet", action="store_true",
                             help="Explicit acceptance-profile deployment approval without active known devices")
     parser.add_argument("--watchdog-run")
@@ -153,6 +166,7 @@ def main(*, vidya=False, apc=False):
     if apc:
         assert not args.accept_binary or args.binary_decoder, "Acceptance requires --binary-decoder"
         assert not args.allow_quiet_fleet or args.accept_binary, "Quiet approval requires --accept-binary"
+        assert not args.source_ip_independent or args.accept_binary, "Source-IP policy requires --accept-binary"
     assert not args.prepare or not (args.stage_only or args.staged_work)
     if not args.prepare:
         settings.permissions(args, mutation=True)
@@ -175,6 +189,8 @@ def main(*, vidya=False, apc=False):
             inputs["binary_decoder"] = True
         if args.accept_binary:
             inputs["accept_binary"] = True
+        if args.source_ip_independent:
+            inputs["source_ip_independent"] = True
     if args.prepare:
         can_deploy.prepare(args.commit, args.base, args.feature_base,
                            published=not args.local_only_prepare, **inputs)

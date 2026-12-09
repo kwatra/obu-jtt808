@@ -246,7 +246,7 @@ test and fixtures remain unchanged.
 ## Authenticated binary APC acceptance
 
 The service now admits valid Chemito `0x0B19` through its existing normal-message
-path. An enabled registered terminal, its configured source networks and successful
+path. An enabled registered terminal and successful
 connection-local authentication are still required by the production configuration.
 No new enrollment, secret, public HTTP import endpoint or MQTT broker is introduced.
 See [service.py](../jtt808_server/service.py#L38-L49) and the existing
@@ -273,7 +273,7 @@ python -m unittest tests.test_chemito_apc_protocol tests.test_chemito_apc_decode
 
 The acceptance regressions use real plain/TLS loopback sockets, both header
 editions, the unchanged independent expected JSON, duplicate arrivals, registry/
-source/session denial, checksum failures and failed persistence. Deployment
+session denial, authenticated roaming-source acceptance, checksum failures and failed persistence. Deployment
 additionally runs an isolated plain-socket check from the actual installed
 release as the unprivileged service user, with a disposable database and synthetic
 registry. That verifies deployed capability without injecting fabricated records
