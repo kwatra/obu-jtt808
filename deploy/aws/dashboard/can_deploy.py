@@ -108,9 +108,30 @@ def profile_browser(assets, spec, *, deadline=None):
                        plots=spec["release_profile"] == profile.PLOTS_PROFILE)
 
 
+def reused_browser_evidence(proof, spec):
+    assert profile.source_ip_profile(spec), "Browser reuse is restricted to source-IP maintenance"
+    previous = json.loads(proof["spec_json"])
+    evidence = json.loads(proof["preparation_json"])
+    profile.runtime().admitted_spec(previous, **profile.admission_flags(previous))
+    assert profile.source_ip_profile(previous)
+    assert evidence["files"]["spec.json"] == profile.sha(proof["spec_json"].encode())
+    assert previous["served_files"] == spec["served_files"], "Previously tested assets differ"
+    for path, value in spec["served_files"].items():
+        assert evidence["files"]["assets/" + Path(path).name] == value["sha256"]
+    assert evidence["location"]["browser_errors"] == 0
+    assert all(evidence["can"].get(key) is True for key in (
+        "actual_can_browser", "numeric_signal_browser", "source_identity_browser",
+        "source_scoped_map_browser", "fleet_browser", "vidya_browser", "apc_browser"))
+    assert evidence["browser_seconds"] < 60
+    deploy.command(["git", "merge-base", "--is-ancestor", previous["commit"], spec["commit"]])
+    return {key: evidence[key] for key in ("location", "can", "browser_seconds")} | {
+        "browser_reused_from": previous["commit"]}
+
+
 def prepare(commit, base, feature_base, *, published=True, previous_spec=None, ancestor_spec=None,
             ancestry_specs=(), source_identity=False, vidya=False, apc=False, binary_decoder=False,
-            accept_binary=False, source_ip_independent=False):
+            accept_binary=False, source_ip_independent=False, runtime_source=None,
+            reuse_browser_evidence=None):
     assert not (vidya or apc) or source_identity
     assert not (vidya and apc)
     assert not binary_decoder or apc
@@ -128,6 +149,8 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
         extra["accept_binary"] = True
     if source_ip_independent:
         extra["source_ip_independent"] = True
+    if runtime_source:
+        extra["runtime_source"] = runtime_source
     if ancestor_spec:
         extra["ancestor_spec"] = ancestor_spec
     if ancestry_specs:
@@ -164,10 +187,22 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
     identity_unit_evidence = identity_tools().run_identity_tests(commit) if source_identity else None
     decoder_evidence = identity_tools().run_decoder_tests(commit) if binary_decoder else None
     source_ip_evidence = identity_tools().run_source_ip_tests(commit) if source_ip_independent else None
-    started = time.monotonic()
-    evidence = {"location": deploy.run_browser(tests, assets, 120),
-                "can": profile_browser(assets, spec)}
-    evidence["browser_seconds"] = time.monotonic() - started
+    if reuse_browser_evidence:
+        source = Path(reuse_browser_evidence)
+        prior = json.loads((source / "preparation.json").read_text(encoding="utf-8"))
+        actual = {path.relative_to(source).as_posix() for path in source.rglob("*") if path.is_file()}
+        assert actual == set(prior["files"]) | {"preparation.json"}
+        for path, expected in prior["files"].items():
+            assert profile.sha((source / path).read_bytes()) == expected, "Prior browser evidence changed"
+        proof = {"spec_json": (source / "spec.json").read_text(encoding="utf-8"),
+                 "preparation_json": (source / "preparation.json").read_text(encoding="utf-8")}
+        evidence = reused_browser_evidence(proof, spec)
+        (root / "source-browser-evidence.json").write_text(json.dumps(proof), encoding="utf-8")
+    else:
+        started = time.monotonic()
+        evidence = {"location": deploy.run_browser(tests, assets, 120),
+                    "can": profile_browser(assets, spec)}
+        evidence["browser_seconds"] = time.monotonic() - started
     assert evidence["browser_seconds"] < 60, "Browser verification exceeds CAN rollback budget"
     (root / "payload.tar.gz").write_bytes(archive)
     (root / "spec.json").write_text(json.dumps(spec, indent=2), encoding="utf-8")
@@ -194,7 +229,7 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
 
 def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancestor_spec=None, ancestry_specs=(),
                       source_identity=False, vidya=False, apc=False, binary_decoder=False, accept_binary=False,
-                      source_ip_independent=False):
+                      source_ip_independent=False, runtime_source=None):
     assert not (vidya or apc) or source_identity
     assert not (vidya and apc)
     assert not binary_decoder or apc
@@ -211,6 +246,8 @@ def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancesto
         extra["accept_binary"] = True
     if source_ip_independent:
         extra["source_ip_independent"] = True
+    if runtime_source:
+        extra["runtime_source"] = runtime_source
     if ancestor_spec:
         extra["ancestor_spec"] = ancestor_spec
     if ancestry_specs:
@@ -230,6 +267,9 @@ def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancesto
     assert actual == set(evidence["files"]) | {"preparation.json"}
     for path, expected in evidence["files"].items():
         assert profile.sha((root / path).read_bytes()) == expected
+    if "browser_reused_from" in evidence:
+        proof = json.loads((root / "source-browser-evidence.json").read_text(encoding="utf-8"))
+        assert all(evidence[key] == value for key, value in reused_browser_evidence(proof, spec).items())
     assert evidence["can"]["actual_can_browser"] and evidence["location"]["browser_errors"] == 0
     if previous_spec:
         assert evidence["can"]["numeric_signal_browser"]
@@ -257,7 +297,7 @@ def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancesto
     return root, spec
 
 
-def served_check(root, spec, previous, deadline, *, adaptive=False):
+def served_check(root, spec, previous, deadline, *, adaptive=False, skip_browser=False):
     deploy.budget(deadline, 0 if adaptive else 280)
     timing = {"deadline": deadline} if adaptive else {}
     folder = guard.ROOT / "served-can-assets"
@@ -273,6 +313,14 @@ def served_check(root, spec, previous, deadline, *, adaptive=False):
                                    30, **timing)
         assert profile.sha(blob) == inherited.get(path, value["sha256"]), "Served asset mismatch: " + name
         (folder / name).write_bytes(blob)
+    if skip_browser:
+        proof = json.loads((root / "source-browser-evidence.json").read_text(encoding="utf-8"))
+        reused = reused_browser_evidence(proof, spec)
+        result = {"kind": "can_served_assets_verified", "browser_checks_skipped": True,
+                  "browser_reused_from": reused["browser_reused_from"], "live_payload_exported": False}
+        (guard.ROOT / "served-assets.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+        print(json.dumps(result), flush=True)
+        return
     result = {"kind": "can_served_browser_verified",
               "location": deploy.run_browser(
                   root / "base-tests", folder,
@@ -317,10 +365,13 @@ def remote_action(operation, shell, *, timeout, read_only=False, source_identity
 def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, historical_data=False,
             ancestor_spec=None, ancestry_specs=(), source_identity=False, vidya=False, apc=False,
             stage_only=False, staged_work=None, binary_decoder=False, accept_binary=False,
-            allow_quiet_fleet=False, source_ip_independent=False):
+            allow_quiet_fleet=False, source_ip_independent=False, runtime_source=None,
+            skip_browser_checks=False):
     assert not (stage_only and staged_work), "Choose staging or staged activation, not both"
     assert not (stage_only or staged_work) or (source_identity and not historical_data)
     assert not allow_quiet_fleet or (apc and binary_decoder and accept_binary)
+    assert not skip_browser_checks or source_ip_independent, (
+        "Skipping browsers is restricted to source-IP maintenance")
     if staged_work:
         assert re.fullmatch(r"/var/backups/obu-jtt808/live-dashboard-" + re.escape(commit[:12])
                             + r"-\d{8}T\d{6}Z", staged_work), "Staged work must name this frozen source"
@@ -330,7 +381,10 @@ def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, his
                                    **({"apc": True} if apc else {}),
                                    **({"binary_decoder": True} if binary_decoder else {}),
                                    **({"accept_binary": True} if accept_binary else {}),
-                                   **({"source_ip_independent": True} if source_ip_independent else {}))
+                                   **({"source_ip_independent": True} if source_ip_independent else {}),
+                                   **({"runtime_source": runtime_source} if runtime_source else {}))
+    if skip_browser_checks:
+        reused_browser_evidence(json.loads((root / "source-browser-evidence.json").read_text()), spec)
     assert not historical_data or profile.numeric_profile(spec)
     deploy.trust_files()
     assert guard.NETWORK and guard.MUTATIONS
@@ -381,13 +435,15 @@ def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, his
             (guard.ROOT / "can-staged.json").write_text(json.dumps(receipt, indent=2), encoding="utf-8")
             print(json.dumps(receipt), flush=True)
             return
-        guard.require_watchdog(watchdog_run, minimum_remaining=540)
-        deadline = time.monotonic() + 480
+        seconds = profile.verification_seconds(spec)
+        guard.require_watchdog(watchdog_run, minimum_remaining=seconds + 60)
+        deadline = time.monotonic() + seconds
         timing = {"deadline": deadline} if accept_binary else {}
         attempted_activation = True
         remote_action("activate", f"sudo python3 {script} activate --work {work} --authorize-change",
                       timeout=None if accept_binary else 90, source_identity=source_identity, **timing)
-        served_check(root, spec, previous, deadline, **({"adaptive": True} if accept_binary else {}))
+        served_check(root, spec, previous, deadline, **({"adaptive": True} if accept_binary else {}),
+                     **({"skip_browser": True} if skip_browser_checks else {}))
         for _ in range(1 if historical_data else 4):
             # Include all three read-only SSH attempts plus their retry pauses.
             deploy.budget(deadline, 0 if accept_binary else 170 if source_identity else 70)

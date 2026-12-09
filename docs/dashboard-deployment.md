@@ -684,9 +684,12 @@ Use the fresh deployed APC source as both `--base` and `--feature-base`, its
 verified specification as `--previous-can-spec`, and every earlier specification
 newest-to-oldest through the initial CAN release.
 
-All inherited synthetic browser/API/identity/Vidya/APC audits, encrypted online
-backup, row/schema/protected-file preservation, guarded staging/activation,
-four observations and independent 480-second rollback remain mandatory.
+All inherited API/identity/Vidya/APC audits, encrypted online backup,
+row/schema/protected-file preservation, guarded staging/activation and four
+observations remain mandatory. Following the operator's explicit instruction
+on 9 December, this service-only profile doubles both the controller and
+independent VM rollback window to **960 seconds**, retaining the 60-second
+controller reserve. All other profiles retain 480 seconds.
 Installed-code verification additionally runs real loopback registration,
 authentication and heartbeat exchanges for both header editions with deliberately
 nonmatching registry CIDRs. It requires successful roaming admission, rejection
@@ -696,6 +699,29 @@ Finalization requires that evidence as well as the inherited APC socket check.
 Quiet-fleet approval remains explicit; no fresh physical continuity is claimed
 without accepted arrivals. This changes application admission, not AWS firewall
 rules, enrollment or provisional all-zero source-scoped bus identity.
+
+For an explicitly approved retry, preparation may use
+`--reuse-browser-evidence <previous-preparation-directory>`. The previous
+immutable bundle must pass all recorded file hashes, contain passing Locations
+and complete source-IP profile browser evidence, and have exactly the same
+served-asset hashes as the new candidate. The original browser results and
+source commit are recorded as reused evidence, not a new browser run.
+`--skip-browser-checks` during stage/activation requires this frozen proof.
+Live served assets are still downloaded and hash-checked; only the browser
+processes are skipped. These options are restricted to source-IP maintenance.
+Use a fresh independent SSH watchdog with `--seconds 1440`; activation requires
+at least 1,020 seconds remaining. The normal 720-second option remains the
+default; heartbeat, process-identity, restoration and retirement checks are
+unchanged for both admitted durations.
+
+If later commits on `main` include unrelated runtime changes,
+`--runtime-source <full-reviewed-ancestor-SHA>` selects the already published
+service-only application source while helpers remain pinned to the current
+published deployment commit. Both pins are recorded. The selected runtime
+must descend from the deployed baseline, precede the tooling commit, have a
+verified historical `main` readback, and change exactly `service.py` relative
+to that baseline. All other backend bytes and served assets are inherited.
+This does not admit newer configuration, modules or Authority API wiring.
 
 ## Consistent online backup under concurrent ingestion
 

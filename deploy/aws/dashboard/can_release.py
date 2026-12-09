@@ -47,6 +47,10 @@ def source_ip_profile(spec):
             and spec["runtime_changed_files"] == SOURCE_IP_FILES)
 
 
+def verification_seconds(spec):
+    return 960 if source_ip_profile(spec) else 480
+
+
 def numeric_profile(spec):
     return spec["release_profile"] in {SIGNALS_PROFILE, PLOTS_PROFILE}
 
@@ -151,6 +155,9 @@ def strip_navigation(path, data):
 
 def validate_spec(spec):
     expected = admitted_files(spec)
+    if "runtime_source" in spec:
+        assert source_ip_profile(spec), "Separate runtime source is restricted to source-IP maintenance"
+        assert re.fullmatch(r"[0-9a-f]{40}", spec["runtime_source"])
     assert re.fullmatch(r"[0-9a-f]{40}", spec["feature_base"])
     assert spec["runtime_changed_files"] == expected
     assert set(spec["derivations"]) == NAV_FILES
@@ -808,7 +815,8 @@ def validate_ancestry(previous_spec, ancestor_spec=None, ancestry_specs=()):
                                           apc=spec["release_profile"] in APC_PROFILES,
                                           binary_decoder=spec["release_profile"] in {APC_DECODER_PROFILE, APC_ACCEPT_PROFILE},
                                           accept_binary=spec["release_profile"] == APC_ACCEPT_PROFILE,
-                                          source_ip_independent=source_ip_profile(spec))
+                                          source_ip_independent=source_ip_profile(spec),
+                                          runtime_source=spec.get("runtime_source"))
         assert rebuilt == spec, "CAN ancestry spec differs from committed derivation: " + spec["commit"]
         parent = spec
     return inherited
@@ -857,7 +865,7 @@ def build_vidya(commit, base, feature_base, config, previous_spec, *, require_re
 
 def build_apc(commit, base, feature_base, config, previous_spec, *, require_readback=True,
               ancestor_spec=None, ancestry_specs=(), binary_decoder=False, accept_binary=False,
-              source_ip_independent=False):
+              source_ip_independent=False, runtime_source=None):
     assert previous_spec["release_profile"] == (APC_ACCEPT_PROFILE if source_ip_independent else VIDYA_PROFILE), (
         "APC needs its reviewed predecessor")
     assert not source_ip_independent or not source_ip_profile(previous_spec), "Source-IP policy is an initial successor only"
@@ -872,12 +880,13 @@ def build_apc(commit, base, feature_base, config, previous_spec, *, require_read
         inherited[path] = blob
     return _build_signals(commit, base, feature_base, config, previous_spec, inherited,
                           require_readback=require_readback, apc=True, binary_decoder=binary_decoder,
-                          accept_binary=accept_binary, source_ip_independent=source_ip_independent)
+                          accept_binary=accept_binary, source_ip_independent=source_ip_independent,
+                          runtime_source=runtime_source)
 
 
 def _build_signals(commit, base, feature_base, config, previous_spec, inherited, *, require_readback,
                    source_identity=False, vidya=False, apc=False, binary_decoder=False, accept_binary=False,
-                   source_ip_independent=False):
+                   source_ip_independent=False, runtime_source=None):
     try:
         from . import package_release as package, settings
     except ImportError:
@@ -895,6 +904,9 @@ def _build_signals(commit, base, feature_base, config, previous_spec, inherited,
     assert not accept_binary or (apc and binary_decoder), "APC acceptance needs its decoder and explicit pipeline"
     assert not source_ip_independent or (accept_binary and not source_ip_profile(previous_spec)), (
         "Source-IP maintenance requires initial acceptance predecessor and explicit acceptance flags")
+    assert runtime_source is None or source_ip_independent, (
+        "Separate runtime source is restricted to source-IP maintenance")
+    runtime_commit = runtime_source or commit
     if apc:
         changed_files = SOURCE_IP_FILES if source_ip_independent else APC_ACCEPT_FILES if accept_binary else APC_DECODER_FILES if binary_decoder else APC_FILES
     elif vidya:
@@ -903,13 +915,15 @@ def _build_signals(commit, base, feature_base, config, previous_spec, inherited,
         changed_files = IDENTITY_FILES if source_identity else PLOT_FILES if plots else SIGNAL_FILES
     new_files = set() if source_ip_independent else APC_ADDITIONS if apc else set() if plots or source_identity or vidya else SIGNAL_ADDITIONS
     assert base == config["expectedPrevious"]["sourceCommit"]
-    for pin in (commit, base, feature_base):
+    for pin in (commit, base, feature_base, runtime_commit):
         assert re.fullmatch(r"[0-9a-f]{40}", pin)
     git("merge-base", "--is-ancestor", base, feature_base)
     git("merge-base", "--is-ancestor", feature_base, commit)
+    git("merge-base", "--is-ancestor", feature_base, runtime_commit)
+    git("merge-base", "--is-ancestor", runtime_commit, commit)
     assert not git("diff", "--name-only", base, feature_base, "--", *package.RUNTIME_PATHS), (
         "Unreviewed runtime changes between the CAN predecessor and feature base")
-    changed = git("diff", "--no-renames", "--name-status", "-z", base, commit,
+    changed = git("diff", "--no-renames", "--name-status", "-z", base, runtime_commit,
                   "--", *package.RUNTIME_PATHS).decode().split("\0")
     assert dict(zip(changed[1:-1:2], changed[0:-1:2])) == {
         path: "A" if path in new_files else "M" for path in changed_files
@@ -918,15 +932,18 @@ def _build_signals(commit, base, feature_base, config, previous_spec, inherited,
     if proof:
         assert proof["base"] == base
         assert git("rev-parse", "origin/main").decode().strip() == commit
+    runtime_proof = package.readback(runtime_commit) if proof and runtime_source else proof
+    if runtime_proof:
+        assert runtime_proof["base"] == base
     payloads, files = {}, {}
     for path in changed_files:
-        blob = git("show", commit + ":" + path)
+        blob = git("show", runtime_commit + ":" + path)
         assert b"\r" not in blob
-        if proof:
-            assert proof["files"][path]["sha256"] == sha(blob)
+        if runtime_proof:
+            assert runtime_proof["files"][path]["sha256"] == sha(blob)
         payloads[path] = blob
         files[path] = {"sha256": sha(blob), "bytes": len(blob),
-                       "git_blob": git("rev-parse", commit + ":" + path).decode().strip()}
+                       "git_blob": git("rev-parse", runtime_commit + ":" + path).decode().strip()}
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w") as archive:
         for path, payload in sorted(payloads.items()):
@@ -939,14 +956,14 @@ def _build_signals(commit, base, feature_base, config, previous_spec, inherited,
         if path.endswith(".py"):
             blob = git("show", base + ":" + path)
             if path not in changed_files:
-                assert blob == git("show", commit + ":" + path)
+                assert blob == git("show", runtime_commit + ":" + path)
             backend[path] = sha(blob.replace(b"\r\n", b"\n"))
     served, derivations = {}, {}
     for path in sorted(set(settings.SERVED) | NEW_FILES | (APC_ASSETS if apc else set())):
         blob = payloads[path] if path in payloads else inherited[path]
         served[path] = {"sha256": sha(blob), "bytes": len(blob)}
         if path in NAV_FILES:
-            source = git("show", commit + ":" + path)
+            source = git("show", runtime_commit + ":" + path)
             parent = git("show", feature_base + ":" + path)
             assert source == parent
             derivations[path] = {"operation": "preserve-existing-can-navigation",
@@ -958,6 +975,8 @@ def _build_signals(commit, base, feature_base, config, previous_spec, inherited,
             "files": files, "runtime_changed_files": changed_files,
             "baseline_backend_sha256_lf": backend, "served_files": served,
             "archive_bytes": len(data), "archive_sha256": sha(data), **settings.admission(config)}
+    if runtime_source:
+        spec["runtime_source"] = runtime_source
     runtime().admitted_spec(spec, **admission_flags(spec))
     return spec, data, payloads
 

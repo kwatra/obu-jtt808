@@ -246,7 +246,7 @@ def process_identity(pid):
 def require_watchdog(run_id, minimum_remaining=600):
     assert re.fullmatch(r"[0-9a-f]{32}", run_id)
     state = json.loads((ROOT / ("watchdog-" + run_id + ".json")).read_text())
-    assert state["run_id"] == run_id and state["state"] == "armed" and state["seconds"] == 720
+    assert state["run_id"] == run_id and state["state"] == "armed" and state["seconds"] in {720, 1440}
     assert state["baseline_sha256"] == hashlib.sha256(BASELINE.read_bytes()).hexdigest()
     assert state["process_created"] == process_identity(state["pid"])
     assert 0 <= time.monotonic() - state["heartbeat_monotonic"] < 15
@@ -275,7 +275,7 @@ def retire_watchdog(run_id):
 
 
 def watchdog(seconds, run_id):
-    assert seconds == 720 and re.fullmatch(r"[0-9a-f]{32}", run_id)
+    assert seconds in {720, 1440} and re.fullmatch(r"[0-9a-f]{32}", run_id)
     path = ROOT / ("watchdog-" + run_id + ".json")
     assert not path.exists(), "Watchdog run must be unique"
     assert not any(settings.STATE.glob("windows/*/watchdog-" + run_id + ".json")), "Watchdog ID already used"

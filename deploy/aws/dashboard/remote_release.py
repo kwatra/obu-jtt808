@@ -322,6 +322,8 @@ def admitted_spec(spec, *, can_profile=False, source_identity=False, vidya=False
               "expected_previous_release", "expected_previous_source", "expected_previous_manifest"}
     if can_profile:
         fields |= {"release_profile", "feature_base", "derivations"}
+        if "runtime_source" in spec:
+            fields.add("runtime_source")
     assert set(spec) == fields, "Remote admission contains unexpected fields"
     for key in ("commit", "baseline_commit", "expected_previous_source"):
         assert isinstance(spec[key], str) and re.fullmatch(r"[0-9a-f]{40}", spec[key])
@@ -749,8 +751,9 @@ def activate(work):
     assert not link.exists() and not link.is_symlink()
     switched = False
     try:
-        state["rollback_deadline_epoch"] = time.time() + 480
-        run("systemd-run", "--unit=" + state["rollback_unit"], "--on-active=480s",
+        seconds = can_profile_module().verification_seconds(state["can_spec"]) if "can_spec" in state else 480
+        state["rollback_deadline_epoch"] = time.time() + seconds
+        run("systemd-run", "--unit=" + state["rollback_unit"], f"--on-active={seconds}s",
             "--timer-property=AccuracySec=1s", "/bin/bash", str(work / "rollback.sh"))
         assert run("systemctl", "is-active", state["rollback_unit"] + ".timer").strip() == b"active"
         with lifecycle_lock(work):

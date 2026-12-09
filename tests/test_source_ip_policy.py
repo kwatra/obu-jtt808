@@ -1,4 +1,4 @@
-from contextlib import ExitStack, redirect_stdout
+from contextlib import ExitStack, nullcontext, redirect_stdout
 from copy import deepcopy
 import io
 import json
@@ -57,6 +57,110 @@ class SourceIPAdmissionTests(unittest.TestCase):
         self.acceptance["archive_sha256"] = "0" * 64
         with self.assertRaises(AssertionError):
             self.build()
+
+    def test_reviewed_runtime_source_excludes_later_authority_changes(self):
+        reviewed = self.commit
+        self.commit = "e" * 40
+        self.h.trees[self.commit] = self.h.trees[reviewed] | {
+            "jtt808_server/authority_api.py": b"undeployed authority API\n",
+            "jtt808_server/config.py": b"undeployed authority settings\n",
+            "jtt808_server/service.py": b"undeployed authority wiring\n",
+        }
+        with self.assertRaises(AssertionError):
+            self.build()
+        spec, archive, payloads = self.build(runtime_source=reviewed)
+        self.assertEqual(payloads, {"jtt808_server/service.py": self.h.trees[reviewed]["jtt808_server/service.py"]})
+        self.assertEqual(spec["runtime_source"], reviewed)
+        self.assertEqual(list(spec["files"]), can.SOURCE_IP_FILES)
+        self.assertNotIn("jtt808_server/authority_api.py", spec["baseline_backend_sha256_lf"])
+        can.validate_ancestry(spec, ancestry_specs=[self.acceptance, *self.chain])
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as source:
+            self.assertEqual(source.getnames(), can.SOURCE_IP_FILES)
+
+    def test_browser_reuse_requires_exact_assets_and_passing_evidence(self):
+        previous = self.build()[0]
+        self.commit = "e" * 40
+        self.h.trees[self.commit] = self.h.trees[previous["commit"]].copy()
+        spec = self.build()[0]
+        text = json.dumps(previous)
+        evidence = {
+            "browser_seconds": 30, "location": {"browser_errors": 0},
+            "can": {key: True for key in (
+                "actual_can_browser", "numeric_signal_browser", "source_identity_browser",
+                "source_scoped_map_browser", "fleet_browser", "vidya_browser", "apc_browser")},
+            "files": {"spec.json": can.sha(text.encode())} | {
+                "assets/" + Path(path).name: value["sha256"]
+                for path, value in previous["served_files"].items()},
+        }
+        proof = {"spec_json": text, "preparation_json": json.dumps(evidence)}
+        with patch.object(can_deploy.deploy, "command"):
+            self.assertEqual(can_deploy.reused_browser_evidence(proof, spec)["browser_reused_from"],
+                             previous["commit"])
+            for change in ("asset", "failed_browser", "receipt"):
+                altered, candidate = deepcopy(proof), deepcopy(spec)
+                if change == "asset":
+                    candidate["served_files"][can.OLD_JS]["sha256"] = "0" * 64
+                elif change == "failed_browser":
+                    failed = deepcopy(evidence)
+                    failed["can"]["apc_browser"] = False
+                    altered["preparation_json"] = json.dumps(failed)
+                else:
+                    altered["spec_json"] += " "
+                with self.subTest(change=change), self.assertRaises(AssertionError):
+                    can_deploy.reused_browser_evidence(altered, candidate)
+
+    def test_remote_source_ip_timer_uses_the_same_doubled_window(self):
+        with tempfile.TemporaryDirectory() as folder, ExitStack() as stack, redirect_stdout(io.StringIO()):
+            work = Path(folder)
+            state = {"commit": self.commit, "can_spec": self.build()[0],
+                     "previous_release": str(work / "old"), "new_release": str(work / "new"),
+                     "rollback_unit": "synthetic-rollback"}
+            stack.enter_context(patch.object(remote, "APP", work))
+            stack.enter_context(patch.object(remote, "staged_state", return_value=state))
+            stack.enter_context(patch.object(remote, "lifecycle_lock", return_value=nullcontext()))
+            stack.enter_context(patch.object(remote, "CURRENT"))
+            remote.CURRENT.resolve.return_value = work / "old"
+            for name in ("chdir", "symlink", "replace"):
+                stack.enter_context(patch.object(remote.os, name))
+            stack.enter_context(patch.object(remote.time, "time", return_value=1000))
+            run = stack.enter_context(patch.object(remote, "run", return_value=b"active"))
+            stack.enter_context(patch.object(remote, "http_bytes", return_value=b"{}"))
+            stack.enter_context(patch.object(remote, "verify", return_value={
+                "database": {}, "currently_active_approved_ingest": {}, "approved_fleet_ingest": {}}))
+            stack.enter_context(patch.object(remote, "save"))
+            remote.activate(work)
+            self.assertEqual(state["rollback_deadline_epoch"], 1960)
+            self.assertTrue(any("--on-active=960s" in call.args for call in run.call_args_list))
+
+    def test_browser_skip_still_checks_served_bytes_without_starting_browsers(self):
+        spec = self.build()[0]
+        blobs = {path: path.encode() for path in spec["served_files"]}
+        spec["served_files"] = {path: {"sha256": can.sha(blob), "bytes": len(blob)}
+                                for path, blob in blobs.items()}
+        before = {"inherited_vendor_sha256": {
+            path: can.sha(blobs[path]) for path in blobs if Path(path).name in ("leaflet.js", "leaflet.css")},
+            "live_asset_sha256": {can.OLD_JS: can.sha(blobs[can.OLD_JS])}}
+        with tempfile.TemporaryDirectory() as folder, ExitStack() as stack, redirect_stdout(io.StringIO()):
+            root = Path(folder)
+            (root / "source-browser-evidence.json").write_text("{}")
+            stack.enter_context(patch.object(can_deploy.time, "monotonic", return_value=0))
+            stack.enter_context(patch.object(can_deploy.guard, "ROOT", root / "window"))
+            (root / "window").mkdir()
+            read = stack.enter_context(patch.object(can_deploy.deploy, "read_command",
+                                                   side_effect=list(blobs.values())))
+            stack.enter_context(patch.object(can_deploy, "reused_browser_evidence",
+                                            return_value={"browser_reused_from": "d" * 40}))
+            browsers = [stack.enter_context(patch.object(owner, name)) for owner, name in (
+                (can_deploy.deploy, "run_browser"), (can_deploy, "profile_browser"))]
+            can_deploy.served_check(root, spec, before, 960, adaptive=True, skip_browser=True)
+            self.assertEqual(read.call_count, len(blobs))
+            for browser in browsers:
+                browser.assert_not_called()
+            can_deploy.guard.ROOT = root / "mismatch-window"
+            can_deploy.guard.ROOT.mkdir()
+            read.side_effect = [b"unexpected served bytes"]
+            with self.assertRaisesRegex(AssertionError, "Served asset mismatch"):
+                can_deploy.served_check(root, spec, before, 960, adaptive=True, skip_browser=True)
 
     def test_finalization_requires_installed_policy_evidence(self):
         state = {"can_spec": self.build()[0]}

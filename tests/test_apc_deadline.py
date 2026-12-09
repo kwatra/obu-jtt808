@@ -11,8 +11,12 @@ from deploy.aws.dashboard import can_deploy, can_release, deploy_window
 
 
 class APCDeadlineTests(unittest.TestCase):
-    def run_lifecycle(self, *, activation_seconds):
+    def run_lifecycle(self, *, activation_seconds, source_ip=False, skip_browser=False,
+                      finalization_seconds=105):
         commit, clock, operations = "b" * 40, [0.0], []
+        spec = {"release_profile": can_release.APC_ACCEPT_PROFILE,
+                "runtime_changed_files": can_release.SOURCE_IP_FILES if source_ip else can_release.APC_ACCEPT_FILES}
+        window = 960 if source_ip else 480
         work = "/var/backups/obu-jtt808/live-dashboard-" + commit[:12] + "-20261209T000000Z"
 
         def advance(seconds):
@@ -35,7 +39,7 @@ class APCDeadlineTests(unittest.TestCase):
             if " activate " in shell:
                 operation, duration = "activate", activation_seconds
             elif " finalize " in shell:
-                operation, duration = "finalize", 105
+                operation, duration = "finalize", finalization_seconds
             elif " verify " in shell:
                 self.assertIn("--observation-only", shell)
                 operation, duration = "observe", 2
@@ -51,11 +55,14 @@ class APCDeadlineTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             root = Path(directory)
+            if skip_browser:
+                (root / "source-browser-evidence.json").write_text("{}")
+                stack.enter_context(patch.object(can_deploy, "reused_browser_evidence"))
             stack.enter_context(redirect_stdout(io.StringIO()))
             stack.enter_context(patch.object(can_deploy, "validate_prepared", return_value=(
-                root, {"release_profile": can_release.APC_ACCEPT_PROFILE})))
+                root, spec)))
             served = stack.enter_context(patch.object(can_deploy, "served_check",
-                                                     side_effect=lambda *a, **k: advance(45)))
+                                                     side_effect=lambda *a, **k: advance(0 if skip_browser else 45)))
             stack.enter_context(patch.object(can_release, "require_ingest"))
             for name in ("trust_files", "verify_inherited_vendor"):
                 stack.enter_context(patch.object(deploy_window, name))
@@ -72,17 +79,22 @@ class APCDeadlineTests(unittest.TestCase):
                                             return_value={"reachable": {22: False}}))
             arguments = {"source_identity": True, "apc": True, "binary_decoder": True,
                          "accept_binary": True, "allow_quiet_fleet": True}
-            if activation_seconds > 420:
+            if source_ip:
+                arguments["source_ip_independent"] = True
+            if skip_browser:
+                arguments["skip_browser_checks"] = True
+            if activation_seconds > window - 60:
                 with self.assertRaises(subprocess.TimeoutExpired):
                     can_deploy.execute(commit, "c" * 40, "c" * 40, "e" * 32, **arguments)
                 self.assertFalse((root / "can-finalized.json").exists())
             else:
                 can_deploy.execute(commit, "c" * 40, "c" * 40, "e" * 32, **arguments)
                 self.assertTrue((root / "can-finalized.json").is_file())
-                served.assert_called_once_with(root, {"release_profile": can_release.APC_ACCEPT_PROFILE},
+                served.assert_called_once_with(root, spec,
                                                {"kind": "preflight", "inherited_vendor_sha256": {}},
-                                               480, adaptive=True)
-            guards["require_watchdog"].assert_any_call("e" * 32, minimum_remaining=540)
+                                               window, adaptive=True,
+                                               **({"skip_browser": True} if skip_browser else {}))
+            guards["require_watchdog"].assert_any_call("e" * 32, minimum_remaining=window + 60)
             guards["restore"].assert_called_once()
             guards["retire_watchdog"].assert_called_once_with("e" * 32)
         return clock[0], operations
@@ -121,3 +133,23 @@ class APCDeadlineTests(unittest.TestCase):
                              b"verified read")
         self.assertEqual(limits, [45, 18])
         self.assertGreater(120 - clock[0], 60)
+
+    def test_source_ip_retry_doubles_budget_skips_browsers_and_retains_four_observations(self):
+        elapsed, operations = self.run_lifecycle(
+            activation_seconds=240, source_ip=True, skip_browser=True, finalization_seconds=240)
+        self.assertEqual([name for name, _ in operations],
+                         ["activate", *["observe"] * 4, "finalize"])
+        self.assertEqual([limit for name, limit in operations if name == "activate"], [900])
+        self.assertEqual([limit for name, limit in operations if name == "finalize"], [532])
+        self.assertEqual(elapsed, 608)
+        self.assertGreater(960 - elapsed, 60)
+
+    def test_doubled_source_ip_budget_still_rolls_back_on_exhaustion(self):
+        elapsed, operations = self.run_lifecycle(activation_seconds=901, source_ip=True)
+        self.assertEqual(elapsed, 900)
+        self.assertEqual([name for name, _ in operations], ["activate", "rollback"])
+
+    def test_browser_skip_cannot_be_used_for_other_profiles(self):
+        with self.assertRaisesRegex(AssertionError, "restricted to source-IP"):
+            can_deploy.execute("b" * 40, "c" * 40, "c" * 40, "e" * 32,
+                               skip_browser_checks=True)

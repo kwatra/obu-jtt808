@@ -130,6 +130,37 @@ class GuardCases(unittest.TestCase):
                     cloud_guard.open_window("c" * 32)
                 check.assert_not_called()
 
+    def test_doubled_watchdog_remains_process_pinned_and_requires_sufficient_time(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            baseline = root / "baseline.json"
+            baseline.write_text("{}")
+            run_id = "d" * 32
+            state = {"run_id": run_id, "state": "armed", "seconds": 1440,
+                     "pid": 123, "process_created": 456, "heartbeat_monotonic": 100,
+                     "deadline_monotonic": 1540,
+                     "baseline_sha256": cloud_guard.hashlib.sha256(b"{}").hexdigest()}
+            path = root / ("watchdog-" + run_id + ".json")
+            with patch.object(cloud_guard, "ROOT", root), patch.object(cloud_guard, "BASELINE", baseline), \
+                    patch.object(cloud_guard, "process_identity", return_value=456), \
+                    patch.object(cloud_guard.time, "monotonic", return_value=100):
+                path.write_text(json.dumps(state))
+                self.assertEqual(cloud_guard.require_watchdog(run_id, minimum_remaining=1020), state)
+                for key, value in (("process_created", 999), ("heartbeat_monotonic", 80),
+                                   ("deadline_monotonic", 1000), ("seconds", 2880)):
+                    path.write_text(json.dumps(state | {key: value}))
+                    with self.subTest(key=key), self.assertRaises(AssertionError):
+                        cloud_guard.require_watchdog(run_id, minimum_remaining=1020)
+            (root / ("retire-" + run_id)).write_text(run_id)
+            path.unlink()
+            with patch.object(cloud_guard, "ROOT", root), patch.object(cloud_guard, "BASELINE", baseline), \
+                    patch.object(cloud_guard, "process_identity", return_value=456), \
+                    patch.object(cloud_guard, "log"), patch.object(cloud_guard, "check"), \
+                    patch.object(cloud_guard, "restore") as restore, redirect_stdout(io.StringIO()):
+                cloud_guard.watchdog(1440, run_id)
+                self.assertEqual(json.loads(path.read_text())["state"], "retired")
+                restore.assert_not_called()
+
     def test_finalization_deadline_and_atomic_marker_order(self):
         source = settings.CODE / "remote_release.py"
         function = next(node for node in ast.parse(source.read_text()).body
