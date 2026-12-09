@@ -37,10 +37,15 @@ def verify(base, commit):
     for status, path in pairs:
         assert status in {"A", "M"}, "Unexpected destructive change in approved release"
         expected = output("git", "show", commit + ":" + path)
-        actual = output("gh", "api", "-H", "Accept: application/vnd.github.raw+json",
-                        endpoint + "/contents/" + quote(path, safe="/") + "?ref=main")
+        try:
+            actual = output("gh", "api", "-H", "Accept: application/vnd.github.raw+json",
+                            endpoint + "/contents/" + quote(path, safe="/") + "?ref=main")
+        except RuntimeError:
+            print(json.dumps({"kind": "main_raw_readback_unavailable", "path": path,
+                              "required_alternative": "byte_verified_git_blob"}), flush=True)
+            actual = None
         if actual != expected:
-            # GitHub's text response can re-encode non-UTF-8 source files.
+            # Windows gh can re-encode binary responses or fail while decoding them.
             metadata = json.loads(output("gh", "api", endpoint + "/contents/" + quote(path, safe="/") + "?ref=main"))
             expected_blob = hashlib.sha1(b"blob " + str(len(expected)).encode() + b"\0" + expected).hexdigest()
             assert metadata["sha"] == expected_blob, "Published main blob differs: " + path

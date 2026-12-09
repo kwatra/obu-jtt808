@@ -676,3 +676,10 @@ and verify error propagation and snapshot release. A timed-out SSH stage is
 not proof that its remote helper stopped. Inspect the exact helper/work and
 active release under a fresh guard before retrying; stopping a surviving helper
 and removing its specifically identified temporary plaintext require approval.
+
+Published-file readback also handles Windows `gh` raw-response decoding
+failures explicitly: it reports the unavailable raw path, verifies the file's
+`main` metadata names the expected Git blob, fetches and base64-decodes that
+blob, then requires exact committed bytes. The start/end `main` pin checks and
+all-file verification remain unchanged; a failed raw request alone is never
+accepted as evidence. See [binary readback tests](../tests/test_main_readback.py).

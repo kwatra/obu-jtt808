@@ -133,6 +133,13 @@ CAN-scale `_activity_counts` deadline error. The focused
 `python -m unittest tests.test_backup_snapshot tests.test_apc_deployment
 tests.test_dashboard_deployment -q` passed 50 tests; the documentation checker
 passed 300 links. No CAN assertion/query deadline was changed.
+An independent reference-PDF commit arrived on `main` and was preserved before
+publishing the backup correction. Its binary response exposed Windows `gh`
+`transform: short source buffer` during all-file readback. The readback helper
+now explicitly reports that unavailable raw route and uses its verified Git
+blob/base64 path, still requiring exact committed bytes and unchanged start/
+end `main` pins. Four focused snapshot/readback tests passed, including a
+wrong-byte rejection; no failed raw download is treated as publication proof.
 
 ### Source-IP rotation tooling
 
