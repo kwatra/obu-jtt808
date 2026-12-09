@@ -659,3 +659,20 @@ not a recommendation to expose a plaintext production listener publicly.
 Read-only inspection remains available when rejected traffic is arriving without
 any currently active approved identity. Inspection records that state rather
 than treating it as deployment authorization or successful physical ingestion.
+
+## Consistent online backup under concurrent ingestion
+
+The SQLite copy pins an explicit read-only WAL snapshot before incremental
+backup and releases it on success or error. Without this transaction, new
+arrivals can restart each backup step indefinitely, even when no approved bus
+is active. The snapshot does not stop live ingestion; its lifetime retains WAL
+history, so existing disk-space checks still apply. Encryption/decryption byte
+comparison, SQLite integrity, old-row retention, protected-file verification
+and all existing stage, freshness and rollback deadlines remain required.
+
+The synthetic [backup regressions](../tests/test_backup_snapshot.py) commit
+new rows between copy steps, require a complete consistent pre-copy image,
+and verify error propagation and snapshot release. A timed-out SSH stage is
+not proof that its remote helper stopped. Inspect the exact helper/work and
+active release under a fresh guard before retrying; stopping a surviving helper
+and removing its specifically identified temporary plaintext require approval.

@@ -107,6 +107,33 @@ passed both tests in 2.759 seconds; this does not establish a performance fix
 or make the full run green. Documentation links, Python/PowerShell/Bash syntax
 and whitespace checks passed. These remain local results, not activation.
 
+Source `a6114bd84c9926253615ca17fd90ee24a8199430` was published and all 38
+changed paths since the deployed source were byte-read back from `main`.
+Frozen identity/decoder/acceptance tests and inherited-map/CAN/Vidya/APC
+browsers passed (browser phase 37.453 seconds, below the unchanged 60-second
+gate). Staging then exceeded its 300-second limit before activation:
+`/var/backups/obu-jtt808/live-dashboard-a6114bd84c99-20261209T044354Z`
+had no verified backup or candidate state. Independent guarded inspection
+confirmed the original release, manifest, readiness and service PID `680671`.
+The surviving staging helper `683974` had repeatedly written 47.39 GB while
+copying a 355.19 MB live SQLite database. A synthetic concurrent-WAL
+reproduction restarted 25 copy steps without a read snapshot, whereas an
+explicit pinned snapshot completed in three steps while writes continued.
+
+With explicit operator approval, the exact helper/commit/PID was revalidated,
+stopped, and its two identified temporary plaintext SQLite/journal files
+removed. The production process and protected files were unchanged; SSH was
+closed and the watchdog retired. The corrected helper pins a read-only
+snapshot for copying and releases it on failure as well as success. No
+deadline, encryption or preservation requirement is relaxed. A newly frozen
+candidate and fresh backup are required; this is not a successful rollout.
+After that correction, `python -m unittest discover -s tests -v` ran 475
+tests in 157.879 seconds: 473 passed, one optional-capture skip and the same
+CAN-scale `_activity_counts` deadline error. The focused
+`python -m unittest tests.test_backup_snapshot tests.test_apc_deployment
+tests.test_dashboard_deployment -q` passed 50 tests; the documentation checker
+passed 300 links. No CAN assertion/query deadline was changed.
+
 ### Source-IP rotation tooling
 
 The [one-command rotation guide](source-ip-automation.md) documents the default

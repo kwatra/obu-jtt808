@@ -497,6 +497,16 @@ def verify_prefix(live, old):
         live.execute("DETACH DATABASE old")
 
 
+def snapshot_backup(source, target):
+    source.execute("BEGIN")
+    try:
+        # Pin the WAL snapshot so incoming arrivals cannot restart every copy step.
+        source.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()
+        source.backup(target, pages=256, sleep=0.02)
+    finally:
+        source.rollback()
+
+
 def backup(work, before):
     key = work / "backup.key"
     key.write_text(secrets.token_hex(48), encoding="ascii")
@@ -511,7 +521,7 @@ def backup(work, before):
     config_encrypted = work / "protected.tar.enc"
     try:
         with connection() as source, closing(sqlite3.connect(plain)) as target:
-            source.backup(target, pages=256, sleep=0.02)
+            snapshot_backup(source, target)
         plain.chmod(0o600)
         with connection(plain) as con:
             assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
