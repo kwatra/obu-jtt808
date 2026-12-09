@@ -177,6 +177,7 @@ class ServerConfig:
     device_registry_path: str = "config/devices.json"
     allow_inline_secrets: bool = False
     require_authentication: bool = True
+    disable_device_checks: bool = False
     max_connections: int = 5000
     read_timeout_seconds: float = 180.0
     shutdown_grace_seconds: float = 15.0
@@ -251,6 +252,7 @@ class ServerConfig:
             device_registry_path=str(value("JTT808_DEVICE_REGISTRY", "config/devices.json")),
             allow_inline_secrets=_bool(value("JTT808_ALLOW_INLINE_SECRETS", "false")),
             require_authentication=_bool(value("JTT808_REQUIRE_AUTH", "true")),
+            disable_device_checks=_bool(value("JTT808_DISABLE_DEVICE_CHECKS", "false")),
             max_connections=int(value("JTT808_MAX_CONNECTIONS", 5000)),
             read_timeout_seconds=float(value("JTT808_READ_TIMEOUT", 180)),
             shutdown_grace_seconds=float(value("JTT808_SHUTDOWN_GRACE", 15)),

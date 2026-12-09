@@ -30,7 +30,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _load_and_check(config: ServerConfig) -> DeviceRegistry:
-    registry = DeviceRegistry.load(
+    registry = DeviceRegistry() if config.disable_device_checks else DeviceRegistry.load(
         config.device_registry_path,
         allow_inline_secrets=config.allow_inline_secrets,
     )
@@ -84,6 +84,8 @@ def main(argv: list[str] | None = None) -> int:
         registry = _load_and_check(config)
         if args.check_config:
             print(f"configuration valid; {len(registry)} enabled device record(s)")
+            if config.disable_device_checks:
+                print("WARNING: device admission and authentication checks are disabled")
             return 0
         if args.print_effective_config:
             effective = asdict(config)

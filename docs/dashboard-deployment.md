@@ -12,6 +12,48 @@ separate [initial CAN release profile](#initial-can-release-profile) below
 admits its specific backend/assets change only when explicitly selected.
 Default packaging and remote admission still reject backend changes.
 
+The separate [device-check bypass controller](../deploy/aws/dashboard/device_checks_deploy.py)
+is an explicitly selected three-file maintenance path, not an extension of
+the default or source-IP-only profiles. Its
+[remote helper](../deploy/aws/dashboard/device_checks_release.py) admits only
+uniquely anchored feature hunks in `cli.py`, `config.py` and `service.py`,
+derived from the freshly hash-matched composite runtime. It rejects unrelated
+runtime changes and undeployed Authority API wiring. Committed helpers and all
+changed files must first match the GitHub `main` readback receipt.
+
+For an approved `JTT808_DISABLE_DEVICE_CHECKS=true` rollout, it preserves the
+registry and every other protected file, adding only
+`/etc/systemd/system/obu-jtt808.service.d/90-disable-device-checks.conf`.
+It verifies an encrypted online SQLite/protected-file backup, runs an
+[isolated installed-code probe](../deploy/aws/dashboard/device_checks_probe.py)
+without writing production data, and arms a 960-second VM rollback that
+removes that exact override as well as restoring the old release. A separate
+1,440-second controller SSH-restoration watchdog is required. Four 30-second
+observations check the restarted process and previously active location/CAN
+streams; the final audit verifies retained rows, schema, runtime hashes and
+the exact single protected-file addition before durable finalization.
+An ambiguous result is recovered by inspecting the durable marker first,
+never by retrying activation. These controls do not make unauthenticated
+public ingest safe; see [the bypass risks](server.md#explicit-device-check-bypass).
+
+After separately capturing a fresh approved firewall baseline and starting
+the tracked watchdog, invoke this path from the repository root:
+
+```powershell
+python -m deploy.aws.dashboard.device_checks_deploy $Commit `
+  --feature-base $ReviewedFeatureBase --runtime-sources $PrivateRuntimeSources `
+  --settings $Settings --window $Window --watchdog-run $Run `
+  --allow-network --authorize-change
+```
+
+`$PrivateRuntimeSources` is a private JSON map of the three application paths
+to their full historical source SHAs. Each blob must match the just-inspected
+live file exactly; these are not permission to reuse a historical restore
+payload. The feature base is the reviewed pre-change `main`, not the live
+composite's tooling commit. State and receipts stay in ignored deployment
+state. The bypass remains enabled across restarts until explicitly reversed;
+no OBU commands or regulatory destinations are changed.
+
 This promotion descends from the session recipes used for source
 [`ddbae457434274a276908cc3db85f7e69fc5ea74`](https://github.com/kwatra/obu-jtt808/commit/ddbae457434274a276908cc3db85f7e69fc5ea74).
 The originals remain historical engineering evidence. **The refactored,

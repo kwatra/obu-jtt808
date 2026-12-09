@@ -36,6 +36,8 @@ from .stream import FrameStreamDecoder, StreamIssue, StreamLimitError
 
 LOG = logging.getLogger("jtt808.server")
 
+UNCHECKED_REGISTRATION_TOKEN = b"DEVICE-CHECKS-DISABLED"
+
 SUPPORTED_UPLINKS = {
     0x0001,
     0x0002,
@@ -118,7 +120,7 @@ class JT808Service:
 
     async def start(self) -> None:
         if self.registry is None:
-            self.registry = DeviceRegistry.load(
+            self.registry = DeviceRegistry() if self.config.disable_device_checks else DeviceRegistry.load(
                 self.config.device_registry_path,
                 allow_inline_secrets=self.config.allow_inline_secrets,
             )
@@ -180,6 +182,15 @@ class JT808Service:
         self._ready = True
         self.metrics.set_gauge("ready", 1)
         self.metrics.set_gauge("configured_devices", len(self.registry))
+        self.metrics.set_gauge("device_checks_disabled", int(self.config.disable_device_checks))
+        if self.config.disable_device_checks:
+            LOG.warning(
+                "device_checks_disabled",
+                extra={"fields": {
+                    "event": "device_checks_disabled",
+                    "warning": "Registry admission and device authentication are bypassed; telemetry is unverified",
+                }},
+            )
         LOG.info(
             "service_started",
             extra={
@@ -229,7 +240,7 @@ class JT808Service:
         LOG.info("service_stopped", extra={"fields": {"event": "service_stopped"}})
 
     def reload(self) -> None:
-        registry = DeviceRegistry.load(
+        registry = DeviceRegistry() if self.config.disable_device_checks else DeviceRegistry.load(
             self.config.device_registry_path,
             allow_inline_secrets=self.config.allow_inline_secrets,
         )
@@ -436,7 +447,8 @@ class JT808Service:
 
         assert self.registry is not None
         device = self.registry.get(header.terminal_id)
-        identity_allowed = device is not None
+        checks_disabled = self.config.disable_device_checks
+        identity_allowed = checks_disabled or device is not None
 
         if header.encryption:
             self._record_rejected_message(
@@ -533,21 +545,23 @@ class JT808Service:
                     header,
                     self._next_serial(),
                     REGISTRATION_OK,
-                    device.authentication_code,
+                    UNCHECKED_REGISTRATION_TOKEN if checks_disabled else device.authentication_code,
                 )
             )
 
         if header.message_id == 0x0102:
             supplied = message.body
-            authenticated = bool(
+            authenticated = checks_disabled or bool(
                 identity_allowed
                 and device is not None
                 and hmac.compare_digest(device.authentication_code, supplied)
             )
             safe_parsed = {
                 "authentication_code_length": len(supplied),
-                "matched": authenticated,
+                "matched": None if checks_disabled else authenticated,
             }
+            if checks_disabled:
+                safe_parsed["device_checks_disabled"] = True
             result = self.store.record_message(
                 message,
                 safe_parsed,
@@ -562,7 +576,8 @@ class JT808Service:
             self._record_store_metrics(result)
             session.authenticated = authenticated
             self.metrics.increment(
-                "authentication_total", result="success" if authenticated else "failure"
+                "authentication_total",
+                result="bypassed" if checks_disabled else "success" if authenticated else "failure",
             )
             return ProcessingDecision(
                 build_common_response(
@@ -588,7 +603,7 @@ class JT808Service:
                 build_common_response(header, self._next_serial(), RESULT_FAIL)
             )
 
-        if self.config.require_authentication and not session.authenticated:
+        if not checks_disabled and self.config.require_authentication and not session.authenticated:
             self._record_rejected_message(
                 message,
                 parsed,

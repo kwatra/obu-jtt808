@@ -134,6 +134,36 @@ and authentication checks do not replace TLS or a private APN/VPN.
 
 ## Configuration
 
+### Explicit device-check bypass
+
+`JTT808_DISABLE_DEVICE_CHECKS=true` bypasses registry membership/enablement,
+authentication-code comparison and the connection authentication prerequisite.
+It defaults to `false`; `JTT808_REQUIRE_AUTH=false` alone still enforces the
+registry. Bypass mode does not load or alter the registry and requires no
+device secret. Registration returns the public, non-secret compatibility token
+`DEVICE-CHECKS-DISABLED`, never a configured device credential. Authentication
+records explicitly mark the bypass (`matched: null`), and the authentication
+metric uses `result="bypassed"` rather than claiming verified authentication.
+Startup emits a warning and the `device_checks_disabled` gauge is one.
+
+This is an intentional exception to the normal admission rules above, not
+automatic enrollment or verified physical-device identity. On a public plain
+listener anyone can impersonate a terminal ID, inject supported telemetry,
+collide with real location identities and increase database usage. Use only
+with explicit operator approval. Existing accepted rows do not become trusted
+merely because checks are later restored.
+
+Checksums, header/body validation, supported-message limits, encryption and
+subpackage rejection, rate/size limits, one-terminal-per-connection consistency,
+TLS/mTLS, raw retention, location deduplication and commit-before-success remain
+enforced. Unsupported vendor `0x0B04` is not enabled by this flag. Binary APC
+still does not populate the separate JSON-import `/apc` page.
+
+Changing the flag requires a process restart. Set it to `false` (or remove the
+override) and restart to restore registry and authentication enforcement; keep
+the original registry/secrets intact for that reversal. The existing public
+firewall and all regulatory destinations must remain unchanged.
+
 ### Provisional source-scoped all-zero identities
 
 The `source-identity-v1` application overlay separates a legacy
