@@ -62,6 +62,7 @@ See [server protocol and operations](docs/server.md) for the exact boundaries.
 | `docs/aws-lightsail-deployment.md` | AWS account/IAM setup and one-command Lightsail deployment |
 | `docs/dashboard-deployment.md` | Existing-pilot overlay, SSH guard, backup, rollback and local state |
 | `docs/can-data.md` | CAN upload parsing, historical read-only inspection, API and evidence boundaries |
+| `docs/pm-ebus-obu-apc-reference.md` | Deduplicated tender requirements for OBU/APC, central communication and source-page appendix |
 | `deploy/aws/` | Simulator-first AWS CLI, cloud-init and host installation automation |
 | `deploy/aws/dashboard/` | Reusable guarded dashboard deployment and main-readback tools |
 | `tools/check_doc_links.js` | Offline inline Markdown link/heading checker |
