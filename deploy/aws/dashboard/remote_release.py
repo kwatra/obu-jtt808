@@ -769,7 +769,10 @@ def activate(work):
             except Exception:
                 if attempt == 29: raise
                 time.sleep(1)
-        verification = verify(work)
+        if "can_spec" in state and can_profile_module().identity_checks(state["can_spec"]):
+            verification = verify(work, activation_only=True)
+        else:
+            verification = verify(work)
         state["state"] = "activated"
         state["activated_utc"] = utc()
         state["verification"] = verification
@@ -790,7 +793,8 @@ def activate(work):
 
 def finalize(work):
     result = verify(work)
-    assert not result.get("observation_only"), "Full preservation/API verification is required to finalize"
+    assert not (result.get("observation_only") or result.get("activation_only")), (
+        "Full preservation/API verification is required to finalize")
     state = json.loads((work / "state.json").read_text())
     if "can_spec" in state:
         if can_profile_module().identity_checks(state["can_spec"]):
@@ -852,7 +856,7 @@ def recovery_status(work):
     emit("recovery_status", outcome=outcome, release=str(current), service=service("obu-jtt808"))
 
 
-def observe_continuity(work, state, readiness, services):
+def observe_continuity(work, state, readiness, services, *, activation_only=False):
     with connection() as con:
         summary = db_summary(con)
         active = active_counts(con, json.loads((work / "active-terminals.json").read_text()))
@@ -860,19 +864,22 @@ def observe_continuity(work, state, readiness, services):
     assert summary["schema_sha256"] == state["backup"]["database"]["schema_sha256"]
     assert all(summary["counts"][name] >= count
                for name, count in state["backup"]["database"]["counts"].items())
-    assert services["obu-jtt808"]["MainPID"] == state["verification"]["services"]["obu-jtt808"]["MainPID"], (
-        "Application restarted during the observation window")
-    result = {"observation_only": True, "release": state["new_release"], "asset_commit": state["commit"],
+    if not activation_only:
+        assert services["obu-jtt808"]["MainPID"] == state["verification"]["services"]["obu-jtt808"]["MainPID"], (
+            "Application restarted during the observation window")
+    result = {"release": state["new_release"], "asset_commit": state["commit"],
               "runtime_and_protected_files_checked": True, "full_preservation_check": False,
               "schema_unchanged": True, "readyz": readiness, "services": services,
               "listeners": listeners(), "database": summary,
               "currently_active_approved_ingest": active, "approved_fleet_ingest": approved,
               "can": can_profile_module().identity_module().summary(work, state, observation_only=True)}
-    save(work / ("observation-" + time.strftime("%H%M%S", time.gmtime()) + ".json"), result)
+    result["activation_only" if activation_only else "observation_only"] = True
+    prefix = "activation-baseline-" if activation_only else "observation-"
+    save(work / (prefix + time.strftime("%H%M%S", time.gmtime()) + ".json"), result)
     return result
 
 
-def verify(work, *, observation_only=False):
+def verify(work, *, observation_only=False, activation_only=False):
     started = time.monotonic()
     state = json.loads((work / "state.json").read_text())
     can_profile = "can_spec" in state
@@ -887,12 +894,16 @@ def verify(work, *, observation_only=False):
             "vidya_dbc_v1_overlay", "apc_snapshots_v1_overlay", "apc_snapshots_decoder_v1_overlay",
             "apc_acceptance_v1_overlay", "source_ip_independent_v1_overlay"}
     identity = can_profile and can_profile_module().identity_checks(state["can_spec"])
+    assert not (activation_only and observation_only), "Verification phases are mutually exclusive"
+    if activation_only:
+        assert identity and state["state"] == "staged", "Activation baseline requires a staged source-identity release"
     if observation_only:
         assert identity and state["state"] == "activated", "Observations require an activated source-identity release"
 
     def phase(name):
         if identity:
             emit("verification_phase", phase=name, observation_only=observation_only,
+                 activation_only=activation_only,
                  elapsed_seconds=round(time.monotonic() - started, 3))
 
     phase("runtime_integrity")
@@ -927,17 +938,20 @@ def verify(work, *, observation_only=False):
     assert json.loads((new / MANIFEST).read_text()) == state["manifest"]
     readiness = json.loads(http_bytes("/readyz", 9108))
     assert readiness == {"database": "open", "listeners": ["plain"], "status": "ready"}
-    if observation_only:
+    if observation_only or activation_only:
         phase("continuity_observation")
         services = {name: service(name) for name in ("obu-jtt808", "caddy")}
         assert services["caddy"]["MainPID"] == state["before"]["services"]["caddy"]["MainPID"]
-        result = observe_continuity(work, state, readiness, services)
+        result = observe_continuity(work, state, readiness, services, activation_only=activation_only)
         phase("complete")
         return result
     phase("dashboard_api")
     api = api_summary(require_playback=True)
     services = {name: service(name) for name in ("obu-jtt808", "caddy")}
     assert services["caddy"]["MainPID"] == state["before"]["services"]["caddy"]["MainPID"]
+    if identity and state["state"] == "activated":
+        assert services["obu-jtt808"]["MainPID"] == state["verification"]["services"]["obu-jtt808"]["MainPID"], (
+            "Application restarted during the observation window")
     phase("database_preservation")
     restored = work / "verify-history.sqlite3"
     try:

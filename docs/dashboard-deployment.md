@@ -723,6 +723,32 @@ verified historical `main` readback, and change exactly `service.py` relative
 to that baseline. All other backend bytes and served assets are inherited.
 This does not admit newer configuration, modules or Authority API wiring.
 
+## Single full audit for identity-based deployments
+
+For source-identity, Vidya and APC profiles (including service-only source-IP
+maintenance), activation now performs the runtime/protected-tree and served-hash
+checks, readiness/listener checks, schema/count checks, enrollment-revocation
+checks and a fresh ingest baseline without repeating the exhaustive audit.
+Its receipt explicitly says `activation_only: true` and
+`full_preservation_check: false`; it is not finalization evidence.
+
+The four existing observation intervals remain unchanged. Finalization runs
+the complete fresh dashboard/API, decrypted-backup row-preservation, retained
+source-isolation, DBC and applicable APC/source-IP socket audits exactly once
+in the normal activation-to-finalization path. It also checks that the
+application PID still matches the activation baseline. No API results are
+cached or carried forward as a fresh audit. An explicit full `verify` or
+finalized-release recovery inspection still runs the complete audit.
+
+This supersedes the repeated activation/finalization full audits described
+above for these profiles only. Other profiles, staging backups, query limits,
+rollback deadlines and SSH guards are unchanged. A failure detected by the
+deferred exhaustive audit can keep the candidate active longer than an
+activation-time audit would; the independent rollback remains armed until the
+full final audit passes and the finalization marker is durably installed.
+Publication and local tests of this optimization do not establish an AWS run
+or a measured production speedup.
+
 ## Consistent online backup under concurrent ingestion
 
 The SQLite copy pins an explicit read-only WAL snapshot before incremental
