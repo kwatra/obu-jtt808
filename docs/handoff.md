@@ -11,6 +11,11 @@ document sequence before changing or deploying anything.
 
 ### Active CAN release
 
+**Source-IP policy deployment status:** the source-only change is published in
+[`c9598989cee2898c1a58d84f0bc13b557089272e`](https://github.com/kwatra/obu-jtt808/commit/c9598989cee2898c1a58d84f0bc13b557089272e),
+but the first activation rolled back. The APC runtime pin below remains active.
+See the [attempt record](#source-ip-policy-attempt-and-confirmed-rollback-9-december-2026).
+
 **Authenticated binary APC acceptance and the DBC filename notice are deployed
 and finalized.** The eight-file `apc-acceptance-v1` overlay finalized on
 **9 December 2026 at 05:51:57 UTC / 11:21:57 IST**. An independent guarded
@@ -392,6 +397,52 @@ and tolerances remain. The new browser oracle initially omitted Leaflet's
 matched; it now uses the existing oracle lifecycle without relaxing tolerances.
 
 ## Historical checkpoint archive
+
+### Source-IP policy attempt and confirmed rollback, 9 December 2026
+
+The operator authorized disabling source-CIDR ingest admission, publication to
+`main`, production deployment, a service-only maintenance profile and quiet-fleet
+operation. Enabled enrollment, connection authentication and all-zero
+source-scoped identities remain enforced. The only runtime payload is
+`jtt808_server/service.py`, SHA-256
+`56c7a059a32577c96aab6a19c1b12e30cdec235849ab30311ff0cfd8ccb5bc02`.
+The implementation and directly related tests/documentation are in
+`c9598989cee2898c1a58d84f0bc13b557089272e`.
+
+Local `python -m unittest discover -s tests -v` ran 487 tests in 133.318 seconds:
+486 passed and one expected optional-capture skip. A prior browser run had a
+Windows cleanup `EPERM`; the focused rerun and complete final run passed.
+Documentation links, whitespace, PowerShell provisioner parsing and Bash
+installer syntax also passed.
+
+After two safe pre-staging refusals when concurrent documentation publication
+advanced `main`, all 15 changed paths since the deployed predecessor were
+read back byte-for-byte from `main` at
+`4099a4b1813e242c9684ec626f3fcf2c8e60c10f`. Runtime and tests were unchanged
+from the tested implementation. Staging created and verified encrypted database
+and protected-configuration backups at
+`/var/backups/obu-jtt808/live-dashboard-4099a4b1813e-20261209T074055Z`.
+Backup SQLite integrity was `ok`, decryption matched, and 16 protected files
+were inspected. The candidate manifest SHA-256 was
+`e949648dcdb5ca9e2898425d92dda6828c095db54976bcb07305d8030f870825`.
+
+Activation completed its first installed-runtime, API, database-row/schema,
+protected-file and profile audit at `07:48:59Z`. A subsequent local browser
+process returned nonzero; its original stderr was suppressed by the controller,
+so the exact browser failure is unverified. The controller rolled back before
+finalization. At `07:50:04Z`, recovery confirmed the original
+`live-828a42bd27f62c0e7e5d27035078f969aa7ab081-20261209T054048Z`
+release active, PID `700869`, started `07:50:02Z`, zero automatic restarts.
+All ten profile browser checks then passed locally against the retained served
+assets in 22.975 seconds; this does not establish a fix for the earlier failure.
+
+The exact baseline firewall was restored, temporary SSH closed, HTTPS returned
+401 with verified TLS, and the watchdog retired and exited 0. No fresh accepted
+approved-device traffic was present; physical continuity was not established.
+A fresh-backup staging attempt then stopped at the existing immutable upload
+directory, before backup or application changes, and restored its firewall and
+retired its watchdog. Preserve both attempts' evidence; use a new documented
+source pin and fresh backups for a subsequent rollout, without relaxing gates.
 
 ### APC command-cap removal and deployment retry, 9 December 2026
 
