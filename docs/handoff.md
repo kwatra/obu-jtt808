@@ -13,7 +13,10 @@ document sequence before changing or deploying anything.
 
 **Source-IP policy deployment status:** the source-only change is published in
 [`c9598989cee2898c1a58d84f0bc13b557089272e`](https://github.com/kwatra/obu-jtt808/commit/c9598989cee2898c1a58d84f0bc13b557089272e),
-but the first activation rolled back. The APC runtime pin below remains active.
+but both activation attempts rolled back. The APC runtime pin below remains active.
+The second attempt passed served browsers and four observations, then exceeded
+the remaining final-audit budget. Further deployment is blocked pending a
+reviewed timing/performance correction; safety deadlines were not relaxed.
 See the [attempt record](#source-ip-policy-attempt-and-confirmed-rollback-9-december-2026).
 
 **Authenticated binary APC acceptance and the DBC filename notice are deployed
@@ -32,7 +35,7 @@ is historical, not the current runtime pin.
 | Manifest SHA-256 | `4a64d6cab403c7149a975cf60decde2c22470106613d3259af2f1cd7a2212f65` |
 | Previous release / rollback target | `/opt/obu-jtt808/releases/live-df3b8d281f161f56da217cb37fc68705fea45685-20260930T123726Z` |
 | Backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-828a42bd27f6-20261209T054048Z` |
-| Application restart for deployment | `2026-12-09T05:45:14Z`; PID `685826`, active, zero automatic restarts at finalization |
+| Latest application restart / recovery | `2026-12-09T08:16:04Z`; PID `702977`, active and ready, zero automatic restarts at source-policy rollback readback |
 | CAN / APC pages | <https://13.234.212.151/can> / <https://13.234.212.151/apc>, existing authenticated Caddy |
 | Full inventory checked at finalization | 41 cards; six enabled identities, no approved terminals active |
 | Last accepted arrival at acceptance preflight/backup | `2026-12-08T22:34:43.733+00:00`; no fresh physical-ingest continuity established |
@@ -400,6 +403,39 @@ matched; it now uses the existing oracle lifecycle without relaxing tolerances.
 
 ### Source-IP policy attempt and confirmed rollback, 9 December 2026
 
+The second candidate,
+`0ea8dbf1da4605d176fc98cf4878642282bf48a5`, was prepared after publishing
+the first rollback record. No executable code changed between attempts.
+Fresh encrypted backups were verified at
+`/var/backups/obu-jtt808/live-dashboard-0ea8dbf1da46-20261209T080351Z`;
+the candidate manifest was
+`f2067992c0a4da14e26dab224698ce65d7afda8692e7dee08622b7ea9cc8fc6d`.
+The original release/source/manifest and 16 protected files were rechecked
+before staging. Backup integrity was `ok`, with byte-matching decryption.
+
+The second activation restarted the candidate at `08:08:34Z` and completed
+its first full audit in 119.109 seconds. Served Locations and all profile
+browser checks passed; four 30-second observations completed at `08:13:22Z`.
+During those observations the approved-fleet accepted count rose from 50,608
+to 50,817 and location rows from 34,355 to 34,546. These are aggregate server
+observations, not a per-device or physical-APC continuity certification; the
+captured active-target set was empty.
+
+Finalization exhausted its remaining 113.219-second command budget. Its last
+reported phase was `profile_api` at 76.753 seconds; completion was not observed.
+The unchanged controller deadline is the remaining 480-second rollback window
+minus 60 seconds. No checks, observations or deadlines were relaxed. Recovery
+at `08:16:06Z` confirmed the original APC release active and ready, PID
+`702977`, started `08:16:04Z`, zero automatic restarts. The exact firewall
+was restored, temporary SSH closed, HTTPS returned authenticated 401 with
+verified TLS, and the watchdog retired and exited 0.
+**The source-IP policy change is not deployed.** Investigate audit/served-check
+latency before another authorized retry; do not extend deadlines or blindly
+reuse the old backup. The application behavior remains that of the original
+APC release until a future rollout finalizes.
+
+#### First attempt
+
 The operator authorized disabling source-CIDR ingest admission, publication to
 `main`, production deployment, a service-only maintenance profile and quiet-fleet
 operation. Enabled enrollment, connection authentication and all-zero
@@ -437,8 +473,11 @@ All ten profile browser checks then passed locally against the retained served
 assets in 22.975 seconds; this does not establish a fix for the earlier failure.
 
 The exact baseline firewall was restored, temporary SSH closed, HTTPS returned
-401 with verified TLS, and the watchdog retired and exited 0. No fresh accepted
-approved-device traffic was present; physical continuity was not established.
+401 with verified TLS, and the watchdog retired and exited 0. No approved
+terminal was active at preflight; targeted physical continuity was not established.
+The next preflight observed accepted arrivals through `07:49:51.059Z`, during
+the first candidate window, so the quiet preflight was not an absence of all
+subsequent traffic.
 A fresh-backup staging attempt then stopped at the existing immutable upload
 directory, before backup or application changes, and restored its firewall and
 retired its watchdog. Preserve both attempts' evidence; use a new documented
