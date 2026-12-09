@@ -1,0 +1,12 @@
+{
+  "clients": {
+    "authority-prod": {
+      "description": "Authority pull client. Replace every placeholder before use.",
+      "token_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "datasets": ["vehicles", "device_status", "locations", "can", "apc", "route_events"],
+      "terminals": "*",
+      "source_cidrs": ["192.0.2.10/32"],
+      "enabled": false
+    }
+  }
+}

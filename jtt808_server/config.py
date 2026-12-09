@@ -61,6 +61,20 @@ class DashboardConfig:
 
 
 @dataclass(frozen=True)
+class AuthorityAPIConfig:
+    enabled: bool = False
+    host: str = "127.0.0.1"
+    port: int = 9112
+    clients_path: str = "config/authority-clients.json"
+    vehicles_path: str | None = None
+    retention_days: int = 90
+    rate_limit_per_minute: int = 60
+    max_page_size: int = 1000
+    online_after_seconds: int = 300
+    trust_proxy: bool = True
+
+
+@dataclass(frozen=True)
 class DeviceRecord:
     terminal_id: str
     authentication_code: bytes
@@ -158,6 +172,7 @@ class ServerConfig:
         default_factory=lambda: ListenerConfig(True, "127.0.0.1", 9108)
     )
     dashboard: DashboardConfig = field(default_factory=DashboardConfig)
+    authority_api: AuthorityAPIConfig = field(default_factory=AuthorityAPIConfig)
     database_path: str = "data/jtt808.sqlite3"
     device_registry_path: str = "config/devices.json"
     allow_inline_secrets: bool = False
@@ -214,11 +229,24 @@ class ServerConfig:
                 value("JTT808_DASHBOARD_TILE_ATTRIBUTION_URL", "")
             ),
         )
+        authority_api = AuthorityAPIConfig(
+            enabled=_bool(value("JTT808_AUTHORITY_API_ENABLED", "false")),
+            host=str(value("JTT808_AUTHORITY_API_HOST", "127.0.0.1")),
+            port=int(value("JTT808_AUTHORITY_API_PORT", 9112)),
+            clients_path=str(value("JTT808_AUTHORITY_API_CLIENTS", "config/authority-clients.json")),
+            vehicles_path=env.get("JTT808_AUTHORITY_API_VEHICLES") or None,
+            retention_days=int(value("JTT808_AUTHORITY_API_RETENTION_DAYS", 90)),
+            rate_limit_per_minute=int(value("JTT808_AUTHORITY_API_RATE_PER_MINUTE", 60)),
+            max_page_size=int(value("JTT808_AUTHORITY_API_MAX_PAGE", 1000)),
+            online_after_seconds=int(value("JTT808_AUTHORITY_API_ONLINE_AFTER", 300)),
+            trust_proxy=_bool(value("JTT808_AUTHORITY_API_TRUST_PROXY", "true")),
+        )
         config = cls(
             plain=plain,
             tls=tls,
             metrics=metrics,
             dashboard=dashboard,
+            authority_api=authority_api,
             database_path=str(value("JTT808_DATABASE_PATH", "data/jtt808.sqlite3")),
             device_registry_path=str(value("JTT808_DEVICE_REGISTRY", "config/devices.json")),
             allow_inline_secrets=_bool(value("JTT808_ALLOW_INLINE_SECRETS", "false")),
@@ -251,6 +279,28 @@ class ServerConfig:
             )
         if not self.plain.enabled and not self.tls.enabled:
             raise ValueError("at least one JT/T 808 listener must be enabled")
+        authority = self.authority_api
+        if authority.enabled:
+            try:
+                authority_address = ipaddress.ip_address(authority.host)
+            except ValueError as exc:
+                raise ValueError("Authority API host must be an explicit loopback IP address") from exc
+            if not authority_address.is_loopback:
+                raise ValueError("Authority API host must remain loopback-only behind the HTTPS proxy")
+            if not 0 <= authority.port <= 65535:
+                raise ValueError("Authority API port is invalid")
+            if self.dashboard.enabled and authority.port == self.dashboard.port != 0:
+                raise ValueError("Authority API and dashboard ports must differ")
+            if not authority.clients_path:
+                raise ValueError("Authority API requires JTT808_AUTHORITY_API_CLIENTS")
+            if not 1 <= authority.retention_days <= 3650:
+                raise ValueError("Authority API retention days must be between 1 and 3650")
+            if not 1 <= authority.rate_limit_per_minute <= 6000:
+                raise ValueError("Authority API rate limit must be between 1 and 6000 per minute")
+            if not 1 <= authority.max_page_size <= 1000:
+                raise ValueError("Authority API max page size must be between 1 and 1000")
+            if authority.online_after_seconds <= 0:
+                raise ValueError("Authority API online threshold must be positive")
         for listener_name, listener in (("plain", self.plain), ("metrics", self.metrics)):
             if listener.enabled and not 0 <= listener.port <= 65535:
                 raise ValueError(f"{listener_name} port is invalid")

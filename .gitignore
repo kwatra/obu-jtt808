@@ -12,6 +12,8 @@ venv/
 .env
 config/devices.json
 config/simulator.json
+config/authority-clients.json
+config/vehicles.json
 certs/
 
 # Runtime state and operator-supplied captures.

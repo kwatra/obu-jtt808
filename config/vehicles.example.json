@@ -1,0 +1,8 @@
+{
+  "vehicles": {
+    "000000000001": {
+      "registration_number": "XX00XX0000",
+      "can_decoder": "j1939"
+    }
+  }
+}

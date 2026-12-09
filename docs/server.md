@@ -228,6 +228,7 @@ Important environment settings:
 | `JTT808_DASHBOARD_GPS_UTC_OFFSETS` | `{}` | Opt-in JSON map of terminal IDs to body-clock UTC offset minutes, used only by the dashboard; see timestamp interpretation below |
 | `JTT808_DASHBOARD_TILE_URL` | empty | Optional HTTPS `{z}/{x}/{y}` tile template; empty keeps external requests disabled |
 | `JTT808_DASHBOARD_TILE_ATTRIBUTION`, `JTT808_DASHBOARD_TILE_ATTRIBUTION_URL` | empty | Required plain-text credit and HTTPS link when tiles are enabled |
+| `JTT808_AUTHORITY_API_ENABLED` and other `JTT808_AUTHORITY_API_*` | `false` | Optional loopback-only Authority pull API (port `9112`). It also applies `JTT808_DASHBOARD_GPS_UTC_OFFSETS` to its `gps_time`. See [Authority pull API](authority-api.md#configuration). |
 
 ## Operator dashboard
 

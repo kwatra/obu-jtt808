@@ -11,6 +11,7 @@ import ssl
 import time
 from typing import Any
 
+from .authority_api import AuthorityAPIServer
 from .config import DeviceRegistry, ServerConfig, TLSConfig
 from .dashboard import DashboardServer
 from .observability import HealthServer, Metrics
@@ -106,6 +107,7 @@ class JT808Service:
         self.metrics = metrics or Metrics()
         self.health_server: HealthServer | None = None
         self.dashboard_server: DashboardServer | None = None
+        self.authority_api_server: AuthorityAPIServer | None = None
         self.tls_manager: TLSContextManager | None = None
         self.servers: dict[str, asyncio.AbstractServer] = {}
         self.bound_ports: dict[str, int] = {}
@@ -165,6 +167,16 @@ class JT808Service:
             self.dashboard_server.start()
             self.bound_ports["dashboard"] = self.dashboard_server.port
 
+        if self.config.authority_api.enabled:
+            self.authority_api_server = AuthorityAPIServer(
+                self.config.authority_api,
+                self.config.dashboard,
+                self.config.database_path,
+                self.metrics,
+            )
+            self.authority_api_server.start()
+            self.bound_ports["authority_api"] = self.authority_api_server.port
+
         self._ready = True
         self.metrics.set_gauge("ready", 1)
         self.metrics.set_gauge("configured_devices", len(self.registry))
@@ -204,6 +216,9 @@ class JT808Service:
                 await asyncio.gather(*pending, return_exceptions=True)
             self.metrics.increment("graceful_connections_completed_total", len(done))
 
+        if self.authority_api_server is not None:
+            self.authority_api_server.stop()
+            self.authority_api_server = None
         if self.dashboard_server is not None:
             self.dashboard_server.stop()
             self.dashboard_server = None
@@ -220,6 +235,8 @@ class JT808Service:
         )
         if self.tls_manager is not None:
             self.tls_manager.reload()
+        if self.authority_api_server is not None:
+            self.authority_api_server.reload()
         self.registry = registry
         self.metrics.set_gauge("configured_devices", len(registry))
         self.metrics.increment("reloads_total")
