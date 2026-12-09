@@ -186,6 +186,18 @@ class DeviceChecksReleaseTests(unittest.TestCase):
                     controller.main()
                 deploy.assert_not_called()
 
+    def test_remote_failure_reports_location_without_exception_payload(self):
+        with patch.object(profile, "main", side_effect=RuntimeError("private exception payload")), \
+                patch.object(profile.remote, "emit") as emit:
+            with self.assertRaises(SystemExit) as failure:
+                profile.entrypoint()
+        self.assertEqual(failure.exception.code, 1)
+        name, = emit.call_args.args
+        self.assertEqual(name, "device_checks_failure")
+        self.assertEqual(emit.call_args.kwargs["error_type"], "RuntimeError")
+        self.assertTrue(emit.call_args.kwargs["frames"])
+        self.assertNotIn("private exception payload", json.dumps(emit.call_args.kwargs))
+
 
 if __name__ == "__main__":
     unittest.main()

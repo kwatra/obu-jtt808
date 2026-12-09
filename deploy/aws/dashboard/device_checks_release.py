@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import tarfile
 import time
+import traceback
 
 try:
     from . import remote_release as remote
@@ -433,5 +434,16 @@ def main():
                     release=state["previous_release"], override_absent=not DROPIN.exists())
 
 
+def entrypoint():
+    try:
+        main()
+    except Exception as error:
+        remote.emit("device_checks_failure", error_type=type(error).__name__,
+                    http_status=error.code if isinstance(getattr(error, "code", None), int) else None,
+                    frames=[{"file": Path(frame.filename).name, "line": frame.lineno, "function": frame.name}
+                            for frame in traceback.extract_tb(error.__traceback__)])
+        raise SystemExit(1)
+
+
 if __name__ == "__main__":
-    main()
+    entrypoint()
