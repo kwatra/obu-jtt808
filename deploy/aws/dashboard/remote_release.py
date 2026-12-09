@@ -310,11 +310,12 @@ def can_profile_module():
 
 
 def admitted_spec(spec, *, can_profile=False, source_identity=False, vidya=False, apc=False,
-                  binary_decoder=False):
+                  binary_decoder=False, accept_binary=False):
     assert not source_identity or can_profile, "Identity admission needs the explicit profile pipeline"
     assert not vidya or (can_profile and not source_identity), "Vidya needs its separate explicit admission"
     assert not apc or (can_profile and not source_identity and not vidya), "APC needs its separate explicit admission"
     assert not binary_decoder or apc, "Binary APC decoder requires explicit APC admission"
+    assert not accept_binary or (apc and binary_decoder), "APC acceptance requires its explicit decoder admission"
     fields = {"commit", "archive_sha256", "archive_bytes", "files", "baseline_commit",
               "runtime_changed_files", "baseline_backend_sha256_lf", "served_files",
               "expected_previous_release", "expected_previous_source", "expected_previous_manifest"}
@@ -339,8 +340,11 @@ def admitted_spec(spec, *, can_profile=False, source_identity=False, vidya=False
             "Vidya requires its separate explicit admission")
         assert (spec["release_profile"] in can_profile_module().APC_PROFILES) == apc, (
             "APC requires its separate explicit admission")
-        assert (spec["release_profile"] == can_profile_module().APC_DECODER_PROFILE) == binary_decoder, (
+        assert (spec["release_profile"] in {can_profile_module().APC_DECODER_PROFILE,
+                                          can_profile_module().APC_ACCEPT_PROFILE}) == binary_decoder, (
             "Binary APC decoder requires its separate explicit admission")
+        assert (spec["release_profile"] == can_profile_module().APC_ACCEPT_PROFILE) == accept_binary, (
+            "Binary APC acceptance requires its separate explicit admission")
         can_profile_module().validate_spec(spec)
     assert set(spec["files"]) == set(changed)
     assert type(spec["archive_bytes"]) is int and 0 < spec["archive_bytes"] <= 10 * 1024 * 1024
@@ -373,7 +377,8 @@ def previous_matches(previous, manifest_sha, manifest_source, spec):
 
 
 def preflight(work, allow_quiet_fleet=False, inspection_only=False, spec=None, *, can_profile=False,
-              historical_data=False, source_identity=False, vidya=False, apc=False, binary_decoder=False):
+              historical_data=False, source_identity=False, vidya=False, apc=False, binary_decoder=False,
+              accept_binary=False):
     assert os.geteuid() == 0
     assert CURRENT.is_symlink(), "Current release is not a symlink"
     previous = CURRENT.resolve()
@@ -388,7 +393,7 @@ def preflight(work, allow_quiet_fleet=False, inspection_only=False, spec=None, *
     if not inspection_only:
         previous_matches(previous, manifest_sha, manifest_source, admitted_spec(
             spec, can_profile=can_profile, source_identity=source_identity, vidya=vidya, apc=apc,
-            binary_decoder=binary_decoder))
+            binary_decoder=binary_decoder, accept_binary=accept_binary))
     revision = deployed_marker()
     emit("release_identity", previous_release=str(previous), deployed_marker=revision)
     registry = json.loads(Path("/etc/obu-jtt808/devices.json").read_bytes())
@@ -406,8 +411,10 @@ def preflight(work, allow_quiet_fleet=False, inspection_only=False, spec=None, *
         recent_raw = con.execute(
             "SELECT COUNT(*) FROM raw_frames WHERE julianday(received_at)>=julianday('now','-180 seconds')"
         ).fetchone()[0]
-        assert active_ids or historical_data or source_identity or vidya or apc or (allow_quiet_fleet and recent_raw == 0), (
+        assert inspection_only or active_ids or historical_data or source_identity or vidya or apc or (allow_quiet_fleet and recent_raw == 0), (
             "No currently active approved registry identity")
+        assert not accept_binary or active_ids or allow_quiet_fleet, (
+            "APC acceptance with no active approved devices needs explicit quiet-fleet approval")
         current_activity = active_counts(con, active_ids)
         approved_ids = sorted(key for key, value in records.items() if registry_enabled(value.get("enabled")))
         assert approved_ids
@@ -554,15 +561,16 @@ def backup(work, before):
 
 
 def stage(commit, archive_path, spec_path, allow_quiet_fleet=False, *, can_profile=False, historical_data=False,
-          source_identity=False, vidya=False, apc=False, binary_decoder=False):
+          source_identity=False, vidya=False, apc=False, binary_decoder=False, accept_binary=False):
     assert re.fullmatch(r"[0-9a-f]{40}", commit)
     spec = admitted_spec(json.loads(Path(spec_path).read_text()), can_profile=can_profile,
-                         source_identity=source_identity, vidya=vidya, apc=apc, binary_decoder=binary_decoder)
+                         source_identity=source_identity, vidya=vidya, apc=apc, binary_decoder=binary_decoder,
+                         accept_binary=accept_binary)
     assert not (source_identity or vidya or apc) or not historical_data, "Identity retention is not the numeric quiet-fleet exception"
     if historical_data:
         assert can_profile and can_profile_module().numeric_profile(spec), (
             "Historical verification is restricted to the read-only numerical profile")
-    assert not (can_profile and allow_quiet_fleet), "CAN deployment needs active physical traffic"
+    assert not (can_profile and allow_quiet_fleet) or accept_binary, "CAN deployment needs active physical traffic"
     assert spec["commit"] == commit
     assert Path(archive_path).stat().st_size == spec["archive_bytes"]
     assert digest(archive_path) == spec["archive_sha256"]
@@ -571,7 +579,7 @@ def stage(commit, archive_path, spec_path, allow_quiet_fleet=False, *, can_profi
     os.chdir(work)
     before = preflight(work, allow_quiet_fleet, spec=spec, can_profile=can_profile,
                        historical_data=historical_data, source_identity=source_identity, vidya=vidya, apc=apc,
-                       binary_decoder=binary_decoder)
+                       binary_decoder=binary_decoder, accept_binary=accept_binary)
     if can_profile:
         can_profile_module().before_stage(work, before, spec, historical_data=historical_data)
     previous = Path(before["previous_release"])
@@ -772,6 +780,9 @@ def finalize(work):
             assert "vidya" in result["can"], "Finalization requires the full DBC audit"
         if state["can_spec"]["release_profile"] in can_profile_module().APC_PROFILES:
             assert "apc" in result["can"], "Finalization requires the read-only APC audit"
+        if state["can_spec"]["release_profile"] == can_profile_module().APC_ACCEPT_PROFILE:
+            assert result["can"].get("apc_acceptance", {}).get("isolated_socket_acceptance_verified") is True, (
+                "Finalization requires deployed APC socket acceptance evidence")
         can_profile_module().require_ingest(result)
     assert state["state"] == "activated"
     marker = work / "finalized"
@@ -851,7 +862,8 @@ def verify(work, *, observation_only=False):
     else:
         assert state["manifest"].get("release_type") not in {
             "can_ingest_v1_overlay", "can_signals_v1_overlay", "can_plots_v1_overlay", "source_identity_v1_overlay",
-            "vidya_dbc_v1_overlay", "apc_snapshots_v1_overlay", "apc_snapshots_decoder_v1_overlay"}
+            "vidya_dbc_v1_overlay", "apc_snapshots_v1_overlay", "apc_snapshots_decoder_v1_overlay",
+            "apc_acceptance_v1_overlay"}
     identity = can_profile and can_profile_module().identity_checks(state["can_spec"])
     if observation_only:
         assert identity and state["state"] == "activated", "Observations require an activated source-identity release"
@@ -976,6 +988,8 @@ def main():
     parser.add_argument("--apc-profile", action="store_true", help="Exact read-only APC module/API/assets overlay over Vidya")
     parser.add_argument("--binary-decoder", action="store_true",
                         help="Explicit seven-file APC variant including protocol.py; never accepts binary APC")
+    parser.add_argument("--accept-binary", action="store_true",
+                        help="Explicit eight-file APC acceptance variant including service.py")
     parser.add_argument("--historical-data", action="store_true",
                         help="Authorized debug numeric dashboard: verify retained data without live-traffic dependency")
     parser.add_argument("--authorize-change", action="store_true")
@@ -987,6 +1001,8 @@ def main():
             raise RuntimeError("Optimized Python is forbidden")
         assert sum((args.can_profile, args.source_identity_profile, args.vidya_profile, args.apc_profile)) <= 1, "Select one explicit profile"
         assert not args.binary_decoder or args.apc_profile, "Binary decoder requires --apc-profile"
+        assert not args.accept_binary or (args.apc_profile and args.binary_decoder), (
+            "Acceptance requires --apc-profile --binary-decoder")
         assert not args.observation_only or args.action == "verify", "Observation mode is only valid for verify"
         assert os.name == "posix" and os.geteuid() == 0, "Remote helper is Linux root-only"
         if args.action in {"stage", "activate", "finalize"}:
@@ -1003,7 +1019,8 @@ def main():
                                           can_profile=args.can_profile or args.source_identity_profile or args.vidya_profile or args.apc_profile,
                                           historical_data=args.historical_data,
                                           source_identity=args.source_identity_profile, vidya=args.vidya_profile,
-                                          apc=args.apc_profile, binary_decoder=args.binary_decoder)
+                                          apc=args.apc_profile, binary_decoder=args.binary_decoder,
+                                          accept_binary=args.accept_binary)
         elif args.action == "activate": activate(Path(args.work))
         elif args.action == "staged-status": staged_status(Path(args.work))
         elif args.action == "finalize": finalize(Path(args.work))

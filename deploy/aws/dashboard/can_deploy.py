@@ -104,10 +104,12 @@ def profile_browser(assets, spec):
 
 
 def prepare(commit, base, feature_base, *, published=True, previous_spec=None, ancestor_spec=None,
-            ancestry_specs=(), source_identity=False, vidya=False, apc=False, binary_decoder=False):
+            ancestry_specs=(), source_identity=False, vidya=False, apc=False, binary_decoder=False,
+            accept_binary=False):
     assert not (vidya or apc) or source_identity
     assert not (vidya and apc)
     assert not binary_decoder or apc
+    assert not accept_binary or binary_decoder
     assert previous_spec is not None or (ancestor_spec is None and not ancestry_specs)
     if source_identity:
         assert previous_spec is not None
@@ -116,6 +118,8 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
     extra = {"previous_spec": previous_spec} if previous_spec else {}
     if binary_decoder:
         extra["binary_decoder"] = True
+    if accept_binary:
+        extra["accept_binary"] = True
     if ancestor_spec:
         extra["ancestor_spec"] = ancestor_spec
     if ancestry_specs:
@@ -177,10 +181,11 @@ def prepare(commit, base, feature_base, *, published=True, previous_spec=None, a
 
 
 def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancestor_spec=None, ancestry_specs=(),
-                      source_identity=False, vidya=False, apc=False, binary_decoder=False):
+                      source_identity=False, vidya=False, apc=False, binary_decoder=False, accept_binary=False):
     assert not (vidya or apc) or source_identity
     assert not (vidya and apc)
     assert not binary_decoder or apc
+    assert not accept_binary or binary_decoder
     assert previous_spec is not None or (ancestor_spec is None and not ancestry_specs)
     root = artifact_root(commit, source_identity=source_identity, **({"vidya": True} if vidya else {}),
                          **({"apc": True} if apc else {}))
@@ -188,6 +193,8 @@ def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancesto
     extra = {"previous_spec": previous_spec} if previous_spec else {}
     if binary_decoder:
         extra["binary_decoder"] = True
+    if accept_binary:
+        extra["accept_binary"] = True
     if ancestor_spec:
         extra["ancestor_spec"] = ancestor_spec
     if ancestry_specs:
@@ -286,9 +293,11 @@ def remote_action(operation, shell, *, timeout, read_only=False, source_identity
 
 def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, historical_data=False,
             ancestor_spec=None, ancestry_specs=(), source_identity=False, vidya=False, apc=False,
-            stage_only=False, staged_work=None, binary_decoder=False):
+            stage_only=False, staged_work=None, binary_decoder=False, accept_binary=False,
+            allow_quiet_fleet=False):
     assert not (stage_only and staged_work), "Choose staging or staged activation, not both"
     assert not (stage_only or staged_work) or (source_identity and not historical_data)
+    assert not allow_quiet_fleet or (apc and binary_decoder and accept_binary)
     if staged_work:
         assert re.fullmatch(r"/var/backups/obu-jtt808/live-dashboard-" + re.escape(commit[:12])
                             + r"-\d{8}T\d{6}Z", staged_work), "Staged work must name this frozen source"
@@ -296,7 +305,8 @@ def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, his
                                    ancestor_spec=ancestor_spec, ancestry_specs=ancestry_specs,
                                    source_identity=source_identity, **({"vidya": True} if vidya else {}),
                                    **({"apc": True} if apc else {}),
-                                   **({"binary_decoder": True} if binary_decoder else {}))
+                                   **({"binary_decoder": True} if binary_decoder else {}),
+                                   **({"accept_binary": True} if accept_binary else {}))
     assert not historical_data or profile.numeric_profile(spec)
     deploy.trust_files()
     assert guard.NETWORK and guard.MUTATIONS
@@ -330,7 +340,9 @@ def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, his
                 f"sudo python3 {script} stage --commit {commit} --archive {controller}/payload.tar.gz "
                 f"--spec {controller}/spec.json "
                 + ("--apc-profile" if apc else "--vidya-profile" if vidya else "--source-identity-profile" if source_identity else "--can-profile")
-                + (" --binary-decoder" if binary_decoder else "") + " --authorize-change"
+                + (" --binary-decoder" if binary_decoder else "")
+                + (" --accept-binary" if accept_binary else "") + " --authorize-change"
+                + (" --allow-quiet-fleet" if allow_quiet_fleet else "")
                 + (" --historical-data" if historical_data else ""), timeout=300, source_identity=source_identity)
             work = next(row["work"] for row in staged if row["kind"] == "staged_not_activated")
             previous = next(row for row in staged if row["kind"] == "preflight")

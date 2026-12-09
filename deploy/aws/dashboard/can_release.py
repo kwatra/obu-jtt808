@@ -35,7 +35,9 @@ APC_ADDITIONS = APC_ASSETS | {"jtt808_server/apc.py"}
 APC_FILES = sorted(APC_ADDITIONS | {"jtt808_server/dashboard.py", PREFIX + "can.html"})
 APC_DECODER_PROFILE = "apc-snapshots-decoder-v1"
 APC_DECODER_FILES = sorted({*APC_FILES, "jtt808_server/protocol.py"})
-APC_PROFILES = {APC_PROFILE, APC_DECODER_PROFILE}
+APC_ACCEPT_PROFILE = "apc-acceptance-v1"
+APC_ACCEPT_FILES = sorted({*APC_DECODER_FILES, "jtt808_server/service.py"})
+APC_PROFILES = {APC_PROFILE, APC_DECODER_PROFILE, APC_ACCEPT_PROFILE}
 MAX_SPEC_CHAIN = 16
 
 
@@ -49,14 +51,15 @@ def admitted_files(spec):
         return VIDYA_NOTICE_FILES
     return {PROFILE: FILES, SIGNALS_PROFILE: SIGNAL_FILES, PLOTS_PROFILE: PLOT_FILES,
             IDENTITY_PROFILE: IDENTITY_FILES, VIDYA_PROFILE: VIDYA_FILES,
-            APC_PROFILE: APC_FILES, APC_DECODER_PROFILE: APC_DECODER_FILES}[spec["release_profile"]]
+            APC_PROFILE: APC_FILES, APC_DECODER_PROFILE: APC_DECODER_FILES,
+            APC_ACCEPT_PROFILE: APC_ACCEPT_FILES}[spec["release_profile"]]
 
 
 def additions(spec):
     admitted_files(spec)
     return {PROFILE: NEW_FILES, SIGNALS_PROFILE: SIGNAL_ADDITIONS, PLOTS_PROFILE: set(),
             IDENTITY_PROFILE: set(), VIDYA_PROFILE: set(), APC_PROFILE: APC_ADDITIONS,
-            APC_DECODER_PROFILE: APC_ADDITIONS}[spec["release_profile"]]
+            APC_DECODER_PROFILE: APC_ADDITIONS, APC_ACCEPT_PROFILE: APC_ADDITIONS}[spec["release_profile"]]
 
 
 def release_type(spec):
@@ -65,7 +68,8 @@ def release_type(spec):
             PLOTS_PROFILE: "can_plots_v1_overlay",
             IDENTITY_PROFILE: "source_identity_v1_overlay", VIDYA_PROFILE: "vidya_dbc_v1_overlay",
             APC_PROFILE: "apc_snapshots_v1_overlay",
-            APC_DECODER_PROFILE: "apc_snapshots_decoder_v1_overlay"}[spec["release_profile"]]
+            APC_DECODER_PROFILE: "apc_snapshots_decoder_v1_overlay",
+            APC_ACCEPT_PROFILE: "apc_acceptance_v1_overlay"}[spec["release_profile"]]
 
 
 def identity_checks(spec):
@@ -77,8 +81,10 @@ def admission_flags(spec):
              "vidya": spec["release_profile"] == VIDYA_PROFILE}
     if spec["release_profile"] in APC_PROFILES:
         flags["apc"] = True
-    if spec["release_profile"] == APC_DECODER_PROFILE:
+    if spec["release_profile"] in {APC_DECODER_PROFILE, APC_ACCEPT_PROFILE}:
         flags["binary_decoder"] = True
+    if spec["release_profile"] == APC_ACCEPT_PROFILE:
+        flags["accept_binary"] = True
     return flags
 
 
@@ -226,6 +232,8 @@ def summary(work, state):
             result["vidya"] = vidya_summary()
         if state["can_spec"]["release_profile"] in APC_PROFILES:
             result["apc"] = apc_summary()
+        if state["can_spec"]["release_profile"] == APC_ACCEPT_PROFILE:
+            result["apc_acceptance"] = apc_acceptance_summary()
         return result
     remote = runtime()
     targets = json.loads((work / "can-terminals.json").read_text())
@@ -449,6 +457,107 @@ def apc_summary():
             "live_payload_exported": False, "live_import_performed": False}
 
 
+APC_ACCEPTANCE_CHECK = r"""
+import asyncio, json, secrets, sqlite3, sys, tempfile
+from contextlib import closing
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from jtt808_server.config import DeviceRecord, DeviceRegistry, ListenerConfig, ServerConfig
+from jtt808_server.protocol import build_frame, parse_frame
+from jtt808_server.service import JT808Service
+
+async def read_frame(reader):
+    assert await reader.readexactly(1) == b"\x7e"
+    return b"\x7e" + await reader.readuntil(b"\x7e")
+
+async def main():
+    body = parse_frame(bytes.fromhex(
+        "7E0B19002F000000000001000100000375000100000003030401B49D0C049A1DA8"
+        "00D80000005A04D226120810000026120810003001001900080003367E")).body
+    terminals = (("000000000001", None), ("00000000000000000001", 1))
+    secret = secrets.token_bytes(32)
+    with tempfile.TemporaryDirectory(prefix="obu-apc-check-") as directory:
+        database = str(Path(directory) / "synthetic.sqlite3")
+        service = JT808Service(ServerConfig(
+            plain=ListenerConfig(True, "127.0.0.1", 0),
+            metrics=ListenerConfig(False, "127.0.0.1", 0),
+            database_path=database, require_authentication=True,
+            read_timeout_seconds=2, shutdown_grace_seconds=1),
+            registry=DeviceRegistry({terminal: DeviceRecord(terminal, secret)
+                                     for terminal, _ in terminals}))
+        await service.start()
+        try:
+            for terminal, version in terminals:
+                reader, writer = await asyncio.open_connection("127.0.0.1", service.bound_ports["plain"])
+                async def exchange(message_id, serial, payload=b"", **options):
+                    raw = build_frame(message_id, terminal, serial, payload,
+                                      protocol_version=version, **options)
+                    writer.write(raw)
+                    await writer.drain()
+                    response = parse_frame(await asyncio.wait_for(read_frame(reader), 2))
+                    assert response.header.protocol_version == version
+                    assert response.body[:4] == serial.to_bytes(2, "big") + message_id.to_bytes(2, "big")
+                    return raw, response.body[4]
+                try:
+                    assert (await exchange(0x0B19, 1, body))[1] == 1
+                    assert (await exchange(0x0102, 2, secret))[1] == 0
+                    for _ in range(2):
+                        raw, result = await exchange(0x0B19, 3, body)
+                        assert result == 0
+                        with closing(sqlite3.connect(database)) as con:
+                            row = con.execute(
+                                "SELECT r.raw,r.accepted,m.parsed_json FROM raw_frames r "
+                                "JOIN messages m ON m.raw_frame_id=r.id ORDER BY r.id DESC LIMIT 1").fetchone()
+                        assert row[:2] == (raw, 1)
+                        parsed = json.loads(row[2])
+                        assert (parsed["current_passengers"], parsed["passengers_get_on"],
+                                parsed["passengers_get_off"]) == (25, 8, 3)
+                    assert (await exchange(0x0B19, 4, b"short"))[1] == 2
+                    assert (await exchange(0x0B19, 5, body, encryption=1))[1] == 3
+                    assert (await exchange(0x0B19, 6, body, package_total=1, package_number=1))[1] == 3
+                    bad = bytearray(build_frame(0x0B19, terminal, 7, body, protocol_version=version))
+                    bad[-2] ^= 1
+                    writer.write(bad)
+                    await writer.drain()
+                    try:
+                        await asyncio.wait_for(read_frame(reader), .2)
+                    except TimeoutError:
+                        pass
+                    else:
+                        raise AssertionError("Corrupt APC received an acknowledgement")
+                finally:
+                    writer.close()
+                    await writer.wait_closed()
+            with closing(sqlite3.connect(database)) as con:
+                assert con.execute("SELECT COUNT(*) FROM raw_frames").fetchone()[0] == 16
+                assert con.execute("SELECT COUNT(*) FROM raw_frames WHERE message_id=2841 AND accepted=1").fetchone()[0] == 4
+                assert con.execute("SELECT COUNT(*) FROM locations").fetchone()[0] == 0
+                assert con.execute("SELECT name FROM sqlite_master WHERE name='apc_imports'").fetchone() is None
+        finally:
+            await service.stop()
+    print(json.dumps({"isolated_socket_acceptance_verified": True, "accepted_reports": 4,
+                      "retained_arrivals": 16, "authentication_required": True,
+                      "commit_before_ack_verified": True, "negative_cases_verified": True,
+                      "synthetic_only": True, "production_database_written": False}))
+asyncio.run(main())
+"""
+
+
+def apc_acceptance_summary():
+    remote = runtime()
+    user = remote.run("systemctl", "show", "obu-jtt808", "--property=User", "--value").decode().strip()
+    assert re.fullmatch(r"[a-z_][a-z0-9_-]*", user) and user != "root", "Explicit unprivileged service user required"
+    result = json.loads(remote.run("runuser", "-u", user, "--", "/usr/bin/python3", "-B", "-c",
+                                   APC_ACCEPTANCE_CHECK, str(remote.CURRENT.resolve())))
+    assert result == {
+        "isolated_socket_acceptance_verified": True, "accepted_reports": 4,
+        "retained_arrivals": 16, "authentication_required": True,
+        "commit_before_ack_verified": True, "negative_cases_verified": True,
+        "synthetic_only": True, "production_database_written": False,
+    }, "Deployed APC acceptance evidence differs"
+    return result
+
+
 def vidya_summary():
     """Compare key historical scalars directly with retained body bytes, without export."""
     remote = runtime()
@@ -590,7 +699,8 @@ def validate_ancestry(previous_spec, ancestor_spec=None, ancestry_specs=()):
                                           source_identity=spec["release_profile"] == IDENTITY_PROFILE,
                                           vidya=spec["release_profile"] == VIDYA_PROFILE,
                                           apc=spec["release_profile"] in APC_PROFILES,
-                                          binary_decoder=spec["release_profile"] == APC_DECODER_PROFILE)
+                                          binary_decoder=spec["release_profile"] in {APC_DECODER_PROFILE, APC_ACCEPT_PROFILE},
+                                          accept_binary=spec["release_profile"] == APC_ACCEPT_PROFILE)
         assert rebuilt == spec, "CAN ancestry spec differs from committed derivation: " + spec["commit"]
         parent = spec
     return inherited
@@ -638,7 +748,7 @@ def build_vidya(commit, base, feature_base, config, previous_spec, *, require_re
 
 
 def build_apc(commit, base, feature_base, config, previous_spec, *, require_readback=True,
-              ancestor_spec=None, ancestry_specs=(), binary_decoder=False):
+              ancestor_spec=None, ancestry_specs=(), binary_decoder=False, accept_binary=False):
     assert previous_spec["release_profile"] == VIDYA_PROFILE, "APC needs its reviewed Vidya predecessor"
     inherited = validate_ancestry(previous_spec, ancestor_spec, ancestry_specs)
     try:
@@ -650,11 +760,12 @@ def build_apc(commit, base, feature_base, config, previous_spec, *, require_read
         assert previous_spec["served_files"][path] == {"sha256": sha(blob), "bytes": len(blob)}
         inherited[path] = blob
     return _build_signals(commit, base, feature_base, config, previous_spec, inherited,
-                          require_readback=require_readback, apc=True, binary_decoder=binary_decoder)
+                          require_readback=require_readback, apc=True, binary_decoder=binary_decoder,
+                          accept_binary=accept_binary)
 
 
 def _build_signals(commit, base, feature_base, config, previous_spec, inherited, *, require_readback,
-                   source_identity=False, vidya=False, apc=False, binary_decoder=False):
+                   source_identity=False, vidya=False, apc=False, binary_decoder=False, accept_binary=False):
     try:
         from . import package_release as package, settings
     except ImportError:
@@ -669,8 +780,9 @@ def _build_signals(commit, base, feature_base, config, previous_spec, inherited,
     assert not vidya or (not source_identity and previous_spec["release_profile"] in {IDENTITY_PROFILE, VIDYA_PROFILE})
     assert not apc or previous_spec["release_profile"] == VIDYA_PROFILE
     assert not binary_decoder or apc, "Binary APC decoder needs its explicit APC pipeline"
+    assert not accept_binary or (apc and binary_decoder), "APC acceptance needs its decoder and explicit pipeline"
     if apc:
-        changed_files = APC_DECODER_FILES if binary_decoder else APC_FILES
+        changed_files = APC_ACCEPT_FILES if accept_binary else APC_DECODER_FILES if binary_decoder else APC_FILES
     elif vidya:
         changed_files = VIDYA_NOTICE_FILES if previous_spec["release_profile"] == VIDYA_PROFILE else VIDYA_FILES
     else:
@@ -727,7 +839,7 @@ def _build_signals(commit, base, feature_base, config, previous_spec, inherited,
                                  "baseline_sha256": sha(blob), "feature_base_sha256": sha(parent),
                                  "source_sha256": sha(source)}
     spec = {"commit": commit, "baseline_commit": base, "feature_base": feature_base,
-            "release_profile": APC_DECODER_PROFILE if binary_decoder else APC_PROFILE if apc else VIDYA_PROFILE if vidya else IDENTITY_PROFILE if source_identity else PLOTS_PROFILE if plots else SIGNALS_PROFILE,
+            "release_profile": APC_ACCEPT_PROFILE if accept_binary else APC_DECODER_PROFILE if binary_decoder else APC_PROFILE if apc else VIDYA_PROFILE if vidya else IDENTITY_PROFILE if source_identity else PLOTS_PROFILE if plots else SIGNALS_PROFILE,
             "derivations": derivations,
             "files": files, "runtime_changed_files": changed_files,
             "baseline_backend_sha256_lf": backend, "served_files": served,

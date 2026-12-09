@@ -48,6 +48,30 @@ def baseline(value):
 
 
 class SettingsTests(unittest.TestCase):
+    def test_existing_public_ingest_requires_explicit_preserve_only_opt_in(self):
+        value = config()
+        next(p for p in value["reviewedFirewall"] if p["fromPort"] == 6807)["cidrs"] = ["0.0.0.0/0"]
+        with self.assertRaises(ValueError):
+            settings.validate(value, settings.CODE)
+        value["preservePublicIngest"] = True
+        loaded = settings.validate(value, settings.CODE)
+        record = baseline(loaded)
+        with patch.object(guard, "CONFIG", loaded):
+            guard.validate_baseline(record)
+            changed = deepcopy(record)
+            next(p for p in changed["temporary"] if p["fromPort"] == 6807)["cidrs"] = ["192.0.2.1/32"]
+            with self.assertRaises(AssertionError):
+                guard.validate_baseline(changed)
+        for port, cidrs in ((22, ["0.0.0.0/0"]), (6807, ["0.0.0.0/0", "192.0.2.1/32"]),
+                            (6807, ["192.0.2.0/24"])):
+            candidate = deepcopy(value)
+            next(p for p in candidate["reviewedFirewall"] if p["fromPort"] == port)["cidrs"] = cidrs
+            with self.subTest(port=port, cidrs=cidrs), self.assertRaises(ValueError):
+                settings.validate(candidate, settings.CODE)
+        value["preservePublicIngest"] = "true"
+        with self.assertRaises(ValueError):
+            settings.validate(value, settings.CODE)
+
     def test_example_is_not_cloud_authorization(self):
         with self.assertRaisesRegex(ValueError, "reviewed"):
             settings.load(settings.CODE / "local-settings.example.json")

@@ -86,6 +86,7 @@ DECODER_CASES = (
     "tests.test_chemito_apc_protocol.ChemitoAPCProtocolTests",
     "tests.test_chemito_apc_decoder.ChemitoAPCDecoderTests",
     "tests.test_apc_deployment.APCDecoderServiceTests",
+    "tests.test_chemito_apc_acceptance.ChemitoAPCAcceptanceTests",
 )
 
 
@@ -136,6 +137,10 @@ def main(*, vidya=False, apc=False):
     if apc:
         parser.add_argument("--binary-decoder", action="store_true",
                             help="Review and admit the exact seven-file decoder-only APC variant")
+        parser.add_argument("--accept-binary", action="store_true",
+                            help="Review and admit the exact eight-file authenticated APC acceptance variant")
+        parser.add_argument("--allow-quiet-fleet", action="store_true",
+                            help="Explicit acceptance-profile deployment approval without active known devices")
     parser.add_argument("--watchdog-run")
     lifecycle = parser.add_mutually_exclusive_group()
     lifecycle.add_argument("--stage-only", action="store_true",
@@ -145,6 +150,9 @@ def main(*, vidya=False, apc=False):
     settings.arguments(parser, network=True, mutation=True, window=True)
     args = parser.parse_args()
     settings.unoptimized()
+    if apc:
+        assert not args.accept_binary or args.binary_decoder, "Acceptance requires --binary-decoder"
+        assert not args.allow_quiet_fleet or args.accept_binary, "Quiet approval requires --accept-binary"
     assert not args.prepare or not (args.stage_only or args.staged_work)
     if not args.prepare:
         settings.permissions(args, mutation=True)
@@ -165,12 +173,15 @@ def main(*, vidya=False, apc=False):
         inputs["apc"] = True
         if args.binary_decoder:
             inputs["binary_decoder"] = True
+        if args.accept_binary:
+            inputs["accept_binary"] = True
     if args.prepare:
         can_deploy.prepare(args.commit, args.base, args.feature_base,
                            published=not args.local_only_prepare, **inputs)
     else:
         can_deploy.execute(args.commit, args.base, args.feature_base, args.watchdog_run,
-                           stage_only=args.stage_only, staged_work=args.staged_work, **inputs)
+                           stage_only=args.stage_only, staged_work=args.staged_work,
+                           **({"allow_quiet_fleet": True} if apc and args.allow_quiet_fleet else {}), **inputs)
 
 
 if __name__ == "__main__":

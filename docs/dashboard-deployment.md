@@ -618,3 +618,44 @@ The VM's actual `verify` path checks APC HTML at `/apc`, not
 The deployment regression exercises this verifier against a real synthetic
 dashboard HTTP server and checks served byte hashes before the full API audit.
 Controller-only browser/routing tests are not a substitute for this VM path.
+
+## Authenticated binary APC acceptance profile
+
+`apc_deploy.py --binary-decoder --accept-binary` selects `apc-acceptance-v1`,
+the exact eight-file initial overlay over the reviewed Vidya predecessor:
+the seven decoder-profile paths above plus `jtt808_server/service.py`.
+The original six/seven-file profiles still reject a service change. Both
+controller and remote admission require the separate acceptance opt-in.
+No configuration, registry, schema, Locations or vendor file is admitted.
+The runtime service change adds only `0x0B19` to normal supported uplinks.
+
+Frozen preparation requires the independent APC sample, decoder, authenticated
+acceptance/socket and service-error regressions, all inherited source-identity,
+Locations, CAN and Vidya checks and the APC browser. Full on-VM verification
+additionally runs the installed release's real loopback socket/SQLite acceptance
+check as the unprivileged service user, using only a temporary database and
+synthetic registry. It checks both header editions, authentication-before-upload,
+repeated arrivals, committed parsed counts, malformed/encrypted/subpackaged
+rejections and checksum non-acknowledgement. Finalization requires that evidence.
+Production rows are not populated with synthetic APC uploads.
+
+If no approved devices are active, this profile additionally requires the
+operator-approved `--allow-quiet-fleet` flag. The existing per-active-terminal
+continuity requirements remain when devices are active. Synthetic capability
+is not fresh physical-APC delivery. Staging, backup, preservation audits, served
+hashes/browsers, independent rollback, four observations and all existing
+query/activation/SSH deadlines remain unchanged.
+
+For a target whose reviewed existing TCP6807 rule is already `0.0.0.0/0`,
+private settings may explicitly include `"preservePublicIngest": true`.
+This admits that exact existing IPv4 ingest rule only; it cannot broaden SSH,
+accept mixed public/source CIDRs, open another port, or change the complete
+baseline. Capture must match the reviewed live firewall before opening; the
+only mutation remains the temporary controller TCP22 `/32`, removed on closure.
+Without that flag the original host-source-only validation remains in force.
+This accommodates the operator's separately approved roaming-device exposure,
+not a recommendation to expose a plaintext production listener publicly.
+
+Read-only inspection remains available when rejected traffic is arriving without
+any currently active approved identity. Inspection records that state rather
+than treating it as deployment authorization or successful physical ingestion.

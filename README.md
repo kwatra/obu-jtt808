@@ -34,6 +34,10 @@ device mapping, reset rules and aggregated authority reports are not implemented
 - Bounded CAN uploads `0x0705` and a dedicated read-only **CAN data** page;
   [CAN handling and interpretation limits](docs/can-data.md) distinguish
   retained records, metadata discrepancies and unverified J1939 candidates.
+- Chemito binary APC uploads `0x0B19`: bounded decoding, existing device/session
+  authentication and durable raw/decoded persistence before a success response.
+  Binary APC is not converted into local JSON imports, locations or passenger totals;
+  see [APC acceptance and its limits](docs/apc-data.md#authenticated-binary-apc-acceptance).
 - Unencrypted application messages only. Non-zero application encryption and
   subpackaged messages are explicitly rejected as unsupported.
 - Plain TCP plus optional verified TLS 1.2+ and optional/required mTLS.

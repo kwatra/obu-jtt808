@@ -70,6 +70,43 @@ A new frozen source and fresh authorization/backup are required before retrying.
 The earlier notice's full-audit performance issue remains unproven; do not
 bypass checks, extend deadlines or blindly resume a stale staged backup.
 
+**9 December acceptance candidate (not yet deployed):** source now admits
+Chemito `0x0B19` through existing authenticated raw/decoded persistence and
+success acknowledgements. The explicit `apc-acceptance-v1` overlay adds only
+`service.py` to the previous seven-file candidate; it creates no APC table,
+JSON import, location or passenger aggregation. The original decoder-only
+records below describe their historical scope, not this new source behavior.
+See [acceptance semantics](apc-data.md#authenticated-binary-apc-acceptance).
+
+Fresh guarded inspection at `2026-12-09T04:31:30Z` confirmed the original
+release/manifest above and readiness, six enabled registry identities and no
+recently active approved identities. The database summary had 83,432 raw/
+message rows, 33,426 locations, 51,407 accepted arrivals and one migration;
+last accepted arrival was `2026-12-08T22:34:43.733+00:00`. These supersede the
+December 8 traffic observations, not the immutable release identity.
+The existing firewall now has public IPv4 TCP6807, separately approved by the
+operator; all four SSH sources, `lightsail-connect`, public authenticated 443
+and closed management/HTTP ports remain. The inspection restored that exact
+fresh baseline and retired its independent watchdog. No application restart,
+registry edit, source rotation or OBU change was performed by inspection.
+
+The first inspection exposed a read-only gate that incorrectly refused recent
+rejected traffic without an active approved identity. The corrected inspection
+reports that state without granting deployment permission. The acceptance
+profile requires explicit quiet-fleet approval if no approved devices are
+active, plus a deployed-code synthetic socket/SQLite check using a disposable
+database as the unprivileged service user. No safety deadline is extended.
+The operator approved that quiet-fleet procedure and preserving the existing
+public ingest rule, not disabling authentication or enrolling new devices.
+
+Local `python -m unittest discover -s tests -v` ran 473 tests in 159.749
+seconds: 471 passed, one optional-capture skip and the previously recorded
+CAN-scale two-second SQLite deadline error in `_activity_counts`. All APC
+tests passed. The unchanged focused `tests.test_can_inventory_scale` then
+passed both tests in 2.759 seconds; this does not establish a performance fix
+or make the full run green. Documentation links, Python/PowerShell/Bash syntax
+and whitespace checks passed. These remain local results, not activation.
+
 ### Source-IP rotation tooling
 
 The [one-command rotation guide](source-ip-automation.md) documents the default

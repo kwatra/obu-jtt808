@@ -66,6 +66,7 @@ and [protocol.py:110-331](https://github.com/kwatra/obu-jtt808/blob/9628f3b3128d
 | `0x0B12` Chemito status | Retains Latin-1 text and hex. The dashboard separately allow-lists an `ES` integer from JSON, with meaning unverified. It is not APC ingestion. | `0x8001`, result `0x00`. |
 | `0x0FF0` Chemito time window | Parses the observed 24-byte layout: two BCD times and three 32-bit counters; meanings remain unverified. | `0x8001`, result `0x00`. |
 | `0x0705` CAN upload | Parses bounded batches of classic eight-data-byte CAN records and preserves their metadata. | `0x8001`, result `0x00`. |
+| `0x0B19` Chemito binary APC | Decodes the bounded vendor body and retains every authorized arrival in raw/parsed storage, without local-JSON import or aggregation. | `0x8001`, result `0x00` after commit; normal device/source/session authentication remains required. |
 
 Evidence: [service.py:38-48](https://github.com/kwatra/obu-jtt808/blob/9628f3b3128dc2f24db7453c28bd9b2b74d654ac/jtt808_server/service.py#L38-L48),
 [service.py:474-619](https://github.com/kwatra/obu-jtt808/blob/9628f3b3128dc2f24db7453c28bd9b2b74d654ac/jtt808_server/service.py#L474-L619),
@@ -256,11 +257,14 @@ and [can.html:72-92](https://github.com/kwatra/obu-jtt808/blob/9628f3b3128dc2f24
 See [CAN evidence](can-data.md), [parsed readings](parsed-can-signals.md)
 and [Vidya mapping details](vidya-can-dictionary.md).
 
-## 7. APC passenger-count snapshots: local import only
+## 7. APC passenger-count snapshots and binary uploads
 
 APC means automatic passenger counting, normally door-sensor boarding/alighting
-counts. The implemented support is an explicit local JSON importer plus `/apc`,
-not a live MQTT or JT/T 808 passenger-count listener.
+counts. The JSON snapshot support is an explicit local importer plus `/apc`,
+not a live MQTT listener. Separately, authenticated Chemito binary `0x0B19`
+uploads are accepted into existing raw/parsed-message storage, without becoming
+JSON-import snapshots or passenger totals. See the
+[binary acceptance contract](apc-data.md#authenticated-binary-apc-acceptance).
 
 The importer accepts a UTF-8 payload object, tender-style envelope object or
 one-envelope array for topic `its/vehicle/psgcount`. It validates required vendor,

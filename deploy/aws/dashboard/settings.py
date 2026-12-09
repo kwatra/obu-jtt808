@@ -56,7 +56,7 @@ def canonical(ports):
     return sorted(result, key=lambda p: (p["protocol"], p["fromPort"], p["toPort"]))
 
 
-def firewall(value):
+def firewall(value, *, preserve_public_ingest=False):
     rules = canonical(value)
     require(len(rules) == 3 and {p["fromPort"] for p in rules} == {22, 443, 6807},
             "Pilot firewall must contain exactly TCP 22, 443 and 6807")
@@ -67,6 +67,8 @@ def firewall(value):
         if port == 443:
             require(rule["cidrs"] == ["0.0.0.0/0"] and not rule["cidrListAliases"],
                     "Expected existing HTTPS firewall")
+        elif port == 6807 and preserve_public_ingest and rule["cidrs"] == ["0.0.0.0/0"]:
+            require(not rule["cidrListAliases"], "Unexpected firewall alias")
         else:
             require(bool(rule["cidrs"]), "SSH and ingest need explicit approved sources")
             for cidr in rule["cidrs"]:
@@ -83,7 +85,11 @@ def validate(value, base):
               "staticIpResource", "instanceArn", "ip", "sshUser", "keyPath",
               "knownHostsPath", "knownHostsSha256", "browserPath",
               "expectedPrevious", "reviewedFirewall"}
-    require(isinstance(value, dict) and set(value) == fields, "Settings keys do not match schema version 1")
+    require(isinstance(value, dict) and fields <= set(value)
+            and set(value) <= fields | {"preservePublicIngest"},
+            "Settings keys do not match schema version 1")
+    require(type(value.get("preservePublicIngest", False)) is bool,
+            "Public ingest preservation must be an explicit boolean")
     require(type(value["schemaVersion"]) is int and value["schemaVersion"] == 1 and value["reviewed"] is True,
             "Private target settings must be explicitly reviewed; example is not authorization")
     for field in ("profile", "region", "instance", "staticIpResource", "sshUser"):
@@ -105,7 +111,8 @@ def validate(value, base):
                          + r"-\d{8}T\d{6}Z", previous["release"]) is not None,
             "Previous release must match its source pin")
     result = dict(value)
-    result["reviewedFirewall"] = firewall(value["reviewedFirewall"])
+    result["reviewedFirewall"] = firewall(
+        value["reviewedFirewall"], preserve_public_ingest=value.get("preservePublicIngest", False))
     for field in ("keyPath", "knownHostsPath", "browserPath"):
         raw = value[field]
         require(isinstance(raw, str) and (bool(raw) or field == "browserPath"), "Invalid path: " + field)

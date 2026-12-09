@@ -211,12 +211,11 @@ Truncated fields/TLVs, oversized bodies, encryption and subpackaging raise
 `ProtocolError`; no unsupported data is silently treated as a decoded report.
 The containing `Message` retains the raw frame and complete body.
 
-This is **decoder-only support** for legacy and versioned headers. The
-server's `SUPPORTED_UPLINKS` is unchanged: a valid APC body can be retained as
-decoded evidence in a rejected raw-frame row, but receives an unsupported
-response, not success. There is no binary APC acceptance, dedicated APC
-storage/import, dashboard integration, deployment or device operation.
-Tender JSON import/dashboard behavior is unchanged.
+The original publication was **decoder-only** for legacy and versioned headers:
+valid APC was retained as decoded rejected evidence and received unsupported,
+not success. The acceptance extension below supersedes that source behavior;
+the original decoder validation records remain historical evidence, not an
+AWS deployment claim. Tender JSON import/dashboard behavior is unchanged.
 
 Additional [decoder edge-case tests](../tests/test_chemito_apc_decoder.py):
 
@@ -243,3 +242,40 @@ on this integrated rerun; this does not establish that its earlier deadline
 issue is fixed. The integrated documentation link check also passed
 (291 local links across 19 Markdown files). The decoder's original sample
 test and fixtures remain unchanged.
+
+## Authenticated binary APC acceptance
+
+The service now admits valid Chemito `0x0B19` through its existing normal-message
+path. An enabled registered terminal, its configured source networks and successful
+connection-local authentication are still required by the production configuration.
+No new enrollment, secret, public HTTP import endpoint or MQTT broker is introduced.
+See [service.py](../jtt808_server/service.py#L38-L49) and the existing
+[authorization/persistence path](../jtt808_server/service.py#L567-L637).
+
+Successful uploads receive `0x8001` result `0x00` only after raw and parsed-message
+storage commits. Every retransmission remains a separate arrival, even with an
+identical body and serial. Binary APC creates neither a `locations` row nor an
+`apc_imports` row, and is not shown as a tender-JSON snapshot on `/apc`.
+Its accepted/rejected envelope remains visible in sanitized ingestion events.
+No occupancy reconstruction, counter summation, reset policy, timezone assumption
+or physical-device mapping is added.
+
+Malformed bodies receive result `0x02`; encrypted and subpackaged bodies remain
+unsupported (`0x03`). Corrupt checksums receive no acknowledgement. A failed
+storage transaction cannot produce a success response. Existing rejected history
+is not rewritten as accepted.
+
+Focused source verification:
+
+```powershell
+python -m unittest tests.test_chemito_apc_protocol tests.test_chemito_apc_decoder tests.test_chemito_apc_acceptance tests.test_apc_deployment -v
+```
+
+The acceptance regressions use real plain/TLS loopback sockets, both header
+editions, the unchanged independent expected JSON, duplicate arrivals, registry/
+source/session denial, checksum failures and failed persistence. Deployment
+additionally runs an isolated plain-socket check from the actual installed
+release as the unprivileged service user, with a disposable database and synthetic
+registry. That verifies deployed capability without injecting fabricated records
+into production. It is not proof of a physical APC successfully uploading.
+Use [the current handoff](handoff.md#current-state) for actual deployment status.

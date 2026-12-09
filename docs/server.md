@@ -38,6 +38,12 @@ The scope is intentionally explicit:
   persistence/acknowledgement, and the separate `/can` page with `/api/can`.
   Device-clock bytes remain opaque; inconsistent frame flags are explicitly
   preserved. See [CAN wire/API and evidence boundaries](can-data.md).
+- **Chemito binary APC:** `0x0B19` uses the existing bounded decoder and the same
+  registry/source/session authorization and committed-message success response.
+  Every arrival, including repeated bodies/serials, remains in raw/decoded storage;
+  no location or local JSON-import row is created. Malformed bodies receive `0x02`;
+  encryption/subpackaging remain unsupported. Counts and clock semantics remain
+  qualified in [the APC guide](apc-data.md#authenticated-binary-apc-acceptance).
 - **Application encryption:** not supported. A non-zero encryption selector in
   message attributes is persisted and rejected with common-response result
   `0x03` (unsupported). The server never labels encrypted bytes as decoded

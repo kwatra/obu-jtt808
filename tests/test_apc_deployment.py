@@ -5,12 +5,15 @@ import io
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 import urllib.request
+from types import SimpleNamespace
 
 from deploy.aws.dashboard import can_deploy, can_release as can, package_release, remote_release as remote, settings
 from jtt808_server.config import DashboardConfig
@@ -227,6 +230,34 @@ class APCLiveReadOnlyAuditTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(AssertionError):
                 self.evidence(lambda data: data.update({key: value}))
 
+    def test_read_only_inspection_can_observe_rejected_traffic_without_authorizing_deployment(self):
+        class ActivityReadReached(Exception):
+            pass
+
+        self.store.record_invalid(b"synthetic", listener="plain", peer_ip="127.0.0.1",
+                                  peer_port=41000, error_code="checksum", error_detail="synthetic")
+        previous = remote.APP / "releases" / ("live-" + "b" * 40 + "-20261209T000000Z")
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(remote.os, "geteuid", return_value=0, create=True))
+            stack.enter_context(patch.object(remote, "CURRENT", SimpleNamespace(
+                is_symlink=lambda: True, resolve=lambda: previous)))
+            stack.enter_context(patch.object(remote, "emit"))
+            stack.enter_context(patch.object(remote, "deployed_marker", return_value={}))
+            stack.enter_context(patch.object(Path, "is_file", return_value=False))
+            stack.enter_context(patch.object(Path, "read_bytes", return_value=json.dumps({
+                "devices": {"000000000001": {"enabled": True}}}).encode()))
+            stack.enter_context(patch.object(remote, "http_bytes", return_value=json.dumps({
+                "database": "open", "listeners": ["plain"], "status": "ready"}).encode()))
+            stack.enter_context(patch.object(remote, "connection", return_value=nullcontext(self.store.connection)))
+            stack.enter_context(patch.object(remote, "db_summary", return_value={}))
+            stack.enter_context(patch.object(remote, "active_counts", side_effect=ActivityReadReached))
+            with self.assertRaises(ActivityReadReached):
+                remote.preflight(Path(self.directory.name), allow_quiet_fleet=True, inspection_only=True)
+            stack.enter_context(patch.object(remote, "previous_matches"))
+            stack.enter_context(patch.object(remote, "admitted_spec"))
+            with self.assertRaisesRegex(AssertionError, "No currently active"):
+                remote.preflight(Path(self.directory.name), allow_quiet_fleet=True)
+
 
 class APCDecoderAdmissionTests(unittest.TestCase):
     setUp = APCAdmissionTests.setUp
@@ -338,7 +369,7 @@ class APCDecoderServiceTests(unittest.IsolatedAsyncioTestCase):
     asyncSetUp = test_server.ServerTests.asyncSetUp
     asyncTearDown = test_server.ServerTests.asyncTearDown
 
-    async def test_valid_decoded_apc_stays_rejected_and_committed_before_negative_ack(self):
+    async def test_valid_decoded_apc_is_accepted_and_committed_before_success_ack(self):
         versioned = "00000000000000000001"
         self.service.registry = DeviceRegistry({
             terminal: DeviceRecord(terminal, AUTH_CODE, enabled=True, source_networks=())
@@ -353,13 +384,13 @@ class APCDecoderServiceTests(unittest.IsolatedAsyncioTestCase):
                 decision = await self.service._process_frame(raw, session, "plain", "127.0.0.1", 41000)
                 response = parse_frame(decision.response)
                 self.assertEqual(response.header.protocol_version, version)
-                self.assertEqual(response.body, b"\x00\x02\x0b\x19\x03")
+                self.assertEqual(response.body, b"\x00\x02\x0b\x19\x00")
                 with closing(sqlite3.connect(self.service.config.database_path)) as con:
                     row = con.execute(
                         """SELECT r.raw,r.body,r.accepted,r.error_code,m.name,m.parsed_json
                            FROM raw_frames r JOIN messages m ON m.raw_frame_id=r.id
                            ORDER BY r.id DESC LIMIT 1""").fetchone()
-                self.assertEqual(row[:5], (raw, body, 0, "message_unsupported", "chemito_apc_upload"))
+                self.assertEqual(row[:5], (raw, body, 1, None, "chemito_apc_upload"))
                 parsed = json.loads(row[5])
                 self.assertEqual(parsed["current_passengers"], 25)
                 self.assertEqual(parsed["count_semantics"], "unspecified_by_vendor_document")
@@ -455,6 +486,116 @@ class APCDecoderServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("/assets/apc.js", requests)
         self.assertIn("/assets/apc.css", requests)
         self.assertNotIn("/assets/apc.html", requests)
+
+
+class APCAcceptanceAdmissionTests(unittest.TestCase):
+    setUp = APCAdmissionTests.setUp
+
+    def build(self, **flags):
+        self.h.trees[self.commit]["jtt808_server/protocol.py"] = b"reviewed APC decoder\n"
+        self.h.trees[self.commit]["jtt808_server/service.py"] = b"reviewed APC acceptance\n"
+        return can.build_apc(
+            self.commit, self.vidya, self.vidya, self.h.config(self.vidya), self.previous,
+            ancestry_specs=self.ancestors, require_readback=False,
+            **({"binary_decoder": True, "accept_binary": True} | flags))
+
+    def test_acceptance_is_an_exact_eight_file_separately_admitted_profile(self):
+        spec, archive, payloads = self.build()
+        self.assertEqual(set(payloads), {*can.APC_DECODER_FILES, "jtt808_server/service.py"})
+        self.assertEqual(spec["release_profile"], "apc-acceptance-v1")
+        self.assertEqual(can.release_type(spec), "apc_acceptance_v1_overlay")
+        self.assertIs(remote.admitted_spec(
+            spec, can_profile=True, apc=True, binary_decoder=True, accept_binary=True), spec)
+        can.validate_ancestry(spec, ancestry_specs=[self.previous, *self.ancestors])
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as source:
+            self.assertEqual(source.getnames(), sorted(payloads))
+        for flags in ({"accept_binary": False}, {"binary_decoder": False},
+                      {"accept_binary": False, "binary_decoder": False}):
+            with self.subTest(flags=flags), self.assertRaises(AssertionError):
+                self.build(**flags)
+        for flags in ({}, {"can_profile": True, "apc": True, "binary_decoder": True},
+                      {"can_profile": True, "apc": True, "accept_binary": True}):
+            with self.subTest(flags=flags), self.assertRaises(AssertionError):
+                remote.admitted_spec(spec, **flags)
+        self.h.trees[self.commit]["jtt808_server/storage.py"] = b"unexpected migration\n"
+        with self.assertRaises(AssertionError):
+            self.build()
+
+    def test_finalization_requires_deployed_socket_evidence(self):
+        state = {"can_spec": self.build()[0]}
+        result = {"can": {"source_identity": {}, "vidya": {}, "apc": {}}}
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            (work / "state.json").write_text(json.dumps(state))
+            with patch.object(remote, "verify", return_value=result), \
+                    patch.object(can.identity_module(), "require_evidence"):
+                with self.assertRaisesRegex(AssertionError, "socket acceptance evidence"):
+                    remote.finalize(work)
+            self.assertFalse((work / "finalized").exists())
+
+    def test_controller_carries_acceptance_and_quiet_approval_only_to_exact_stage(self):
+        spec = self.build()[0]
+        work = "/var/backups/obu-jtt808/live-dashboard-" + self.commit[:12] + "-20261209T000000Z"
+
+        def action(operation, shell, **kwargs):
+            self.assertEqual(operation, "stage")
+            self.assertIn("--apc-profile --binary-decoder --accept-binary --authorize-change --allow-quiet-fleet", shell)
+            return [{"kind": "preflight", "inherited_vendor_sha256": {}},
+                    {"kind": "staged_not_activated", "work": work}]
+
+        with tempfile.TemporaryDirectory() as folder, ExitStack() as stack, redirect_stdout(io.StringIO()):
+            validate = stack.enter_context(patch.object(
+                can_deploy, "validate_prepared", return_value=(Path(folder), spec)))
+            stack.enter_context(patch.object(can_deploy.deploy, "command", return_value=self.commit.encode()))
+            for name in ("trust_files", "verify_inherited_vendor"):
+                stack.enter_context(patch.object(can_deploy.deploy, name))
+            for name, value in (("HOST", "synthetic"), ("SSH", [])):
+                stack.enter_context(patch.object(can_deploy.deploy, name, value, create=True))
+            for name, value in (("ROOT", Path(folder)), ("NETWORK", True), ("MUTATIONS", True)):
+                stack.enter_context(patch.object(can_deploy.guard, name, value))
+            for name in ("open_window", "check", "require_watchdog"):
+                stack.enter_context(patch.object(can_deploy.guard, name))
+            restore = stack.enter_context(patch.object(can_deploy.guard, "restore"))
+            retire = stack.enter_context(patch.object(can_deploy.guard, "retire_watchdog"))
+            stack.enter_context(patch.object(can_deploy.guard, "public_checks",
+                                            return_value={"reachable": {22: False}}))
+            stack.enter_context(patch.object(can_deploy, "remote_action", side_effect=action))
+            can_deploy.execute(self.commit, self.vidya, self.vidya, "e" * 32,
+                               source_identity=True, apc=True, binary_decoder=True,
+                               accept_binary=True, allow_quiet_fleet=True, stage_only=True)
+            self.assertTrue(validate.call_args.kwargs["accept_binary"])
+            restore.assert_called_once()
+            retire.assert_called_once_with("e" * 32)
+        with self.assertRaises(AssertionError):
+            can_deploy.execute(self.commit, self.vidya, self.vidya, "e" * 32, allow_quiet_fleet=True)
+
+
+class APCDeployedAcceptanceCheckTests(unittest.TestCase):
+    def test_actual_deployed_socket_check_uses_only_a_disposable_database(self):
+        def run(*args):
+            if args[0] == "systemctl":
+                return b"synthetic-service-user\n"
+            self.assertEqual(args[:6], ("runuser", "-u", "synthetic-service-user", "--", "/usr/bin/python3", "-B"))
+            process = subprocess.run([sys.executable, "-B", *args[6:]],
+                                     capture_output=True, timeout=15, cwd=settings.REPO)
+            self.assertEqual(process.returncode, 0, process.stderr.decode())
+            return process.stdout
+
+        with patch.object(remote, "CURRENT", settings.REPO), patch.object(remote, "run", side_effect=run):
+            result = can.apc_acceptance_summary()
+        self.assertTrue(result["commit_before_ack_verified"])
+        self.assertFalse(result["production_database_written"])
+
+    def test_actual_check_fails_if_the_original_unsupported_behavior_returns(self):
+        script = can.APC_ACCEPTANCE_CHECK.replace(
+            "asyncio.run(main())",
+            "from jtt808_server.service import SUPPORTED_UPLINKS\n"
+            "SUPPORTED_UPLINKS.discard(0x0B19)\nasyncio.run(main())")
+        process = subprocess.run([sys.executable, "-B", "-c", script, str(settings.REPO)],
+                                 capture_output=True, timeout=15, cwd=settings.REPO)
+        self.assertNotEqual(process.returncode, 0)
+        self.assertNotIn(b'"isolated_socket_acceptance_verified": true', process.stdout)
+        self.assertIn(b"AssertionError", process.stderr)
 
 
 if __name__ == "__main__":
