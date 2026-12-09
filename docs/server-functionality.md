@@ -14,6 +14,11 @@ For the last recorded deployment, use [the current handoff](handoff.md#current-s
 in particular, its active-only playback and DBC filename-notice deployment
 qualifications must not be mistaken for missing source functionality.
 
+**Later addition:** [section 12](#12-authority-pull-api-added-after-the-inventory-revision)
+covers the Authority pull API, inspected separately at commit
+[`90d69f0`](https://github.com/kwatra/obu-jtt808/tree/90d69f0c86645de1e6b11ba053be0f04c5f8fe71).
+Sections 1-11 still describe the earlier revision.
+
 ## 1. Connections, transport and device access
 
 | Function | Supported behavior |
@@ -302,6 +307,7 @@ Format, local command and regulatory-evidence limits: [APC guide](apc-data.md).
 | `/api/logs` | Sanitized retained ingestion envelopes; terminal filters, `status=all\|accepted\|rejected`, page limit/cursor. The browser intentionally does not apply its report-time window here and avoids an all-terminal request for an empty selection. |
 | `/api/can` | Terminal/selection/outcome/window/hour filters, raw and separate historical cursors, optional `signals=1`, `history=1`, `series=1`, `fleet=all`, activity resolution, `decoder=j1939\|vidya-v1`. |
 | `/api/apc` | Independent IMEI, `outcome=all\|valid\|rejected`, limit/cursor and inclusive reported-time bounds. Explicit `available=false` when no import table exists. |
+| Authority API `/authority/v1/...` | Separate loopback listener, disabled by default; added after this section's revision. See [section 12](#12-authority-pull-api-added-after-the-inventory-revision). |
 
 Dashboard HTTP supports GET/HEAD, rejects POST, returns explicit query errors
 and database-unavailable responses, validates loopback Host headers, suppresses
@@ -362,6 +368,7 @@ These are configured/default bounds, not measured capacity or a fleet-size SLA.
 | Logs | API pages 1-500 events, default 100. |
 | APC | Input 65,536 bytes; counter maximum `2^53 - 1`; API pages 1-500, default 100; two-second SQLite execution deadline. |
 | Quality thresholds | Defaults: stale/skew/route-gap 300 seconds each. Configurable GPS offsets are integer minutes from -840 through 840 per wire terminal. |
+| Authority API | Added later; see [section 12](#12-authority-pull-api-added-after-the-inventory-revision) for its limits. |
 
 Evidence: [config.py:152-333](https://github.com/kwatra/obu-jtt808/blob/9628f3b3128dc2f24db7453c28bd9b2b74d654ac/jtt808_server/config.py#L152-L333),
 [dashboard.py:37-111](https://github.com/kwatra/obu-jtt808/blob/9628f3b3128dc2f24db7453c28bd9b2b74d654ac/jtt808_server/dashboard.py#L37-L111),
@@ -399,3 +406,49 @@ The companion [simulator](simulator.md) supplies synthetic/capture-body replay,
 reconnect/duplicate exercises and plain/TLS/mTLS clients; the
 [local preview](../README.md#local-dashboard-design-preview) supplies synthetic
 UI data. Neither is a production ingestion source or fresh physical-bus evidence.
+
+## 12. Authority pull API (added after the inventory revision)
+
+**Scope:** source at commit
+[`90d69f0`](https://github.com/kwatra/obu-jtt808/tree/90d69f0c86645de1e6b11ba053be0f04c5f8fe71),
+9 December 2026. The Authority reported that it will pull data over HTTPS
+instead of receiving MQTT; see the
+[tender reference](pm-ebus-obu-apc-reference.md#54-later-authority-decision-https-pull-instead-of-mqtt).
+The API is **disabled by default and not deployed**. No production listener,
+proxy route or Authority client was inspected.
+
+| Function | Supported behavior |
+|---|---|
+| Listener | Separate HTTP listener, default `127.0.0.1:9112`. Configuration rejects a non-loopback host or a port that clashes with the dashboard. HTTPS is expected from the existing reverse proxy; the proxy route is documented, not deployed. |
+| Methods and paths | GET/HEAD only, under `/authority/v1`. Other methods return 405. The root returns the caller's permitted datasets and limits. |
+| Datasets | `vehicles`, `device-status`, `locations`, `can`, `apc`. `route-events` is reserved and returns 501 because no data source exists. |
+| Authentication | Bearer token per client. Only the token's SHA-256 digest is stored in the clients file; clients may not share a token. Failed attempts are limited to 20 per minute per source IP. |
+| Source restriction | Every client must list at least one source CIDR. Behind the proxy, the last `X-Forwarded-For` entry is used only when the direct peer is loopback. |
+| Access control | Per-client dataset list and terminal list (or `*` for all). |
+| Rate limit | Default 60 requests per minute per client, configurable 1-6,000; 429 responses include `Retry-After`. |
+| Serving window | Default 90 days, configurable 1-3,650. Older rows are not served but are **never deleted** by this API. |
+| Paging | Cursor paging with `after`/`limit`; responses carry `next_after` and `has_more`. Default page 500, maximum 1,000 (CAN 200). |
+| Vehicle identity | Terminal ID, plus optional registration number and CAN decoder from a vehicles mapping file. |
+| CAN | Raw frames always. Decoded readings only where the vehicles file names a decoder, labelled as not instrument-validated. |
+| APC | Chemito `0x0B19` uploads published as received. `count_semantics` is `as_received_unverified`; device timezone and coordinate hemisphere are `null`. |
+| Repeats | CAN and APC uploads with an identical body from the same terminal within 24 hours carry `repeat_of_record_id`. They are flagged, never dropped. |
+| Device status | Last-heard time per terminal and an online flag (default threshold 300 seconds). Not the tender's equipment-health fields. |
+| Responses and logs | `Cache-Control: no-store`; 503 with `Retry-After` when SQLite is unavailable. Each request is logged with client, route, status, record count and source IP, and counted in `authority_api_requests_total`. |
+| Lifecycle | Started after the dashboard, stopped before it; SIGHUP reloads the clients and vehicles files. |
+
+Evidence: [authority_api.py:45-54](https://github.com/kwatra/obu-jtt808/blob/90d69f0c86645de1e6b11ba053be0f04c5f8fe71/jtt808_server/authority_api.py#L45-L54),
+[authority_api.py:111-166](https://github.com/kwatra/obu-jtt808/blob/90d69f0c86645de1e6b11ba053be0f04c5f8fe71/jtt808_server/authority_api.py#L111-L166),
+[authority_api.py:208-245](https://github.com/kwatra/obu-jtt808/blob/90d69f0c86645de1e6b11ba053be0f04c5f8fe71/jtt808_server/authority_api.py#L208-L245),
+[authority_api.py:419-539](https://github.com/kwatra/obu-jtt808/blob/90d69f0c86645de1e6b11ba053be0f04c5f8fe71/jtt808_server/authority_api.py#L419-L539),
+[authority_api.py:576-670](https://github.com/kwatra/obu-jtt808/blob/90d69f0c86645de1e6b11ba053be0f04c5f8fe71/jtt808_server/authority_api.py#L576-L670),
+[config.py:232-242](https://github.com/kwatra/obu-jtt808/blob/90d69f0c86645de1e6b11ba053be0f04c5f8fe71/jtt808_server/config.py#L232-L242),
+[config.py:282-303](https://github.com/kwatra/obu-jtt808/blob/90d69f0c86645de1e6b11ba053be0f04c5f8fe71/jtt808_server/config.py#L282-L303)
+and [service.py:170-239](https://github.com/kwatra/obu-jtt808/blob/90d69f0c86645de1e6b11ba053be0f04c5f8fe71/jtt808_server/service.py#L170-L239).
+Tests: [test_authority_api.py:79-188](https://github.com/kwatra/obu-jtt808/blob/90d69f0c86645de1e6b11ba053be0f04c5f8fe71/tests/test_authority_api.py#L79-L188)
+(10 tests, run locally when the API was added; not rerun for this inventory).
+Full specification and open questions: [Authority pull API](authority-api.md).
+
+**Limits:** the API does not aggregate passenger counts, infer route
+start/end, supply equipment-health fields, or confirm that the Authority
+stored what it pulled. It does not replace or feed any AIS 140/state
+regulatory destination.
