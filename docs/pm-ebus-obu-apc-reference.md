@@ -316,6 +316,72 @@ forms have no variable header or payload.[^ack]
 the Authority's application stored or processed a passenger record. The annex
 does not define an end-to-end application receipt.
 
+### 5.4 Later Authority decision: HTTPS pull instead of MQTT
+
+This section is **not from the tender**. It records a later decision reported
+by the operator after a meeting with the Authority on 9 December 2026:[^pull-decision]
+
+- The Authority does **not** plan to use MQTT.
+- We host the data on our server, and the Authority **pulls** it.
+- We define the API.
+
+There is no written Authority confirmation yet. Until there is, sections
+5.1-5.3 remain the tender's stated design, and this section is the proposed
+replacement.
+
+**Resulting data path:**
+
+```text
+APC sensors ----------> OBU (JT/T 808 over TCP) ----> our JT/T 808 server
+Vehicle CAN / ITS ---->                                     |
+                                                            | stored in SQLite
+                                                            v
+                     Authority ---- HTTPS GET -----> /authority/v1 API
+```
+
+The OBU-to-server link is unchanged. Only the server-to-Authority link changes:
+the Authority requests data instead of a broker receiving it.
+
+**Tender messages and the API endpoints that replace them:**[^pull-api]
+
+| Tender MQTT message (section 5.3) | API endpoint | Status |
+|---|---|---|
+| Location | `/authority/v1/locations` | Implemented |
+| CAN | `/authority/v1/can` | Implemented. Raw CAN frames always; decoded values only where a decoder is configured for the vehicle. |
+| Passenger count | `/authority/v1/apc` | Implemented. Counts are published as received and marked unverified. |
+| Route start / Route end | `/authority/v1/route-events` | Reserved; returns "not available". No OBU message carries these events yet. |
+| Health | `/authority/v1/device-status` | Partial. Reports when the server last heard from each OBU, not the annex's equipment-health fields. |
+| (none) | `/authority/v1/vehicles` | Added: list of buses with optional registration numbers. |
+
+**Controls agreed by the operator for the API:**[^pull-api]
+
+| Control | Value |
+|---|---|
+| Transport | HTTPS on the existing port 443, through the existing reverse proxy |
+| Authentication | One secret API key per client |
+| Network restriction | Each client may call only from its listed IP addresses |
+| Access control | Each client sees only its permitted datasets and buses |
+| Rate limit | 60 requests per minute per client |
+| Retention | The API serves the last 90 days. Older data stays stored, so the 90-day backup duty in section 4 is still met. |
+
+**Effect on the open points in section 7:**
+
+| Open point | Effect of the pull decision |
+|---|---|
+| Broker ownership, address, TLS and credentials | No longer needed. Replaced by our HTTPS endpoint, API keys and IP allowlist. |
+| MQTT version, packet framing, lengths, topics, QoS and PUBACK | No longer needed. |
+| Retry, reconnect and offline queueing toward the Authority | Replaced by cursor paging: the Authority resumes from the last record it read. |
+| Acknowledgement after durable storage | Resolved on our side: a record is only served after it is stored. Whether the Authority stored it is still not reported back. |
+| Exact field list, units and schema | Now defined by us in the API specification. The Authority still needs to accept it. |
+| APC count meaning, reporting interval, timezone and longitude direction | **Still open.** The API labels these as unverified. |
+| Route start and end events | **Still open.** No data source. |
+| Equipment-health fields | **Still open.** Only connection status is provided. |
+
+**Not yet done:** the API is built and tested in this repository but is
+switched off and **not deployed**. The proxy route, the Authority's API key and
+its IP addresses still need to be set up. The full specification is
+[Authority pull API](authority-api.md).
+
 ## 6. Message fields
 
 These are the tender's fields, not a validated production schema. Labels
@@ -663,3 +729,5 @@ Footnotes refer to the PDF linked in Appendix A. Page numbers are
 [^envelope-conflict]: 314 / 310, binary MQTT/JSON description; 320-340 / 316-336, control-packet examples.
 [^sequence]: 323 / 319, 326 / 322 and 329 / 325, sequence descriptions; 338 / 334, PUBACK.
 [^ack-conflict]: 338 / 334, PUBACK; 334 / 330, route-end table/JSON.
+[^pull-decision]: Not in the tender. Operator report of the Authority meeting on 9 December 2026; no written Authority confirmation yet.
+[^pull-api]: Not in the tender. [Authority pull API](authority-api.md), implemented in commit `90d69f0`; controls chosen by the operator on 9 December 2026.
