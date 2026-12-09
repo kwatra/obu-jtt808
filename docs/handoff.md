@@ -11,42 +11,42 @@ document sequence before changing or deploying anything.
 
 ### Active CAN release
 
-**Source-IP policy deployment status:** the source-only change is published in
-[`c9598989cee2898c1a58d84f0bc13b557089272e`](https://github.com/kwatra/obu-jtt808/commit/c9598989cee2898c1a58d84f0bc13b557089272e),
-but both activation attempts rolled back. The APC runtime pin below remains active.
-The second attempt passed served browsers and four observations, then exceeded
-the remaining final-audit budget. Further deployment is blocked pending a
-reviewed timing/performance correction; safety deadlines were not relaxed.
-See the [attempt record](#source-ip-policy-attempt-and-confirmed-rollback-9-december-2026).
+**Source-IP-independent admission is deployed and finalized**, at
+**9 December 2026, 09:03:58 UTC / 14:33:58 IST**. Only `service.py` changed
+in production: the previously published
+[`c9598989cee2898c1a58d84f0bc13b557089272e`](https://github.com/kwatra/obu-jtt808/commit/c9598989cee2898c1a58d84f0bc13b557089272e)
+bytes were deployed using tooling frozen at
+[`d4fa14bef0186bc7e6f48f57b4ad9ef6601f9a46`](https://github.com/kwatra/obu-jtt808/commit/d4fa14bef0186bc7e6f48f57b4ad9ef6601f9a46).
+Enabled enrollment and per-connection authentication remain required.
+**The newer Authority API, configuration and service wiring are not deployed.**
+See the [successful source-policy rollout](#source-ip-policy-finalized-9-december-2026).
 
-**Authenticated binary APC acceptance and the DBC filename notice are deployed
-and finalized.** The eight-file `apc-acceptance-v1` overlay finalized on
-**9 December 2026 at 05:51:57 UTC / 11:21:57 IST**. An independent guarded
-inspection at **05:54:49 UTC / 11:24:49 IST** confirmed the same runtime source,
-manifest, readiness and seven finalized lineage specifications. The original Vidya mappings remain
-inherited. See the [successful rollout record](#apc-command-cap-removal-and-deployment-retry-9-december-2026).
-The [earlier rollback record](#apc-acceptance-rollout-and-confirmed-rollback-9-december-2026)
-is historical, not the current runtime pin.
+Authenticated binary APC acceptance, the DBC filename notice, original Vidya
+mappings and all served assets remain inherited from the earlier
+[finalized APC release](#apc-command-cap-removal-and-deployment-retry-9-december-2026).
+The [source-policy rollback attempts](#source-ip-policy-attempt-and-confirmed-rollback-9-december-2026)
+are historical, not the current runtime pin.
 
 | Item | Verified current value |
 |---|---|
-| Runtime source | [`828a42bd27f62c0e7e5d27035078f969aa7ab081`](https://github.com/kwatra/obu-jtt808/commit/828a42bd27f62c0e7e5d27035078f969aa7ab081) |
-| Active release | `/opt/obu-jtt808/releases/live-828a42bd27f62c0e7e5d27035078f969aa7ab081-20261209T054048Z` |
-| Manifest SHA-256 | `4a64d6cab403c7149a975cf60decde2c22470106613d3259af2f1cd7a2212f65` |
-| Previous release / rollback target | `/opt/obu-jtt808/releases/live-df3b8d281f161f56da217cb37fc68705fea45685-20260930T123726Z` |
-| Backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-828a42bd27f6-20261209T054048Z` |
-| Latest application restart / recovery | `2026-12-09T08:16:04Z`; PID `702977`, active and ready, zero automatic restarts at source-policy rollback readback |
+| Runtime provenance | Composite: baseline `828a42bd27f62c0e7e5d27035078f969aa7ab081`, plus `service.py` from `c9598989cee2898c1a58d84f0bc13b557089272e` |
+| Deployment/tooling source | `d4fa14bef0186bc7e6f48f57b4ad9ef6601f9a46`; not its complete application tree |
+| Active release | `/opt/obu-jtt808/releases/live-d4fa14bef0186bc7e6f48f57b4ad9ef6601f9a46-20261209T085241Z` |
+| Manifest SHA-256 | `43e0369107b733cc88822d004c16efa178827062415d9f8af819170d432b2344` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-828a42bd27f62c0e7e5d27035078f969aa7ab081-20261209T054048Z` |
+| Backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-d4fa14bef018-20261209T085241Z` |
+| Latest application restart | `2026-12-09T08:57:24Z`; PID `703784`, active and ready, zero automatic restarts at finalization |
 | CAN / APC pages | <https://13.234.212.151/can> / <https://13.234.212.151/apc>, existing authenticated Caddy |
-| Full inventory checked at finalization | 41 cards; six enabled identities, no approved terminals active |
-| Last accepted arrival at acceptance preflight/backup | `2026-12-08T22:34:43.733+00:00`; no fresh physical-ingest continuity established |
-| Published source readback | All 43 changed paths since the predecessor byte-verified from `main` before preparation |
+| Full inventory checked at finalization | 44 cards; six enabled identities; preflight had no active approved targets |
+| Last accepted arrival in final database audit | `2026-12-09T09:03:05.773+00:00`; aggregate traffic resumed, but targeted physical continuity remains unverified |
+| Published source readback | All 25 changed paths since the predecessor byte-verified from `main`; selected runtime also matched its historical `main` receipt |
 
 | Changed runtime file | Verified SHA-256 |
 |---|---|
 | `apc.py` | `367e35b307c4c8330458e51622168068b698d67e899f971c707101e7f3a9acdb` |
 | `dashboard.py` | `3fecc427189071fe65d29dcd809eb4f75d1f77f230c7cd7c37427b0f852912a9` |
 | `protocol.py` | `2163ae47375c9cd02bc18a54aabb565a82548bd4850bcb701a2f5d1fd9a0904b` |
-| `service.py` | `bdc11020c041faa31105e06eb8c1a5c0ff2ba1b949f65e745bb8eb852139e286` |
+| `service.py` (only file changed in this rollout) | `56c7a059a32577c96aab6a19c1b12e30cdec235849ab30311ff0cfd8ccb5bc02` |
 | `can.html` | `2231d6215a69fbc0b67a080aef2cb3760093b463e6da5103be6390dfefa9d6e0` |
 | `apc.html` | `7acadf7367a659f99f7134e28b7faf9646213316ad598e81b34f1d18ade165e6` |
 | `apc.js` | `92bb9cdc1f0a65c436c7ba5380cd5f0d63c0386ff6f448074f100578b83afb9b` |
@@ -69,37 +69,35 @@ reports, retained 16 arrivals, verified authentication, commit-before-ACK and
 negative cases, and wrote nothing to the production database.
 
 The operator approved preserving the already public TCP6807 rule and quiet-
-fleet operation, not changing authentication, registry enrollment or physical/
-regulatory destinations. No approved terminal was active, so neither physical
-continuity nor fresh physical APC delivery was established. Complete installed-
-code/profile audits, served-asset hashes and synthetic browser checks, four
-30-second observation intervals and the final full audit passed. Finalization
-confirmed unchanged prior database rows, schema, protected configuration,
-non-overlay runtime and predecessor release, then disarmed the rollback timer.
+fleet operation, then explicitly requested skipping repeated browser checks
+and doubling verification time. Both controller and VM rollback windows were
+960 seconds, retaining the 60-second controller reserve; the independent SSH
+restoration watchdog was 1,440 seconds. Passing browser evidence from the prior
+preparation was reused only after matching every served asset. Live served
+hashes, full installed-code/profile audits, four 30-second observations and the
+final complete audit passed. Finalization confirmed unchanged prior rows,
+schema, 16 protected files, non-overlay runtime and predecessor release, then
+durably marked finalization and disarmed the rollback timer. No authentication,
+registry enrollment or physical/regulatory destination was changed.
 
-After the operator-directed command-cap removal, latest full command
-`python -m unittest discover -s tests -v` ran 480 tests in 145.380 seconds:
-479 passed and one expected optional-capture skip. The focused
-APC-deadline/deployment/identity-observation/staged-resume run passed 38 tests.
-The earlier intermittent CAN-scale deadline errors remain recorded in the
-archive; this passing run does not establish a performance fix. No assertion,
-API deadline, source bound, preservation check or independent rollback timer
-was relaxed.
+The last full application command `python -m unittest discover -s tests -v`
+for the source-policy implementation ran 487 tests in 133.318 seconds:
+486 passed and one expected optional-capture skip. For the new rollout controls,
+147 non-browser deployment regressions passed in 16.458 seconds; the exact
+command is in the successful rollout record. Browser suites were not rerun
+after the operator's skip instruction. Earlier failures and recovery evidence
+remain in the archive; this success does not establish a performance fix.
 
 At closure the exact [reviewed firewall](#aws-and-firewall-baseline) was
 restored, temporary SSH closed, public 80/9108/9110 stayed closed and HTTPS
 returned 401 with valid TLS. All owned watchdogs retired and exited 0.
 The certificate expires December 12 at `17:25:42Z`; renewal was not changed
-or verified. The operator explicitly instructed removing the fixed 90-second
-command cap and completing deployment. The
-acceptance-profile controller now uses the remaining 480-second rollback
-window minus a 60-second margin for activation/finalization, and caps served
-checks/read-only retries to the same deadline. Other profiles are unchanged.
-Activation took 120.922 seconds and finalization 111.078 seconds, both longer
-than the removed cap; the complete rollout fit the unchanged outer window.
-The runtime source pin above remains authoritative when later documentation-
-only commits advance `main`. Future changes require fresh target/pin inspection
-and backups, not reuse of an old preparation or restore payload.
+or verified. The source-IP-only controller now uses the remaining 960-second
+rollback window minus a 60-second margin. Other profiles retain 480 seconds.
+Activation took 128.250 seconds and finalization 123.453 seconds; all checks fit
+the approved doubled window. The composite runtime provenance above, not the
+complete application tree at the tooling commit, is authoritative when `main`
+advances. Future changes require fresh target/pin inspection and backups.
 
 ### Source-IP rotation tooling
 
@@ -401,7 +399,87 @@ matched; it now uses the existing oracle lifecycle without relaxing tolerances.
 
 ## Historical checkpoint archive
 
+### Source-IP policy finalized, 9 December 2026
+
+The operator explicitly requested deployment with repeated browsers skipped and
+verification time doubled, then selected **source-IP changes only; Authority API
+undeployed**. Rollout controls were published in
+`ab33afcbc73766965234c173f5ea9c939ab86db1`; a byte-exact Windows receipt-loading
+correction followed in `d4fa14bef0186bc7e6f48f57b4ad9ef6601f9a46`. The first
+local preparation correctly rejected normalized CRLF proof bytes before any
+cloud mutation. The correction preserves the original receipt bytes and has a
+mutation-rejection regression. Old incomplete preparations were retained.
+
+All 25 changed paths from the deployed baseline to the final tooling pin were
+read back byte-for-byte from `main`. The separately selected runtime source,
+`c9598989cee2898c1a58d84f0bc13b557089272e`, also matched its historical
+`main` receipt and was verified as an ancestor of the tooling commit. The
+archive contained exactly `jtt808_server/service.py`, SHA-256
+`56c7a059a32577c96aab6a19c1b12e30cdec235849ab30311ff0cfd8ccb5bc02`.
+No Authority API module, new configuration, registry entry, service wiring or
+Caddy change was included. Baseline backend path membership and hashes were
+verified against the live release, and non-overlay runtime remained unchanged.
+
+Fresh inspection confirmed account `048364544825`, Region `ap-south-1`,
+instance `obu-jtt808-pilot`, IP `13.234.212.151`, the original APC source
+`828a42bd27f62c0e7e5d27035078f969aa7ab081` and manifest
+`4a64d6cab403c7149a975cf60decde2c22470106613d3259af2f1cd7a2212f65`.
+Encrypted database and 16 protected-file backups at
+`/var/backups/obu-jtt808/live-dashboard-d4fa14bef018-20261209T085241Z`
+passed decryption byte comparison, registry inspection and SQLite integrity
+`ok`. Staging completed at `08:54:49Z` and closed its temporary SSH window.
+
+Under a separate fresh guarded window, the candidate restarted at `08:57:24Z`,
+PID `703784`, and finalized at `09:03:58Z` / `14:33:58 IST`. Active release:
+`/opt/obu-jtt808/releases/live-d4fa14bef0186bc7e6f48f57b4ad9ef6601f9a46-20261209T085241Z`.
+Manifest SHA-256:
+`43e0369107b733cc88822d004c16efa178827062415d9f8af819170d432b2344`.
+The original APC release remains the retained rollback target. Final readiness
+was `ready`, database `open`, plain listener present, zero automatic application
+restarts, and the original Caddy PID `44399` unchanged.
+
+Both controller and VM automatic rollback were 960 seconds, with a 60-second
+controller reserve and an independent 1,440-second SSH restoration watchdog.
+All browser evidence from preparation
+`0ea8dbf1da4605d176fc98cf4878642282bf48a5` was hash-verified and explicitly
+recorded as reused. No browser process was run for this retry; live served
+assets were still downloaded and hash-checked. All four 30-second observations
+passed. Activation command took 128.250 seconds; finalization took 123.453
+seconds, including a 122.392-second complete audit.
+
+Installed-code isolated socket/SQLite checks verified both header editions,
+roaming acceptance despite nonmatching CIDRs, enabled enrollment, authentication,
+negative cases, and commit-before-ACK. The source-policy check retained 24
+synthetic arrivals; inherited APC acceptance retained 16 and accepted four.
+Neither wrote to the production database. Full real-database audits confirmed
+old rows, schema, protected configuration, predecessor and non-overlay runtime
+unchanged. At the final database snapshot, raw/messages were 96,298, locations
+35,834, accepted 54,079 and migrations one. Since backup there were 1,433 new
+raw arrivals and 1,171 accepted; the latest accepted timestamp was
+`09:03:05.773Z`. These aggregate observations do not certify every physical
+device or fresh physical APC delivery; the preflight active-target set was empty.
+
+Finalization durably wrote its marker and confirmed the independent VM rollback
+timer inactive. Both temporary SSH windows restored the exact baseline
+firewall, public 22/80/9108/9110 remained closed, HTTPS returned authenticated
+401 with verified TLS, and both watchdogs retired and exited 0. No firewall
+broadening, enrollment, physical OBU or regulatory-destination change occurred.
+Certificate expiry remains December 12, `17:25:42Z`; renewal was not verified.
+
+The final non-browser regression command passed **147 tests in 16.458 seconds**:
+
+```powershell
+python -m unittest tests.test_source_ip_policy tests.test_apc_deadline tests.test_apc_deployment tests.test_dashboard_deployment_guards tests.test_vidya_staged_resume tests.test_vidya_deployment tests.test_source_identity_deployment tests.test_main_readback tests.test_deployment_security tests.test_dashboard_deployment tests.test_can_deployment tests.test_can_signal_deployment tests.test_can_fleet_deployment -v
+```
+
+PowerShell provisioner parsing, Bash installer syntax, documentation links and
+whitespace checks passed. These local checks are distinct from the AWS
+finalization evidence above.
+
 ### Source-IP policy attempt and confirmed rollback, 9 December 2026
+
+**Superseded by the successful rollout above.** The following records preserve
+the earlier failures; their "not deployed" status applied at the time.
 
 The second candidate,
 `0ea8dbf1da4605d176fc98cf4878642282bf48a5`, was prepared after publishing
