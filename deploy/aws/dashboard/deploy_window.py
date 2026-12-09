@@ -75,10 +75,11 @@ def command(args, timeout=300, *, env=None, input_bytes=None, cwd=None):
     return result.stdout
 
 
-def read_command(args, timeout):
+def read_command(args, timeout, *, deadline=None):
     for attempt in range(3):
         try:
-            return command(args, timeout)
+            limit = remaining_timeout(deadline, timeout) if deadline is not None else timeout
+            return command(args, limit)
         except SSHTransportError:
             if attempt == 2:
                 raise
@@ -86,9 +87,13 @@ def read_command(args, timeout):
             time.sleep(2)
 
 
-def remote(shell, timeout=300, *, read_only=False):
+def remote(shell, timeout=300, *, read_only=False, deadline=None):
+    assert timeout is not None or deadline is not None, "A command timeout or rollback deadline is required"
     runner = read_command if read_only else command
-    output = runner(["ssh", *SSH, HOST, shell], timeout).decode("utf-8")
+    timing = {"deadline": deadline} if read_only and deadline is not None else {}
+    if deadline is not None:
+        timeout = remaining_timeout(deadline, timeout)
+    output = runner(["ssh", *SSH, HOST, shell], timeout, **timing).decode("utf-8")
     objects = []
     for line in output.splitlines():
         value = json.loads(line)
@@ -224,6 +229,12 @@ def prepared_harnesses(commit):
 
 def budget(deadline, seconds):
     assert deadline - time.monotonic() > seconds + 60, "Validation budget exhausted; roll back with margin"
+
+
+def remaining_timeout(deadline, maximum=None):
+    remaining = deadline - time.monotonic() - 60
+    assert remaining > 0, "Validation budget exhausted; roll back with margin"
+    return remaining if maximum is None else min(maximum, remaining)
 
 
 def ingest_observed(result, allow_quiet_fleet):

@@ -78,20 +78,29 @@ audit duration was measured. A read-only alternative full-row query took
 within budget. CPU burst capacity was approximately 100%, so CPU-credit
 exhaustion is not supported by the observed AWS metrics.
 
-Latest full command `python -m unittest discover -s tests -v` ran 475 tests:
-473 passed, one expected optional-capture skip and the existing CAN-scale
-two-second `_activity_counts` deadline error. All APC tests passed; the
-focused snapshot/deployment/settings run passed 50 tests and four additional
-snapshot/readback tests passed. No assertion, API deadline, source bound,
-preservation check, activation limit or rollback timer was relaxed.
+After the operator-directed command-cap removal, latest full command
+`python -m unittest discover -s tests -v` ran 480 tests in 145.380 seconds:
+479 passed and one expected optional-capture skip. The focused
+APC-deadline/deployment/identity-observation/staged-resume run passed 38 tests.
+The earlier intermittent CAN-scale deadline errors remain recorded in the
+archive; this passing run does not establish a performance fix. No assertion,
+API deadline, source bound, preservation check or independent rollback timer
+was relaxed.
 
 At closure the exact [reviewed firewall](#aws-and-firewall-baseline) was
 restored, temporary SSH closed, public 80/9108/9110 stayed closed and HTTPS
 returned 401 with valid TLS. All owned watchdogs retired and exited 0.
 The certificate expires December 12 at `17:25:42Z`; renewal was not changed
 or verified. Further rollout is blocked on fitting all mandatory audits within
-the unchanged deadline. Do not retry blindly, reuse this stale backup,
-truncate the inventory, omit audits or extend deadlines.
+the overall rollback window. The operator subsequently explicitly instructed
+removing the fixed 90-second command cap and completing deployment. The
+acceptance-profile controller now uses the remaining 480-second rollback
+window minus a 60-second margin for activation/finalization, and caps served
+checks/read-only retries to the same deadline. Other profiles are unchanged.
+That source change is not another completed deployment. A new frozen source,
+fresh backup and full verification are required. Do not retry blindly, reuse
+the stale backup, truncate the inventory, omit audits or remove the independent
+rollback/SSH guards.
 
 ### Source-IP rotation tooling
 

@@ -27,7 +27,8 @@ def artifact_root(commit, *, source_identity=False, vidya=False, apc=False):
     return settings.STATE / (("apc-" if apc else "vidya-" if vidya else "source-identity-" if source_identity else "can-") + commit)
 
 
-def can_browser(assets, commit, *, signals=False, plots=False, identity=False, vidya=False, apc=False):
+def can_browser(assets, commit, *, signals=False, plots=False, identity=False, vidya=False, apc=False,
+                deadline=None):
     assert not plots or signals
     assert not identity or plots
     paths = ["tests/test_can_dashboard.py", "tests/can_dashboard_browser.js",
@@ -74,7 +75,9 @@ def can_browser(assets, commit, *, signals=False, plots=False, identity=False, v
         " assert result.wasSuccessful() and result.testsRun==" + str(len(cases)) + " and not result.skipped\n"
     )
     environment = {"env": {**os.environ, "JTT808_TEST_BROWSER": settings.browser(deploy.CONFIG)}} if identity else {}
-    deploy.command(["python", "-c", script], timeout=120, **environment)
+    deploy.command(["python", "-c", script],
+                   timeout=deploy.remaining_timeout(deadline, 120) if deadline is not None else 120,
+                   **environment)
     return {"actual_can_browser": True, "numeric_signal_browser": signals, "source_identity_browser": identity,
             "source_scoped_map_browser": identity,
             "fleet_browser": plots, "synthetic_only": True, **({"vidya_browser": True} if vidya else {}),
@@ -89,10 +92,12 @@ def identity_tools():
     return source_identity_deploy
 
 
-def profile_browser(assets, spec):
+def profile_browser(assets, spec, *, deadline=None):
+    timing = {"deadline": deadline} if deadline is not None else {}
     if spec["release_profile"] in profile.APC_PROFILES:
         identity_tools().pin_sources(spec["commit"])
-        return can_browser(assets, spec["commit"], signals=True, plots=True, identity=True, vidya=True, apc=True)
+        return can_browser(assets, spec["commit"], signals=True, plots=True, identity=True, vidya=True,
+                           apc=True, **timing)
     if spec["release_profile"] == profile.VIDYA_PROFILE:
         identity_tools().pin_sources(spec["commit"])
         return can_browser(assets, spec["commit"], signals=True, plots=True, identity=True, vidya=True)
@@ -239,8 +244,9 @@ def validate_prepared(commit, base, feature_base, *, previous_spec=None, ancesto
     return root, spec
 
 
-def served_check(root, spec, previous, deadline):
-    deploy.budget(deadline, 280)
+def served_check(root, spec, previous, deadline, *, adaptive=False):
+    deploy.budget(deadline, 0 if adaptive else 280)
+    timing = {"deadline": deadline} if adaptive else {}
     folder = guard.ROOT / "served-can-assets"
     folder.mkdir()
     inherited = {**previous["inherited_vendor_sha256"], profile.OLD_JS: previous["live_asset_sha256"][profile.OLD_JS]}
@@ -250,22 +256,26 @@ def served_check(root, spec, previous, deadline):
                  else "/" if name == "index.html" else "/assets/" + name)
         code = "import sys,urllib.request;sys.stdout.buffer.write(urllib.request.urlopen(" + repr(
             "http://127.0.0.1:9110" + route) + ",timeout=15).read())"
-        blob = deploy.read_command(["ssh", *deploy.SSH, deploy.HOST, "python3 -c " + shlex.quote(code)], 30)
+        blob = deploy.read_command(["ssh", *deploy.SSH, deploy.HOST, "python3 -c " + shlex.quote(code)],
+                                   30, **timing)
         assert profile.sha(blob) == inherited.get(path, value["sha256"]), "Served asset mismatch: " + name
         (folder / name).write_bytes(blob)
     result = {"kind": "can_served_browser_verified",
-              "location": deploy.run_browser(root / "base-tests", folder, 90),
-              "can": profile_browser(folder, spec),
+              "location": deploy.run_browser(
+                  root / "base-tests", folder,
+                  deploy.remaining_timeout(deadline, 90) if adaptive else 90),
+              "can": profile_browser(folder, spec, **timing),
               "live_payload_exported": False}
     (guard.ROOT / "served-browser.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(json.dumps({"kind": result["kind"], "location_browser_errors": result["location"]["browser_errors"],
                       "actual_can_browser": True, "live_payload_exported": False}), flush=True)
 
 
-def remote_action(operation, shell, *, timeout, read_only=False, source_identity=False):
+def remote_action(operation, shell, *, timeout, read_only=False, source_identity=False, deadline=None):
     started = time.monotonic()
     try:
-        result = deploy.remote(shell, timeout=timeout, read_only=read_only)
+        timing = {"deadline": deadline} if deadline is not None else {}
+        result = deploy.remote(shell, timeout=timeout, read_only=read_only, **timing)
     except subprocess.TimeoutExpired as error:
         if source_identity:
             phases = []
@@ -358,32 +368,36 @@ def execute(commit, base, feature_base, watchdog_run, *, previous_spec=None, his
             return
         guard.require_watchdog(watchdog_run, minimum_remaining=540)
         deadline = time.monotonic() + 480
+        timing = {"deadline": deadline} if accept_binary else {}
         attempted_activation = True
         remote_action("activate", f"sudo python3 {script} activate --work {work} --authorize-change",
-                      timeout=90, source_identity=source_identity)
-        served_check(root, spec, previous, deadline)
+                      timeout=None if accept_binary else 90, source_identity=source_identity, **timing)
+        served_check(root, spec, previous, deadline, **({"adaptive": True} if accept_binary else {}))
         for _ in range(1 if historical_data else 4):
             # Include all three read-only SSH attempts plus their retry pauses.
-            deploy.budget(deadline, 170 if source_identity else 70)
+            deploy.budget(deadline, 0 if accept_binary else 170 if source_identity else 70)
             time.sleep(30)
             result = remote_action("observe" if source_identity else "verify",
                                    f"sudo python3 {script} verify --work {work}"
                                    + (" --observation-only" if source_identity else ""),
-                                   timeout=45, read_only=True, source_identity=source_identity)[-1]
+                                   timeout=45, read_only=True, source_identity=source_identity, **timing)[-1]
         profile.require_ingest(result)
         if not historical_data and not source_identity:
             assert deploy.ingest_observed(result, False)
-        deploy.budget(deadline, 130 if source_identity else 80)
+        deploy.budget(deadline, 0 if accept_binary else 130 if source_identity else 80)
         guard.check("temporary")
         guard.public_checks()
         guard.require_watchdog(watchdog_run, minimum_remaining=150 if source_identity else 120)
         if source_identity:
             assert deploy.command(["gh", "api", "repos/" + settings.REPOSITORY + "/git/ref/heads/main",
-                                   "--jq", ".object.sha"], timeout=20).decode().strip() == commit, (
+                                   "--jq", ".object.sha"],
+                                  timeout=deploy.remaining_timeout(deadline, 20) if accept_binary else 20
+                                  ).decode().strip() == commit, (
                 "Published main moved during source-identity verification")
-            deploy.budget(deadline, 90)
+            deploy.budget(deadline, 0 if accept_binary else 90)
         finalized = remote_action("finalize", f"sudo python3 {script} finalize --work {work} --authorize-change",
-                                  timeout=90 if source_identity else 60, source_identity=source_identity)[-1]
+                                  timeout=None if accept_binary else 90 if source_identity else 60,
+                                  source_identity=source_identity, **timing)[-1]
         (guard.ROOT / "can-finalized.json").write_text(json.dumps(finalized, indent=2), encoding="utf-8")
         print(json.dumps({"kind": "can_deployment_complete", "commit": commit, "work": work,
                           "release_profile": spec["release_profile"],

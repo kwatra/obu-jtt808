@@ -644,7 +644,19 @@ operator-approved `--allow-quiet-fleet` flag. The existing per-active-terminal
 continuity requirements remain when devices are active. Synthetic capability
 is not fresh physical-APC delivery. Staging, backup, preservation audits, served
 hashes/browsers, independent rollback, four observations and all existing
-query/activation/SSH deadlines remain unchanged.
+API-query, overall rollback and SSH deadlines remain unchanged.
+
+Following the operator's explicit instruction on 9 December, this acceptance
+profile no longer has the fixed 90-second activation/finalization command cap.
+Those commands instead use the time remaining in the independent 480-second
+rollback window, minus a 60-second margin. Served-browser commands and
+read-only SSH retries also honor that remaining budget; elapsed time is
+recomputed before each retry. Intermediate reservations that assumed a
+90-second audit do not reject an otherwise in-budget acceptance rollout.
+All four 30-second observations and complete audits remain mandatory. Other
+release profiles retain their existing command limits. See the
+[deadline regressions](../tests/test_apc_deadline.py), which exercise full
+audits longer than 90 seconds and rollback at the outer boundary.
 
 For a target whose reviewed existing TCP6807 rule is already `0.0.0.0/0`,
 private settings may explicitly include `"preservePublicIngest": true`.
