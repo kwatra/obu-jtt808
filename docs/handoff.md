@@ -11,93 +11,90 @@ document sequence before changing or deploying anything.
 
 ### Active CAN release
 
-**Source-IP-independent admission is deployed and finalized**, at
-**9 December 2026, 09:03:58 UTC / 14:33:58 IST**. Only `service.py` changed
-in production: the previously published
-[`c9598989cee2898c1a58d84f0bc13b557089272e`](https://github.com/kwatra/obu-jtt808/commit/c9598989cee2898c1a58d84f0bc13b557089272e)
-bytes were deployed using tooling frozen at
-[`d4fa14bef0186bc7e6f48f57b4ad9ef6601f9a46`](https://github.com/kwatra/obu-jtt808/commit/d4fa14bef0186bc7e6f48f57b4ad9ef6601f9a46).
-Enabled enrollment and per-connection authentication remain required.
-**The newer Authority API, configuration and service wiring are not deployed.**
-See the [successful source-policy rollout](#source-ip-policy-finalized-9-december-2026).
+**The device-check bypass is deployed, enabled and finalized**, at
+**9 December 2026, 12:13:52 UTC / 17:43:52 IST**.
+The operator explicitly requested publication to `main`, deployment and a
+restart with checks disabled, then confirmed bypassing registry membership,
+enabled status, authentication comparison and prerequisite authentication on
+the already public TCP6807 listener. This permits terminal impersonation,
+unverified telemetry and storage growth; it is not device enrollment.
+**The newer Authority API, configuration and service wiring remain undeployed.**
 
-Authenticated binary APC acceptance, the DBC filename notice, original Vidya
-mappings and all served assets remain inherited from the earlier
-[finalized APC release](#apc-command-cap-removal-and-deployment-retry-9-december-2026).
-The [source-policy rollback attempts](#source-ip-policy-attempt-and-confirmed-rollback-9-december-2026)
-are historical, not the current runtime pin.
+Published implementation:
+[`e7ad45c997b94c5316977a3d44e36471cbfc1053`](https://github.com/kwatra/obu-jtt808/commit/e7ad45c997b94c5316977a3d44e36471cbfc1053).
+Sanitized failure diagnostics:
+[`cf4118df821c8d250f57b5b32d450bfb041f746e`](https://github.com/kwatra/obu-jtt808/commit/cf4118df821c8d250f57b5b32d450bfb041f746e).
+Finalized source/tooling:
+[`37bf0aa0d44e61c61c9df37a6ae078a80530dd1f`](https://github.com/kwatra/obu-jtt808/commit/37bf0aa0d44e61c61c9df37a6ae078a80530dd1f).
+Every one of the 11 net changed application, helper, test and documentation
+paths since `8a4dacba25b3a96e6504fa06ad7877e4e60c01e4` was read back
+byte-for-byte through GitHub's `main` reference before deployment.
 
 | Item | Verified current value |
 |---|---|
-| Runtime provenance | Composite: baseline `828a42bd27f62c0e7e5d27035078f969aa7ab081`, plus `service.py` from `c9598989cee2898c1a58d84f0bc13b557089272e` |
-| Deployment/tooling source | `d4fa14bef0186bc7e6f48f57b4ad9ef6601f9a46`; not its complete application tree |
-| Active release | `/opt/obu-jtt808/releases/live-d4fa14bef0186bc7e6f48f57b4ad9ef6601f9a46-20261209T085241Z` |
-| Manifest SHA-256 | `43e0369107b733cc88822d004c16efa178827062415d9f8af819170d432b2344` |
-| Previous release / rollback target | `/opt/obu-jtt808/releases/live-828a42bd27f62c0e7e5d27035078f969aa7ab081-20261209T054048Z` |
-| Backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-d4fa14bef018-20261209T085241Z` |
-| Latest application restart | `2026-12-09T08:57:24Z`; PID `703784`, active and ready, zero automatic restarts at finalization |
+| Runtime provenance | Prior composite `live-d4fa14b...-20261209T085241Z`, plus only the three uniquely anchored bypass feature deltas; not the complete application tree at the deployment SHA |
+| Underlying source pins | `cli.py` and `config.py`: `828a42bd27f62c0e7e5d27035078f969aa7ab081`; `service.py`: `c9598989cee2898c1a58d84f0bc13b557089272e` |
+| Deployment/tooling source | `37bf0aa0d44e61c61c9df37a6ae078a80530dd1f` |
+| Active release | `/opt/obu-jtt808/releases/live-37bf0aa0d44e61c61c9df37a6ae078a80530dd1f-20261209T120640Z` |
+| Manifest SHA-256 | `2e5a340536d56ad9135b2e1fba24eaae03f6ffc21912f59c70f58cf013a47a22` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-d4fa14bef0186bc7e6f48f57b4ad9ef6601f9a46-20261209T085241Z` |
+| Backup / rollback work | `/var/backups/obu-jtt808/device-checks-37bf0aa0d44e-20261209T120640Z` |
+| Effective process setting | `JTT808_DISABLE_DEVICE_CHECKS=true`, read from the restarted process; loopback metric `jtt808_device_checks_disabled 1` |
+| Persistent override | `/etc/systemd/system/obu-jtt808.service.d/90-disable-device-checks.conf`; the only protected-file addition |
+| Latest application restart | `2026-12-09T12:10:03Z`; PID `708495`, active and ready, zero automatic restarts at finalization |
 | CAN / APC pages | <https://13.234.212.151/can> / <https://13.234.212.151/apc>, existing authenticated Caddy |
-| Full inventory checked at finalization | 44 cards; six enabled identities; preflight had no active approved targets |
-| Last accepted arrival in final database audit | `2026-12-09T09:03:05.773+00:00`; aggregate traffic resumed, but targeted physical continuity remains unverified |
-| Published source readback | All 25 changed paths since the predecessor byte-verified from `main`; selected runtime also matched its historical `main` receipt |
+| Full inventory checked at finalization | 44 cards; all six pre-existing active terminal/message-class streams resumed |
+| Final database audit fence | Raw arrival `110496`, latest accepted `2026-12-09T12:12:23.458+00:00`; 110496 raw/messages, 43470 logical locations, unchanged schema |
 
 | Changed runtime file | Verified SHA-256 |
 |---|---|
-| `apc.py` | `367e35b307c4c8330458e51622168068b698d67e899f971c707101e7f3a9acdb` |
-| `dashboard.py` | `3fecc427189071fe65d29dcd809eb4f75d1f77f230c7cd7c37427b0f852912a9` |
-| `protocol.py` | `2163ae47375c9cd02bc18a54aabb565a82548bd4850bcb701a2f5d1fd9a0904b` |
-| `service.py` (only file changed in this rollout) | `56c7a059a32577c96aab6a19c1b12e30cdec235849ab30311ff0cfd8ccb5bc02` |
-| `can.html` | `2231d6215a69fbc0b67a080aef2cb3760093b463e6da5103be6390dfefa9d6e0` |
-| `apc.html` | `7acadf7367a659f99f7134e28b7faf9646213316ad598e81b34f1d18ade165e6` |
-| `apc.js` | `92bb9cdc1f0a65c436c7ba5380cd5f0d63c0386ff6f448074f100578b83afb9b` |
-| `apc.css` | `a74b979a0d07418e806fe0456fb6d17a6b62fbf54c91f16334c8ec4d53fa98cc` |
+| `cli.py` | `f5bbc31fe3ffa2e8cb206a2fd5028a8c1107ebffebe6d691503f2d337af5703f` |
+| `config.py` | `15974591227614f47a372ab3101fbfffe48824a7a444b15c8b7b4bdbcf747c8d` |
+| `service.py` | `27c76cd097a3ff58ce824cb1c94e1832bfc73a13b56df2ddbdd132dcfce6090f` |
 
-Decoding remains the reviewed static Vidya mappings: 27 scalar
-measurements/limits plus nine indexed field slots across ten exact CAN IDs.
-Legacy J1939 remains separately selectable. The original DBC is now archived
-byte-for-byte under [`dbc`](../dbc/README.md); storing it does not make the
-runtime load it dynamically. See the [mapping contract](vidya-can-dictionary.md).
-The source-file notice is now served by the finalized `can.html`.
+After the restart, the audit observed accepted heartbeats (30), registration
+(1), authentication (6), locations (444), CAN uploads (27) and JSON status
+`0x0B12` (6). No `0x0B19` APC report appeared in that post-restart audit
+through `12:12:24.473 UTC`; physical passenger-count reception is still
+unverified. Accepted authentication is explicitly recorded as bypassed, not
+proof that a secret matched or that a sender is genuine.
 
-The active runtime accepts Chemito `0x0B19` through the existing authenticated,
-transactional raw/decoded-message path; it creates no APC table, JSON import,
-location or passenger aggregation. Binary arrivals do not populate the separate
-JSON-import APC snapshot page. See
-[acceptance semantics](apc-data.md#authenticated-binary-apc-acceptance).
-Installed-code isolated socket/SQLite verification accepted four synthetic
-reports, retained 16 arrivals, verified authentication, commit-before-ACK and
-negative cases, and wrote nothing to the production database.
+Checksums, parsing, unsupported-message/encryption/subpackaging rejection,
+one-terminal-per-connection consistency, bounded resources, transactional
+commit-before-success ACK and existing location deduplication remain enforced.
+Registration returns public `DEVICE-CHECKS-DISABLED`, never an enrolled secret.
+The registry, all inherited runtime outside the three files, existing protected
+files and predecessor release were hash-checked unchanged. Encrypted online
+SQLite and protected-file backups were verified by decryption; a full retained-row
+comparison and schema audit passed. These remain same-VM backups, not off-host
+disaster recovery.
 
-The operator approved preserving the already public TCP6807 rule and quiet-
-fleet operation, then explicitly requested skipping repeated browser checks
-and doubling verification time. Both controller and VM rollback windows were
-960 seconds, retaining the 60-second controller reserve; the independent SSH
-restoration watchdog was 1,440 seconds. Passing browser evidence from the prior
-preparation was reused only after matching every served asset. Live served
-hashes, full installed-code/profile audits, four 30-second observations and the
-final complete audit passed. Finalization confirmed unchanged prior rows,
-schema, 16 protected files, non-overlay runtime and predecessor release, then
-durably marked finalization and disarmed the rollback timer. No authentication,
-registry enrollment or physical/regulatory destination was changed.
+Four 30-second observations and the complete 44-card dashboard/replay/privacy
+audit passed. Installed-code legacy/2019 socket probes used temporary synthetic
+databases, verified bypass/default enforcement and commit-before-ACK, and did
+not write the production database. The 960-second VM rollback was disarmed only
+after durable finalization. Temporary SSH was closed, the complete firewall
+restored, and the independent 1,440-second watchdog retired and exited 0.
+HTTPS returned authenticated 401 with verified TLS; the certificate now
+observed expires `2026-12-16T01:55:42Z`. Its renewal mechanism was not changed
+or independently investigated.
 
-The last full application command `python -m unittest discover -s tests -v`
-for the source-policy implementation ran 487 tests in 133.318 seconds:
-486 passed and one expected optional-capture skip. For the new rollout controls,
-147 non-browser deployment regressions passed in 16.458 seconds; the exact
-command is in the successful rollout record. Browser suites were not rerun
-after the operator's skip instruction. Earlier failures and recovery evidence
-remain in the archive; this success does not establish a performance fix.
+The full `python -m unittest discover -s tests -v` run passed 526 of 527
+tests with one expected optional-capture skip in 166.145 seconds. After the
+approved deployment-timeout adjustment, the 151 affected deployment regressions
+passed in 37.238 seconds; the exact command and earlier failed attempts are in
+the [bypass rollout record](#device-check-bypass-rollout-9-december-2026).
+PowerShell/Bash syntax, document links and whitespace checks passed.
 
-At closure the exact [reviewed firewall](#aws-and-firewall-baseline) was
-restored, temporary SSH closed, public 80/9108/9110 stayed closed and HTTPS
-returned 401 with valid TLS. All owned watchdogs retired and exited 0.
-The certificate expires December 12 at `17:25:42Z`; renewal was not changed
-or verified. The source-IP-only controller now uses the remaining 960-second
-rollback window minus a 60-second margin. Other profiles retain 480 seconds.
-Activation took 128.250 seconds and finalization 123.453 seconds; all checks fit
-the approved doubled window. The composite runtime provenance above, not the
-complete application tree at the tooling commit, is authoritative when `main`
-advances. Future changes require fresh target/pin inspection and backups.
+All served assets, static Vidya/J1939 mappings, DBC notice, protocol decoder,
+storage and JSON-import APC page remain inherited. Live binary APC still creates
+no passenger aggregation or JSON import; it does not populate `/apc`.
+See [bypass semantics and reversal](server.md#explicit-device-check-bypass)
+and the [dedicated deployment path](dashboard-deployment.md).
+The flag persists across restart until explicitly reversed; restore
+`false`/remove the override and perform an approved restart to restore
+registry/authentication enforcement. A future inspection or rollout needs
+fresh target, complete-firewall and composite-runtime pins.
 
 ### Source-IP rotation tooling
 
@@ -177,7 +174,7 @@ served bytes rather than rewriting vendor files.
 
 ### AWS and firewall baseline
 
-**9 December acceptance-attempt closure (latest independent readback):**
+**9 December device-check-bypass closure (latest independent readback):**
 TCP6807 is `0.0.0.0/0`, already present and explicitly approved for preservation.
 TCP22 is exactly `49.207.195.162/32`, `49.207.196.235/32`,
 `49.207.201.173/32`, `49.207.204.12/32` plus `lightsail-connect`;
@@ -185,8 +182,9 @@ TCP443 is `0.0.0.0/0`. No IPv6 rule is present. Temporary controller
 `49.207.223.77/32` was removed after each guarded operation. Public
 22/80/9108/9110 were closed at closure; HTTPS returned authenticated 401
 with verified TLS. These are recorded observations, never a future restore
-payload. The rollout did not broaden ingest, change the registry or enroll
-devices.
+payload. The rollout did not broaden network ingress, change the registry or
+enroll devices. Application registry/authentication enforcement is now explicitly
+bypassed as recorded in the [active release](#active-can-release).
 
 **8 December APC-attempt recovery closure (historical readback):**
 TCP6807 is exactly `106.194.104.5/32`, `106.210.37.52/32`,
@@ -398,6 +396,168 @@ and tolerances remain. The new browser oracle initially omitted Leaflet's
 matched; it now uses the existing oracle lifecycle without relaxing tolerances.
 
 ## Historical checkpoint archive
+
+### Device-check bypass rollout, 9 December 2026
+
+The operator requested a flag disabling device checks, publication to `main`,
+production deployment and restart with the flag enabled. The approved scope
+bypasses registry membership/enabled status, authentication comparison and the
+authenticated-session prerequisite, while preserving protocol/storage/resource
+controls and one terminal per connection. The operator acknowledged public
+TCP6807 spoofing, injection and storage-growth risks, and approved the exact
+controller SSH delta with a 1,440-second restoration watchdog plus a separate
+960-second application rollback. No physical/regulatory destination changed.
+
+Implementation was published in `e7ad45c997b94c5316977a3d44e36471cbfc1053`.
+The first staging attempt at `2026-12-09T10:35:29Z` failed during preflight,
+before backup, release switching or override creation. The firewall was restored
+and watchdog retired with exit 0. A fresh diagnostic window confirmed the old
+release, absent override, readiness, dashboard API and preflight; the original
+failure cause was not established. Sanitized exception type/source-location
+reporting was published in `cf4118df821c8d250f57b5b32d450bfb041f746e`
+without exporting exception payloads.
+
+The next attempt staged
+`/var/backups/obu-jtt808/device-checks-cf4118df821c-20261209T104335Z`.
+It restarted at `10:47:27 UTC`, PID `707192`, accepted three registrations and
+six authentication messages, and resumed all six prior terminal/message-class
+streams. Finalization failed at `10:50:34 UTC` with `TimeoutError` in
+`remote_release.http_bytes`, called by the exhaustive dashboard `api_summary`.
+The 15-second read limit, not a bypass admission assertion, stopped finalization.
+Recovery read the absent durable marker, restored the exact old release and
+removed the override. At `10:50:51 UTC`, PID `707709` was running the predecessor;
+the override was absent. The complete firewall was restored and watchdog
+retired with exit 0. This was an attempted rollout, not the active deployment.
+
+The operator then explicitly approved 60-second dashboard reads for this
+profile only, within the already bounded rollback window. No API/privacy/
+replay assertion was removed, no old test was relaxed, and other profiles kept
+their 15-second default. That adjustment was published in
+`37bf0aa0d44e61c61c9df37a6ae078a80530dd1f`; all 11 net changed paths since
+`8a4dacba25b3a96e6504fa06ad7877e4e60c01e4` were read back from `main`
+byte-for-byte before the final attempt.
+
+The final attempt used a fresh AWS identity, firewall baseline, controller
+delta, release/hash inventory and online encrypted backup. The
+`device-checks-37bf0aa0d44e-20261209T120640Z` work directory contains root-only
+backup verification, protected-file inventory, before/after trees, traffic
+fences and complete verification receipts. It finalized at `12:13:52 UTC`,
+with the active release, manifest, three runtime hashes and observed traffic
+recorded in [current state](#active-can-release). No previously retained row,
+schema, registry record, inherited non-overlay byte or other protected file
+changed. Durable finalization preceded timer disarming. All owned controller
+watchdogs exited 0 after exact firewall restoration.
+
+Local validation:
+
+```powershell
+python -m unittest discover -s tests -v
+python -m unittest tests.test_device_checks_release tests.test_deployment_audit_phases tests.test_dashboard_deployment tests.test_dashboard_deployment_guards tests.test_can_deployment tests.test_can_fleet_deployment tests.test_can_signal_deployment tests.test_apc_deployment tests.test_source_ip_policy tests.test_source_identity_observation tests.test_source_identity_deployment tests.test_vidya_deployment -v
+node tools\check_doc_links.js
+git diff --check
+```
+
+The final full application run was 527 tests in 166.145 seconds, 526 passing
+and one expected optional-capture skip. The subsequent final deployment-helper
+run passed all 151 affected cases in 37.238 seconds. Earlier, an integrated
+run hit `sqlite3.OperationalError: interrupted` in the unchanged two-second
+54,000-arrival CAN inventory test; the isolated rerun and final full run passed.
+No deadline/assertion was relaxed. Initial new bypass tests also had a wrong
+subpackaging keyword and a legacy registration body under a 2019 header; only
+those new fixtures were corrected. The existing PowerShell provisioner parsed,
+Bash installer passed `bash -n`, and documentation links/whitespace passed.
+The production-derived runtime and installed runtime probes used isolated
+synthetic databases; they are not physical APC-count evidence.
+
+### Source-IP-only resume entry before device bypass, 9 December 2026
+
+**Source-IP-independent admission is deployed and finalized**, at
+**9 December 2026, 09:03:58 UTC / 14:33:58 IST**. Only `service.py` changed
+in production: the previously published
+[`c9598989cee2898c1a58d84f0bc13b557089272e`](https://github.com/kwatra/obu-jtt808/commit/c9598989cee2898c1a58d84f0bc13b557089272e)
+bytes were deployed using tooling frozen at
+[`d4fa14bef0186bc7e6f48f57b4ad9ef6601f9a46`](https://github.com/kwatra/obu-jtt808/commit/d4fa14bef0186bc7e6f48f57b4ad9ef6601f9a46).
+Enabled enrollment and per-connection authentication remain required.
+**The newer Authority API, configuration and service wiring are not deployed.**
+See the [successful source-policy rollout](#source-ip-policy-finalized-9-december-2026).
+
+Authenticated binary APC acceptance, the DBC filename notice, original Vidya
+mappings and all served assets remain inherited from the earlier
+[finalized APC release](#apc-command-cap-removal-and-deployment-retry-9-december-2026).
+The [source-policy rollback attempts](#source-ip-policy-attempt-and-confirmed-rollback-9-december-2026)
+are historical, not the current runtime pin.
+
+| Item | Verified current value |
+|---|---|
+| Runtime provenance | Composite: baseline `828a42bd27f62c0e7e5d27035078f969aa7ab081`, plus `service.py` from `c9598989cee2898c1a58d84f0bc13b557089272e` |
+| Deployment/tooling source | `d4fa14bef0186bc7e6f48f57b4ad9ef6601f9a46`; not its complete application tree |
+| Active release | `/opt/obu-jtt808/releases/live-d4fa14bef0186bc7e6f48f57b4ad9ef6601f9a46-20261209T085241Z` |
+| Manifest SHA-256 | `43e0369107b733cc88822d004c16efa178827062415d9f8af819170d432b2344` |
+| Previous release / rollback target | `/opt/obu-jtt808/releases/live-828a42bd27f62c0e7e5d27035078f969aa7ab081-20261209T054048Z` |
+| Backup / rollback work | `/var/backups/obu-jtt808/live-dashboard-d4fa14bef018-20261209T085241Z` |
+| Latest application restart | `2026-12-09T08:57:24Z`; PID `703784`, active and ready, zero automatic restarts at finalization |
+| CAN / APC pages | <https://13.234.212.151/can> / <https://13.234.212.151/apc>, existing authenticated Caddy |
+| Full inventory checked at finalization | 44 cards; six enabled identities; preflight had no active approved targets |
+| Last accepted arrival in final database audit | `2026-12-09T09:03:05.773+00:00`; aggregate traffic resumed, but targeted physical continuity remains unverified |
+| Published source readback | All 25 changed paths since the predecessor byte-verified from `main`; selected runtime also matched its historical `main` receipt |
+
+| Changed runtime file | Verified SHA-256 |
+|---|---|
+| `apc.py` | `367e35b307c4c8330458e51622168068b698d67e899f971c707101e7f3a9acdb` |
+| `dashboard.py` | `3fecc427189071fe65d29dcd809eb4f75d1f77f230c7cd7c37427b0f852912a9` |
+| `protocol.py` | `2163ae47375c9cd02bc18a54aabb565a82548bd4850bcb701a2f5d1fd9a0904b` |
+| `service.py` (only file changed in this rollout) | `56c7a059a32577c96aab6a19c1b12e30cdec235849ab30311ff0cfd8ccb5bc02` |
+| `can.html` | `2231d6215a69fbc0b67a080aef2cb3760093b463e6da5103be6390dfefa9d6e0` |
+| `apc.html` | `7acadf7367a659f99f7134e28b7faf9646213316ad598e81b34f1d18ade165e6` |
+| `apc.js` | `92bb9cdc1f0a65c436c7ba5380cd5f0d63c0386ff6f448074f100578b83afb9b` |
+| `apc.css` | `a74b979a0d07418e806fe0456fb6d17a6b62fbf54c91f16334c8ec4d53fa98cc` |
+
+Decoding remains the reviewed static Vidya mappings: 27 scalar
+measurements/limits plus nine indexed field slots across ten exact CAN IDs.
+Legacy J1939 remains separately selectable. The original DBC is now archived
+byte-for-byte under [`dbc`](../dbc/README.md); storing it does not make the
+runtime load it dynamically. See the [mapping contract](vidya-can-dictionary.md).
+The source-file notice is now served by the finalized `can.html`.
+
+The active runtime accepts Chemito `0x0B19` through the existing authenticated,
+transactional raw/decoded-message path; it creates no APC table, JSON import,
+location or passenger aggregation. Binary arrivals do not populate the separate
+JSON-import APC snapshot page. See
+[acceptance semantics](apc-data.md#authenticated-binary-apc-acceptance).
+Installed-code isolated socket/SQLite verification accepted four synthetic
+reports, retained 16 arrivals, verified authentication, commit-before-ACK and
+negative cases, and wrote nothing to the production database.
+
+The operator approved preserving the already public TCP6807 rule and quiet-
+fleet operation, then explicitly requested skipping repeated browser checks
+and doubling verification time. Both controller and VM rollback windows were
+960 seconds, retaining the 60-second controller reserve; the independent SSH
+restoration watchdog was 1,440 seconds. Passing browser evidence from the prior
+preparation was reused only after matching every served asset. Live served
+hashes, full installed-code/profile audits, four 30-second observations and the
+final complete audit passed. Finalization confirmed unchanged prior rows,
+schema, 16 protected files, non-overlay runtime and predecessor release, then
+durably marked finalization and disarmed the rollback timer. No authentication,
+registry enrollment or physical/regulatory destination was changed.
+
+The last full application command `python -m unittest discover -s tests -v`
+for the source-policy implementation ran 487 tests in 133.318 seconds:
+486 passed and one expected optional-capture skip. For the new rollout controls,
+147 non-browser deployment regressions passed in 16.458 seconds; the exact
+command is in the successful rollout record. Browser suites were not rerun
+after the operator's skip instruction. Earlier failures and recovery evidence
+remain in the archive; this success does not establish a performance fix.
+
+At closure the exact [reviewed firewall](#aws-and-firewall-baseline) was
+restored, temporary SSH closed, public 80/9108/9110 stayed closed and HTTPS
+returned 401 with valid TLS. All owned watchdogs retired and exited 0.
+The certificate expires December 12 at `17:25:42Z`; renewal was not changed
+or verified. The source-IP-only controller now uses the remaining 960-second
+rollback window minus a 60-second margin. Other profiles retain 480 seconds.
+Activation took 128.250 seconds and finalization 123.453 seconds; all checks fit
+the approved doubled window. The composite runtime provenance above, not the
+complete application tree at the tooling commit, is authoritative when `main`
+advances. Future changes require fresh target/pin inspection and backups.
 
 ### Source-IP policy finalized, 9 December 2026
 
