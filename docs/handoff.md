@@ -102,6 +102,9 @@ fresh backup and full verification are required. Do not retry blindly, reuse
 the stale backup, truncate the inventory, omit audits or remove the independent
 rollback/SSH guards.
 
+The [command-cap-removal retry record](#apc-command-cap-removal-and-deployment-retry-9-december-2026)
+records the incomplete first preparation and diagnostic rerun separately.
+
 ### Source-IP rotation tooling
 
 The [one-command rotation guide](source-ip-automation.md) documents the default
@@ -401,6 +404,25 @@ and tolerances remain. The new browser oracle initially omitted Leaflet's
 matched; it now uses the existing oracle lifecycle without relaxing tolerances.
 
 ## Historical checkpoint archive
+
+### APC command-cap removal and deployment retry, 9 December 2026
+
+The operator explicitly requested removing the 90-second command cap and
+completing deployment. The acceptance controller now uses the remaining
+independent 480-second rollback window minus a 60-second margin for activation/
+finalization, with the same bound on served checks and read-only retries.
+Complete audits, four observation intervals, SSH guards and other release
+profiles remain unchanged. The full suite ran 480 tests in 145.380 seconds:
+479 passed and one expected skip. The 38 focused lifecycle regressions passed.
+
+The first freeze, `82058f0bb08955be86129ae1b051265374575878`, was published
+and all 43 changed paths since the deployed source byte-verified from `main`.
+Preparation stopped on its combined synthetic browser subprocess, before any
+cloud mutation. The same ten frozen browser tests then passed in a diagnostic
+run (23.180 seconds); the initial failure's specific assertion was not retained,
+so its cause remains unverified. The incomplete preparation directory is
+preserved without modification. A new source freeze is required, not a forged
+or overwritten preparation receipt.
 
 ### APC acceptance rollout and confirmed rollback, 9 December 2026
 
