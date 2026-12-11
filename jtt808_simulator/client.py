@@ -13,7 +13,9 @@ import ssl
 import time
 from typing import Iterator
 
-from jtt808_server.protocol import Message, ProtocolError, build_frame, encode_bcd, parse_frame
+from jtt808_server.protocol import (
+    Message, ProtocolError, build_frame, encode_bcd, parse_chemito_apc, parse_frame,
+)
 from jtt808_server.stream import FrameStreamDecoder, StreamLimitError
 
 from .config import SimulatorConfig, _parse_iso_time
@@ -35,6 +37,7 @@ class SimulatorResult:
     locations: int = 0
     replayed_locations: int = 0
     acknowledgements: int = 0
+    apc_reports: int = 0
 
     def as_dict(self) -> dict[str, int]:
         return asdict(self)
@@ -109,9 +112,12 @@ class OBUClient:
                     body = next(bodies)
                 except StopIteration as exc:
                     raise SimulatorError("the configured location source produced no frames") from exc
+                apc_body = build_apc_body(self.config, body) if self.config.apc.enabled else None
                 await self._send_location(body, replay=False)
                 for _ in range(self.config.traffic.replay_each_location):
                     await self._send_location(body, replay=True)
+                if apc_body is not None:
+                    await self._send_apc(apc_body)
                 index += 1
                 next_location += self.config.traffic.location_interval_seconds
         finally:
@@ -270,6 +276,21 @@ class OBUClient:
         self.result.acknowledgements += 1
         return response
 
+    async def _send_apc(self, body: bytes) -> None:
+        serial = self.serials.take()
+        response = await self._exchange(
+            build_frame(
+                0x0B19,
+                self.config.terminal.terminal_id,
+                serial,
+                body,
+                protocol_version=self.config.terminal.wire_protocol_version,
+            ),
+            expected_message_id=0x8001,
+        )
+        self._validate_common_response(response, serial, 0x0B19)
+        self.result.apc_reports += 1
+
     async def _read_message(self) -> Message:
         if self._reader is None:
             raise SimulatorError("client is not connected")
@@ -421,6 +442,45 @@ def build_location_body(config: SimulatorConfig, start: datetime, index: int) ->
                 _tlv(0x50, (0).to_bytes(2, "big")),
             )
         )
+    return body
+
+
+def build_apc_body(config: SimulatorConfig, location_body: bytes) -> bytes:
+    """Pair a synthetic APC snapshot with a location, without inferring counts."""
+    apc = config.apc
+    apc.validate()
+    if len(location_body) < 28:
+        raise SimulatorError("APC requires a location body of at least 28 bytes")
+    status = int.from_bytes(location_body[4:8], "big")
+    if status & 0x0C:
+        raise SimulatorError("APC southern/western hemisphere encoding is unverified")
+    if int.from_bytes(location_body[16:18], "big") > 32767:
+        raise SimulatorError("APC altitude exceeds the signed two-byte maximum 32767")
+    flags = (
+        int(apc.manual_trigger)
+        | (int(apc.reissued) << 1)
+        | (int(bool(status & 0x02)) << 2)
+        | (("ordinary", "start", "end").index(apc.station_type) << 3)
+    )
+    timestamp = location_body[22:28]
+    body = (
+        apc.line_number.to_bytes(4, "big")
+        + bytes((apc.apc_upload_type, apc.business_type))
+        + apc.station_number.to_bytes(4, "big")
+        + bytes((apc.station_serial_number, flags))
+        + location_body[8:22]
+        + round(apc.mileage_km * 10).to_bytes(2, "big")
+        + timestamp
+        + timestamp
+        + bytes((apc.door_location,))
+        + apc.current_passengers.to_bytes(2, "big")
+        + apc.passengers_get_on.to_bytes(2, "big")
+        + apc.passengers_get_off.to_bytes(2, "big")
+    )
+    try:
+        parse_chemito_apc(body)
+    except ProtocolError as exc:
+        raise SimulatorError(f"cannot pair location with APC ({exc.kind}): {exc.detail}") from exc
     return body
 
 

@@ -76,14 +76,61 @@ class TrafficConfig:
 
 
 @dataclass(frozen=True)
+class APCConfig:
+    enabled: bool = False
+    line_number: int = 885
+    apc_upload_type: int = 0
+    business_type: int = 1
+    station_number: int = 3
+    station_serial_number: int = 1
+    manual_trigger: bool = False
+    reissued: bool = False
+    station_type: str = "ordinary"
+    mileage_km: float = 0.0
+    door_location: int = 1
+    current_passengers: int = 25
+    passengers_get_on: int = 8
+    passengers_get_off: int = 3
+
+    def validate(self) -> None:
+        for name in ("enabled", "manual_trigger", "reissued"):
+            if not isinstance(getattr(self, name), bool):
+                raise ValueError(f"apc.{name} must be a boolean")
+        for name, minimum, maximum in (
+            ("line_number", 0, 0xFFFFFFFF),
+            ("apc_upload_type", 0, 3),
+            ("business_type", 0, 255),
+            ("station_number", 0, 0xFFFFFFFF),
+            ("station_serial_number", 0, 255),
+            ("door_location", 1, 8),
+            ("current_passengers", 0, 65535),
+            ("passengers_get_on", 0, 65535),
+            ("passengers_get_off", 0, 65535),
+        ):
+            value = getattr(self, name)
+            if type(value) is not int or not minimum <= value <= maximum:
+                raise ValueError(f"apc.{name} must be an integer between {minimum} and {maximum}")
+        if self.station_type not in ("ordinary", "start", "end"):
+            raise ValueError("apc.station_type must be 'ordinary', 'start', or 'end'")
+        if (
+            type(self.mileage_km) not in (int, float)
+            or not 0 <= self.mileage_km <= 6553.5
+            or not math.isfinite(self.mileage_km)
+        ):
+            raise ValueError("apc.mileage_km must be a finite number between 0 and 6553.5")
+
+
+@dataclass(frozen=True)
 class SimulatorConfig:
     endpoint: EndpointConfig = field(default_factory=EndpointConfig)
     tls: ClientTLSConfig = field(default_factory=ClientTLSConfig)
     terminal: TerminalConfig = field(default_factory=TerminalConfig)
     traffic: TrafficConfig = field(default_factory=TrafficConfig)
     log_level: str = "INFO"
+    apc: APCConfig = field(default_factory=APCConfig)
 
     def validate(self) -> None:
+        self.apc.validate()
         if not self.endpoint.host:
             raise ValueError("server host cannot be empty")
         if not 1 <= self.endpoint.port <= 65535:
@@ -150,6 +197,11 @@ class SimulatorConfig:
             raise ValueError("direction_degrees must be between 0 and 359")
         if not 0 <= self.traffic.satellite_count <= 255 or not 0 <= self.traffic.signal_strength <= 255:
             raise ValueError("satellite_count and signal_strength must fit one byte")
+        if self.apc.enabled and self.traffic.location_source == "synthetic":
+            if self.traffic.latitude < 0 or self.traffic.longitude < 0:
+                raise ValueError("APC southern/western hemisphere encoding is unverified")
+            if self.traffic.altitude_m > 32767:
+                raise ValueError("APC altitude must fit a signed two-byte field (maximum 32767)")
 
 
 def _check_latin1_field(name: str, value: str, width: int) -> None:
@@ -186,7 +238,7 @@ def load_simulator_config(path: str | Path) -> SimulatorConfig:
     data = json.loads(config_path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError("simulator configuration must be a JSON object")
-    unknown = set(data) - {"server", "tls", "terminal", "traffic", "log_level"}
+    unknown = set(data) - {"server", "tls", "terminal", "traffic", "log_level", "apc"}
     if unknown:
         raise ValueError(f"unknown top-level configuration keys: {', '.join(sorted(unknown))}")
     config = SimulatorConfig(
@@ -195,6 +247,7 @@ def load_simulator_config(path: str | Path) -> SimulatorConfig:
         terminal=_construct(TerminalConfig, _object(data, "terminal"), "terminal"),
         traffic=_construct(TrafficConfig, _object(data, "traffic"), "traffic"),
         log_level=str(data.get("log_level", "INFO")).upper(),
+        apc=_construct(APCConfig, _object(data, "apc"), "apc"),
     )
     config.validate()
     return config

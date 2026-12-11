@@ -210,6 +210,79 @@ standalone repository. Only valid unencrypted `0x0200` bodies are selected. Each
 configured simulator identity and a fresh serial; registration/authentication
 frames and captured peer addresses are never replayed.
 
+## Optional paired APC packets
+
+APC means automatic passenger counting. To send a synthetic Chemito binary
+`0x0B19` report after each logical location (and its optional location replays),
+add this top-level object to your simulator JSON:
+
+```json
+"apc": {
+  "enabled": true,
+  "line_number": 885,
+  "apc_upload_type": 0,
+  "business_type": 1,
+  "station_number": 3,
+  "station_serial_number": 1,
+  "manual_trigger": false,
+  "reissued": false,
+  "station_type": "ordinary",
+  "mileage_km": 0,
+  "door_location": 1,
+  "current_passengers": 25,
+  "passengers_get_on": 8,
+  "passengers_get_off": 3
+}
+```
+
+Run the same `--check-config` and simulator commands shown above. Omitting `apc`
+or setting `enabled` to `false` preserves location-only traffic. The example
+values above are the defaults except for `enabled`, which defaults to `false`.
+The result summary adds `apc_reports` (zero when disabled), counting only APC
+reports whose `0x8001` reply matches the serial/message ID and has result zero.
+An APC rejection, malformed/mismatched reply or response timeout fails the run.
+
+| APC field | Allowed values / meaning |
+|---|---|
+| `line_number`, `station_number` | Unsigned 32-bit reported identifiers, fixed for the run |
+| `apc_upload_type` | 0 count, 1 closing timeout, 2 power-down reboot, 3 abnormal dropout |
+| `business_type`, `station_serial_number` | Unsigned byte; business type 1 is the vendor's UP reference |
+| `manual_trigger`, `reissued` | Boolean flag bits, not instructions to trigger a sensor or replay |
+| `station_type` | `ordinary`, `start` or `end` |
+| `mileage_km` | Independent fixed APC value, 0-6553.5, rounded to 0.1 km; not the location mileage extension |
+| `door_location` | 1-8; no inferred front/back mapping |
+| `current_passengers`, `passengers_get_on`, `passengers_get_off` | Independent unsigned 16-bit values, fixed for the run |
+
+APC uses the configured terminal/header edition, transport and fresh serials.
+Finite/continuous location timing and reconnect sessions also govern APC;
+there is no independent APC timer or APC-only mode. Location replay does not
+multiply APC reports. Capture mode still loads only location bodies and pairs
+them with **synthetic configured counts**, never captured passenger evidence.
+
+The 47-byte APC body copies coordinates, altitude, speed, direction and the fix
+flag from its paired location. Both APC start/end clocks equal that location's
+body clock, representing an instantaneous synthetic snapshot. Synthetic clocks
+use UTC as described above; captures retain their original digits. The vendor
+format itself declares no timezone or count/reset semantics. Counts are not
+incremented, summed or reconciled as occupancy.
+
+Southern/western location flags are rejected because their APC encoding is
+unverified. Altitudes above 32767 cannot fit APC's signed 16-bit field and are
+rejected rather than wrapped. Invalid APC coordinates, directions and calendar
+values are rejected too. Each pair is constructed/validated before its location
+is sent; a later invalid pair stops the run, retaining earlier acknowledged
+traffic. No APC extensions are emitted. The server and its authorization/
+persistence behavior are unchanged, and binary reports **do not populate**
+the JSON-import `/apc` page or create locations. See the
+[binary APC contract](apc-data.md#chemito-binary-apc-sample-and-decoder-contract-test)
+and [acceptance limits](apc-data.md#authenticated-binary-apc-acceptance).
+
+Implementation: [`APCConfig`](../jtt808_simulator/config.py),
+[`build_apc_body` and sending flow](../jtt808_simulator/client.py);
+new regressions are in [`test_simulator.py`](../tests/test_simulator.py).
+This option neither changes a physical OBU nor authorizes deployment or live
+synthetic-data injection.
+
 ## TLS and mTLS client setup
 
 TLS here is a transport wrapper around unchanged JT/T 808 bytes. Configure it
