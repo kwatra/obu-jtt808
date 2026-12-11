@@ -69,6 +69,11 @@ See [server protocol and operations](docs/server.md) for the exact boundaries.
 | `tools/check_doc_links.js` | Offline inline Markdown link/heading checker |
 | `Dockerfile`, `compose.yaml` | Unprivileged container deployment and simulator profile |
 
+## Supplied reference documents
+
+The [reference-document index](docs/references/README.md) links the supplied
+Chemito protocol PDFs and sanitized APC API document.
+
 ## Resume on another machine
 
 Start with [`AGENTS.md`](AGENTS.md) and [`docs/handoff.md`](docs/handoff.md).
